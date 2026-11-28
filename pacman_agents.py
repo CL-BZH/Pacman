@@ -11,6 +11,7 @@ from algorithms import DQN, A2C
 import random
 import numpy as np
 from scipy.spatial.distance import cdist
+import os
 import time
 import json
 from datetime import timedelta
@@ -377,6 +378,12 @@ class A2C_PacmanAgent(PacmanAgent):
       situations in which he lost, the ghosts drawing new random moves each time
       (a form of prioritised replay of the starting states, as in Prioritized Level
       Replay). Each copy is used at most 'death_start_reuse' times.
+    - Optional heat-map shaping: Pacman builds from his own games a map of the cells whose
+      cookies, when still on the board late in the game, go with lost games (the "danger" of
+      a cell), and the rewards receive the potential-based shaping gamma Phi(s') - Phi(s), with
+      Phi(s) = -heat_shaping * (sum of the dangers of the cells that still hold a cookie) and
+      Phi = 0 at the end of a game: eating a dangerous cookie is rewarded at once, without
+      changing which policies are optimal (Ng, Harada and Russell, 1999).
     '''
     def __init__(self, pacman_envs: List[PacmanEnvironment], gamma=0.99, initial_lr=2.5e-4, n_frames=2,
                  gae_lambda=0.95, entropy_coef=0.03, value_loss_coef=0.5, ppo_epochs=4, n_minibatches=4,
@@ -409,7 +416,9 @@ class A2C_PacmanAgent(PacmanAgent):
                      min_lr=None, curriculum_fraction=0., curriculum_start=0.3,
                      late_start_prob=0., late_start_cookies=(10, 40), late_start_buffer=2000,
                      death_start_prob=0., death_start_moves=(5, 20), death_start_buffer=2000,
-                     death_start_reuse=4, log_interval=500, save_interval=1_000_000, save_dir="./Tmp",
+                     death_start_reuse=4, heat_shaping=0., heat_stage=20, heat_games=5000,
+                     heat_warmup=2000, heat_state_file=None,
+                     log_interval=500, save_interval=1_000_000, save_dir="./Tmp",
                      start_step=0, max_seconds=None, history=None):
         '''
         Train the agent.
@@ -433,6 +442,15 @@ class A2C_PacmanAgent(PacmanAgent):
                 (not from the death starts themselves); death_start_buffer copies are kept, each
                 used at most death_start_reuse times. The log marks these games
                 ("death_start"); death_start_prob + late_start_prob must be at most 1.
+            heat_shaping: weight k of the heat-map shaping (0: none). The danger of a cell c is
+                d(c) = max(0, P(lost | c holds a cookie when heat_stage cookies are left) - P(lost)),
+                estimated from the games that reach heat_stage cookies left (not the death
+                starts), with exponentially decaying counts (memory of about heat_games games)
+                and a prior of 20 games at the average loss rate; the shaping starts after
+                heat_warmup such games. Each reward receives gamma Phi(s') - Phi(s) (in game
+                units, before reward_scale), Phi(s) = -k sum_c d(c) over the cells holding a
+                cookie, Phi = 0 at the end of a game (an aborted game keeps its Phi(s')). The
+                statistics are saved in pacman_a2c_heat.npz and reloaded from heat_state_file.
             log_interval: print statistics every 'log_interval' finished games.
             save_interval: save the network every 'save_interval' steps (and, for a continuation,
                 Adam's state in pacman_a2c_optimizer.pth and the progress in
@@ -462,6 +480,36 @@ class A2C_PacmanAgent(PacmanAgent):
 
         def cookies_left(env):
             return len(env.cookies) + len(env.power_cookies)
+
+        # Heat-map shaping: decaying counts, per cell, of the games that reached heat_stage cookies
+        # left with a cookie on the cell (heat_n) and of those that were lost (heat_l), and the
+        # same for all such games (heat_N, heat_L)
+        rows, cols = self.pacman_envs[0].map.rows, self.pacman_envs[0].map.columns
+        heat_n, heat_l = np.zeros((rows, cols)), np.zeros((rows, cols))
+        heat_N = heat_L = 0.
+        heat_seen = 0
+        if heat_state_file is not None and os.path.isfile(heat_state_file):
+            h = np.load(heat_state_file)
+            heat_n, heat_l = h["n"], h["l"]
+            heat_N, heat_L, heat_seen = float(h["N"]), float(h["L"]), int(h["seen"])
+            print(f"Heat-map statistics restored ({heat_seen} games)")
+        danger = np.zeros((rows, cols))
+        heat_mask = [None] * n_envs
+
+        def update_danger():
+            p = heat_L / max(heat_N, 1e-9)
+            danger[:] = np.maximum(0., (heat_l + 20 * p) / (heat_n + 20) - p)
+
+        def potential(env):
+            if heat_shaping <= 0 or heat_seen < heat_warmup:
+                return 0.
+            cells = env.cookies + env.power_cookies
+            if not cells:
+                return 0.
+            i, j = zip(*cells)
+            return -heat_shaping * float(danger[list(i), list(j)].sum())
+        if heat_seen > 0:
+            update_danger()
 
         # Late starts: copies of games (env.clone()) and, for each environment, whether its game
         # started late and the number of cookies left at which to copy it (None: no copy)
@@ -540,9 +588,12 @@ class A2C_PacmanAgent(PacmanAgent):
             pd.DataFrame(history).to_csv(save_dir / "pacman_a2c_training_log.csv", index=False)
             with open(save_dir / "pacman_a2c_progress.json", "w") as f:
                 json.dump({"step": int(step), "total_steps": int(total_steps), "initial_lr": self.lr,
-                           "gamma": gamma,
+                           "gamma": gamma, "heat_shaping": heat_shaping,
                            "min_lr": min_lr, "curriculum_fraction": curriculum_fraction,
                            "curriculum_start": curriculum_start}, f)
+            if heat_shaping > 0:
+                np.savez(save_dir / "pacman_a2c_heat.npz", n=heat_n, l=heat_l, N=heat_N, L=heat_L,
+                         seen=heat_seen)
 
         while step < total_steps:
             if max_seconds is not None and time.time() - start > max_seconds:
@@ -559,6 +610,7 @@ class A2C_PacmanAgent(PacmanAgent):
 
                 next_states = np.empty_like(states)
                 for env_idx, env in enumerate(self.pacman_envs):
+                    phi = potential(env)
                     reward = env.step(self.actions[actions[env_idx]])
                     ep_rewards[env_idx] += reward
                     ep_lengths[env_idx] += 1
@@ -573,7 +625,15 @@ class A2C_PacmanAgent(PacmanAgent):
                         else:
                             snapshots[np.random.randint(late_start_buffer)] = env.clone()
 
-                    r = reward * reward_scale
+                    if heat_shaping > 0:
+                        if heat_mask[env_idx] is None and not death_game[env_idx] \
+                                and cookies_left(env) <= heat_stage:
+                            heat_mask[env_idx] = env.cookies + env.power_cookies
+                        # Shaping (Phi = 0 at the end of a game; an aborted game goes on)
+                        reward_shaped = reward + gamma * (0. if done else potential(env)) - phi
+                    else:
+                        reward_shaped = reward
+                    r = reward_shaped * reward_scale
                     if truncated:
                         # Aborted game: not a real end, bootstrap from the value of the reached state
                         r += gamma * self.A2C.values(obs[np.newaxis])[0]
@@ -598,6 +658,20 @@ class A2C_PacmanAgent(PacmanAgent):
                             recent_states[env_idx].append(env.clone())
 
                     if done or truncated:
+                        if heat_shaping > 0 and heat_mask[env_idx] is not None:
+                            decay = 1. - 1. / heat_games
+                            heat_n *= decay
+                            heat_l *= decay
+                            heat_N, heat_L = decay * heat_N + 1., decay * heat_L + float(env.dead)
+                            if heat_mask[env_idx]:
+                                i, j = zip(*heat_mask[env_idx])
+                                heat_n[list(i), list(j)] += 1.
+                                if env.dead:
+                                    heat_l[list(i), list(j)] += 1.
+                            heat_seen += 1
+                            if heat_seen % 100 == 0:
+                                update_danger()
+                        heat_mask[env_idx] = None
                         history.append({"step": step, "reward": ep_rewards[env_idx],
                                         "length": ep_lengths[env_idx],
                                         "won": bool(done and not env.dead), "lost": bool(env.dead),
