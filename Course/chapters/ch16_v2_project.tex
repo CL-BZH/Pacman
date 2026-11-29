@@ -515,12 +515,42 @@ more cores.
   one frame is \emph{better} is not shown.
 \end{pacman}
 
+\begin{pacman}{Two identical runs}{two-runs}
+  Run~11 repeats run~9 exactly (the initial weights and the games differ);
+  run~10 is run~9 with a longer horizon, $\gamma = 0.995$ (about $200$ moves
+  instead of $100$, for games of about $280$). The last four checkpoints of
+  each run, on the same $3000$ games:
+  \begin{center}
+    \begin{tabular}{@{}lccccc@{}}
+      \toprule
+      Steps (millions) & $57$ & $58$ & $59$ & $60$ & Mean \\
+      \midrule
+      run 9 ($\gamma = 0.99$) & $60.4\%$ & $60.8\%$ & $62.9\%$ & $65.8\%$
+        & $62.5\%$ \\
+      run 11 (the same) & $58.4\%$ & $62.6\%$ & $60.5\%$ & $61.4\%$
+        & $60.7\%$ \\
+      run 10 ($\gamma = 0.995$) & $57.4\%$ & $61.7\%$ & $60.8\%$ & $59.2\%$
+        & $59.8\%$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  The final networks of the two identical runs differ by $4.4$ points, and
+  significantly so for these two networks ($617$ against $748$
+  disagreements, $p < 0.001$); the means of their last checkpoints differ
+  by $1.8$ points. Run~9's lead of $6$ points over run~4 (two frames) came
+  mostly from where its final network happened to land: run~11 is only
+  $1.4$ points above run~4. The longer horizon does not help: run~10 is
+  $1.8$ points below the average of the two identical runs, about the
+  difference between them. Its critic must predict sums of rewards over
+  $200$ moves, noisier targets.
+\end{pacman}
+
 \begin{remark}{Lesson: a final checkpoint is a sample}{lesson-checkpoint}
   A paired test on $3000$ games is exact for the two networks compared, not
   for the settings that produced them: two checkpoints of one run differed
-  here by several points, and two runs with the same settings may differ
-  as much (no run of this chapter was repeated, so the late starts, the
-  new rewards and the longer training are each credited on one run). Evaluate
+  here by several points, and the final networks of two runs with the same
+  settings by $4.4$ points (\cref{pac:two-runs}); the late starts, the new
+  rewards and the longer training are each credited on one run. Evaluate
   several checkpoints near the end of a run, repeat a run before crediting its
   setting, and continue a run at a small learning rate to see whether it had
   stopped too early.

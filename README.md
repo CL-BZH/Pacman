@@ -724,6 +724,30 @@ learning rate (2.5e-5, 2 hours on Colab): 66.1% after 10 million steps, 64.2% af
 (p = 0.85 and 0.19 against its 60M network). The rise at the end of run 9 brought it to the plateau,
 where it stays; stopping too early is not what limits Pacman.
 
+#### Repeating a run, and a longer horizon (runs 10 and 11)
+
+Every setting so far had been credited on a single run. Run 11 repeats run 9 exactly (the notebook
+sets no random seed, so the initial weights and the games differ); run 10 is run 9 with a longer
+horizon, `GAMMA = 0.995` (about 200 moves instead of 100, against games of about 280 moves). The last
+four checkpoints of each run, on the same 3000 new games (`--seed 16001`):
+
+| Same 3000 games | 57M | 58M | 59M | 60M (final) | Mean |
+|---|---|---|---|---|---|
+| run 9 (1 frame, γ = 0.99) | 60.4% | 60.8% | 62.9% | 65.8% | 62.5% |
+| run 11 (the same settings) | 58.4% | 62.6% | 60.5% | 61.4% | 60.7% |
+| run 10 (γ = 0.995) | 57.4% | 61.7% | 60.8% | 59.2% | 59.8% |
+
+* **Two identical runs.** Their final networks differ by 4.4 points, and significantly so for these
+  two networks (617 against 748 disagreements, p < 0.001); over the last four checkpoints, the means
+  differ by 1.8 points, and within each run consecutive checkpoints differ by 2 to 4 points. So a
+  difference of a few points between the final networks of two runs says nothing about their
+  settings: run 9's 6 points over run 4 (2 frames) came mostly from where run 9's final network
+  happened to land (run 11 is 1.4 points above run 4).
+* **A longer horizon.** Run 10 is 1.8 points below the average of runs 9 and 11, about the
+  difference between the two identical runs: γ = 0.995 does not help at this length, and may cost
+  a little. Its training curve was 2 to 3 points lower all along, and its games longer (about 300
+  moves against 280 at the end). The critic's targets, sums of rewards over 200 moves, are noisier.
+
 #### Death starts (run 8)
 
 Late starts practise the end of the game; death starts practise the situations in which Pacman was
