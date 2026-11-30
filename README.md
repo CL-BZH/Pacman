@@ -748,6 +748,36 @@ four checkpoints of each run, on the same 3000 new games (`--seed 16001`):
   a little. Its training curve was 2 to 3 points lower all along, and its games longer (about 300
   moves against 280 at the end). The critic's targets, sums of rewards over 200 moves, are noisier.
 
+#### Pacman's own heat map (run 12)
+
+All the agents leave the same cookies for the end, where the end game is most dangerous (see "Do all
+the agents play alike?"), and the cost of leaving them, a loss 200 moves later, is almost beyond the
+horizon of the discount. With `HEAT_SHAPING = 5`, Pacman builds that map himself during training: the
+*danger* of a cell is how much more often a game is lost when its cookie is still on the board with
+20 cookies left (counts over his own recent games, about the last 5000, with a prior; from 2000
+games on), and each reward receives the potential-based shaping `γ Φ(s') − Φ(s)`, with `Φ(s)` minus
+5 times the sum of the dangers of the cells that still hold a cookie, and `Φ = 0` at the end of a
+game. Eating a dangerous cookie is rewarded at once; by the theorem of Ng, Harada and Russell (1999),
+the optimal policies are unchanged (exactly so for a fixed map; here the map is learnt slowly). The
+logged rewards are the game's own.
+
+The map, from 153,579 games: the most dangerous cookies are on the border of the maze, next to the
+corridors that all the agents leave for last, with dangers of at most 0.05 (a loss rate 5 points
+above the average of 27.5%), so the shaping was gentle: at most about 6 points of potential, a
+third of a cookie for the most dangerous one. Run 12 is run 9 with the shaping; on the same 3000
+games:
+
+| Same 3000 games | 57M | 58M | 59M | 60M (final) | Mean |
+|---|---|---|---|---|---|
+| run 9 | 60.4% | 60.8% | 62.9% | 65.8% | 62.5% |
+| run 11 (the same settings) | 58.4% | 62.6% | 60.5% | 61.4% | 60.7% |
+| run 12 (heat-map shaping) | 64.9% | 61.6% | 61.8% | 63.8% | 63.0% |
+
+The mean of run 12's last checkpoints is the highest so far, 1.4 points above the average of the two
+identical runs; but those two differ from each other by 1.8 points. The rule fixed beforehand
+(clearly above 62%, the top of runs 9 and 11) is not met: a small gain is possible, not shown. A
+second run with the shaping, or a stronger weight, would decide.
+
 #### Death starts (run 8)
 
 Late starts practise the end of the game; death starts practise the situations in which Pacman was

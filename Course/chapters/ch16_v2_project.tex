@@ -545,6 +545,25 @@ more cores.
   $200$ moves, noisier targets.
 \end{pacman}
 
+\begin{pacman}{Pacman's own heat map}{heat-shaping}
+  The agents leave the same cookies for the end (\cref{sec:v2-alike}), and
+  the cost of doing so, a loss some $200$ moves later, is almost beyond the
+  horizon of the discount. Run~12 lets Pacman build the map himself: the
+  \emph{danger} $d(c)$ of a cell is how much more often a game is lost when
+  its cookie is still on the board with $20$ cookies left, estimated from
+  his own recent games, and each reward receives the potential-based
+  shaping $\gamma \Phi(s') - \Phi(s)$ with $\Phi(s) = -5 \sum_c d(c)$ over the
+  cells that still hold a cookie ($\Phi = 0$ at the end of a game). Eating a
+  dangerous cookie is rewarded at once, and the optimal policies are
+  unchanged (Ng, Harada and Russell, 1999; exactly so for a fixed map, here
+  learnt slowly). The dangers, at most $0.05$, point at the border of the
+  maze, next to the corridors left for last. On the same $3000$ games, the
+  last four checkpoints of run~12 won $64.9\%$, $61.6\%$, $61.8\%$ and
+  $63.8\%$: a mean of $63.0\%$, $1.4$ points above the two identical runs
+  of \cref{pac:two-runs}, which differ from each other by $1.8$. A small
+  gain is possible, not shown: a second run would decide.
+\end{pacman}
+
 \begin{remark}{Lesson: a final checkpoint is a sample}{lesson-checkpoint}
   A paired test on $3000$ games is exact for the two networks compared, not
   for the settings that produced them: two checkpoints of one run differed
