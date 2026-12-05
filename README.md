@@ -771,12 +771,16 @@ games:
 |---|---|---|---|---|---|
 | run 9 | 60.4% | 60.8% | 62.9% | 65.8% | 62.5% |
 | run 11 (the same settings) | 58.4% | 62.6% | 60.5% | 61.4% | 60.7% |
-| run 12 (heat-map shaping) | 64.9% | 61.6% | 61.8% | 63.8% | 63.0% |
+| run 12 (heat-map shaping, weight 5) | 64.9% | 61.6% | 61.8% | 63.8% | 63.0% |
+| run 13 (heat-map shaping, weight 15) | 62.7% | 61.8% | 66.0% | 63.7% | 63.6% |
 
-The mean of run 12's last checkpoints is the highest so far, 1.4 points above the average of the two
-identical runs; but those two differ from each other by 1.8 points. The rule fixed beforehand
-(clearly above 62%, the top of runs 9 and 11) is not met: a small gain is possible, not shown. A
-second run with the shaping, or a stronger weight, would decide.
+Run 13 repeats run 12 with a three times larger weight (`HEAT_SHAPING = 15`: the most dangerous
+cookie is then worth about one more cookie); its training curve, too, stayed about 1 point above
+those of runs 9 and 11. With two runs on each side, the shaping runs average 63.3% and the runs
+without 61.6%: +1.7 points, and both shaping runs are above both runs without. But two runs per side
+are few: a t-test on the four run means gives p ≈ 0.3. The tripled weight gave the same result as
+run 12 (no sign of a dose effect). The shaping probably helps a little, by one or two points;
+showing it would take three or four more runs on each side.
 
 #### Death starts (run 8)
 
