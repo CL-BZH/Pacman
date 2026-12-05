@@ -387,7 +387,8 @@ class A2C_PacmanAgent(PacmanAgent):
     '''
     def __init__(self, pacman_envs: List[PacmanEnvironment], gamma=0.99, initial_lr=2.5e-4, n_frames=2,
                  gae_lambda=0.95, entropy_coef=0.03, value_loss_coef=0.5, ppo_epochs=4, n_minibatches=4,
-                 clip_eps=0.2, reward_scale=0.1, symmetric=True, device=None):
+                 clip_eps=0.2, reward_scale=0.1, symmetric=True, channels=(32, 64, 32), hidden=256,
+                 device=None):
         super().__init__(pacman_envs, n_frames, grayscale=False, features=True)
         self.lr = initial_lr
 
@@ -403,9 +404,12 @@ class A2C_PacmanAgent(PacmanAgent):
         self.A2C = A2C(self.input_shape, self.n_actions, gamma=gamma, initial_lr=initial_lr,
                        gae_lambda=gae_lambda, entropy_coef=entropy_coef, value_loss_coef=value_loss_coef,
                        ppo_epochs=ppo_epochs, n_minibatches=n_minibatches, clip_eps=clip_eps,
-                       reward_scale=reward_scale, action_mirror=action_mirror, device=device)
+                       reward_scale=reward_scale, action_mirror=action_mirror, channels=channels,
+                       hidden=hidden, device=device)
+        n_params = sum(p.numel() for p in self.A2C.a2c_net.parameters())
         print(f"A2C agent on device: {self.A2C.device}. Input shape: {self.input_shape}. "
-              f"Symmetric network: {action_mirror is not None}")
+              f"Symmetric network: {action_mirror is not None}. Network: channels {tuple(channels)}, "
+              f"hidden {hidden}, {n_params:,} parameters")
 
     def select_action(self, state, stockastic=False, env_idx=0):
         actions, _, _ = self.A2C.act(state, stochastic=stockastic)

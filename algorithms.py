@@ -132,7 +132,7 @@ class A2C:
     def __init__(self, input_shape, n_actions, gamma=0.99, initial_lr=2.5e-4, gae_lambda=0.95,
                  entropy_coef=0.03, value_loss_coef=0.5, max_grad_norm=0.5,
                  ppo_epochs=4, n_minibatches=4, clip_eps=0.2, reward_scale=0.1,
-                 action_mirror=None, device=None):
+                 action_mirror=None, channels=(32, 64, 32), hidden=256, device=None):
         self.device = get_device(device)
         self.gamma = gamma
         self.lr = initial_lr
@@ -145,14 +145,35 @@ class A2C:
         self.clip_eps = clip_eps
         self.reward_scale = reward_scale
         self.input_shape = input_shape
-        self.a2c_net = ActorCriticCNN(input_shape, n_actions, action_mirror=action_mirror).to(self.device)
-        self.optimizer = optim.Adam(self.a2c_net.parameters(), lr=initial_lr, eps=1e-5)
+        self.n_actions = n_actions
+        self.action_mirror = action_mirror
+        self._build(tuple(channels), hidden)
+
+    def _build(self, channels, hidden):
+        '''Create the network (and its optimizer) with the given convolution channels and hidden size.'''
+        self.channels, self.hidden = channels, hidden
+        self.a2c_net = ActorCriticCNN(self.input_shape, self.n_actions, channels=channels, hidden=hidden,
+                                      action_mirror=self.action_mirror).to(self.device)
+        self.optimizer = optim.Adam(self.a2c_net.parameters(), lr=self.lr, eps=1e-5)
+
+    @staticmethod
+    def architecture(state_dict):
+        '''Convolution channels and hidden size of a saved network.'''
+        convs = sorted((int(k.split('.')[1]), v.shape[0]) for k, v in state_dict.items()
+                       if k.startswith('features.') and k.endswith('.weight') and v.dim() == 4)
+        return tuple(c for _, c in convs), state_dict['fc.0.weight'].shape[0]
 
     def save(self, filename):
         torch.save(self.a2c_net.state_dict(), filename)
 
     def load(self, filename):
-        self.a2c_net.load_state_dict(torch.load(filename, map_location=self.device))
+        '''Load a saved network; if its size differs from the current one, the network is rebuilt.'''
+        state_dict = torch.load(filename, map_location=self.device)
+        channels, hidden = self.architecture(state_dict)
+        if (channels, hidden) != (self.channels, self.hidden):
+            print(f"Network rebuilt to the saved size: channels {channels}, hidden {hidden}")
+            self._build(channels, hidden)
+        self.a2c_net.load_state_dict(state_dict)
 
     def save_optimizer(self, filename, step):
         '''Adam's state (running averages), to continue a training in another session.'''
