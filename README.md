@@ -782,6 +782,23 @@ are few: a t-test on the four run means gives p ≈ 0.3. The tripled weight gave
 run 12 (no sign of a dose effect). The shaping probably helps a little, by one or two points;
 showing it would take three or four more runs on each side.
 
+#### A deeper network (run 14)
+
+Every way of training ended between 60% and 64%: is the network the limit? Run 14 is run 12 with a
+deeper and wider network (`NET_CHANNELS = (64, 64, 64, 64, 64)`, `NET_HIDDEN = 512`): five
+convolutions instead of three, so that each cell sees 11×11 cells before the dense layer instead
+of 7×7, and 8.5 million parameters instead of 2.1 million. It trained at about 760 steps per second
+instead of 1400 (22 hours on Kaggle for 60 million steps). On the same 3000 games, its 57M
+checkpoint won 52.8% and its final network 55.1%, against about 63% for runs 12 and 13 at the same
+points: 8 to 10 points below, far more than the spread between runs.
+
+Its training curve was behind from the start (0.9% of the games won over the first 10 million steps,
+against 6.9% for run 12) and stayed 4 to 7 points below; and it played differently, eating 2.4
+ghosts per game against 1.4. With the same number of steps and the same learning rate, the larger
+network learnt more slowly and settled on a riskier strategy. That does not show that more capacity
+cannot help (a larger network often needs more data, or a smaller learning rate), but at this
+budget capacity is not what limits Pacman.
+
 #### Death starts (run 8)
 
 Late starts practise the end of the game; death starts practise the situations in which Pacman was

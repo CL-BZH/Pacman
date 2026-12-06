@@ -569,6 +569,21 @@ more cores.
   or four more runs on each side.
 \end{pacman}
 
+\begin{pacman}{A deeper network}{deeper-net}
+  Is the network the limit? Run~14 is run~12 with five convolutions of $64$
+  channels instead of three ($32$, $64$, $32$), so that each cell sees
+  $11 \times 11$ cells before the dense layer instead of $7 \times 7$, and a
+  hidden layer of $512$ units: $8.5$ million parameters instead of $2.1$
+  million, at half the speed. On the same $3000$ games its $57$M checkpoint
+  won $52.8\%$ and its final network $55.1\%$, against about $63\%$ for runs
+  12 and 13: $8$ to $10$ points below. Its training curve was behind from the
+  start, and it ate $2.4$ ghosts per game against $1.4$: with the same
+  number of steps and the same learning rate, the larger network learnt
+  more slowly and settled on a riskier strategy. More capacity may need more
+  data or a smaller learning rate; at this budget, capacity is not what
+  limits Pacman.
+\end{pacman}
+
 \begin{remark}{Lesson: a final checkpoint is a sample}{lesson-checkpoint}
   A paired test on $3000$ games is exact for the two networks compared, not
   for the settings that produced them: two checkpoints of one run differed
