@@ -281,7 +281,14 @@ def make_player(args, checkpoint, quiet=False):
     # Same game configuration as for the training
     env = PacmanEnvironment(GAMES[args.game])
     if args.agent == "a2c":
-        agent = A2C_PacmanAgent([env], n_frames=args.frames)
+        # A network trained with the distance planes has 2 + n_ghosts more input channels per frame
+        try:
+            weight = torch.load(checkpoint, map_location="cpu").get("features.0.weight")
+        except Exception:
+            weight = None
+        planes = (weight is not None and weight.shape[1] ==
+                  args.frames * (env.feature_image_shape[2] + 2 + env.n_ghosts))
+        agent = A2C_PacmanAgent([env], n_frames=args.frames, distance_planes=planes)
         stockastic = not args.greedy
     else:
         agent = DQN_PacmanAgent([env], n_frames=args.frames)

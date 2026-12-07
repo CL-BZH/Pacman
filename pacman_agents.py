@@ -16,6 +16,64 @@ import time
 import json
 from datetime import timedelta
 from abc import ABC, abstractmethod
+
+# Distance planes (see distance_planes): maze distances from every free cell, per board
+_DISTANCES = {}
+DISTANCE_SCALE = 30.  # distances are divided by this and clipped to 1
+
+
+def maze_distances(board):
+    '''
+    {cell: array of the shortest-path distances (in moves, through the free cells) from 'cell' to
+    every cell of the board}, by breadth-first search; walls and unreachable cells get infinity.
+    Cached per board.
+    '''
+    key = id(board)
+    if key not in _DISTANCES:
+        free = set(board.rooms)
+        table = {}
+        for start in free:
+            d = np.full(board.map.shape, np.inf, dtype=np.float32)
+            d[start] = 0
+            frontier = [start]
+            while frontier:
+                nxt = []
+                for i, j in frontier:
+                    for n in ((i - 1, j), (i + 1, j), (i, j - 1), (i, j + 1)):
+                        if n in free and d[n] == np.inf:
+                            d[n] = d[i, j] + 1
+                            nxt.append(n)
+                frontier = nxt
+            table[start] = d
+        _DISTANCES[key] = (table, free)
+    return _DISTANCES[key]
+
+
+def distance_image(env):
+    '''
+    Distance planes, (rows, columns, 2 + n_ghosts) with the borders removed as in feature_image:
+        0: Pacman's maze distance to every cell,
+        1 ... n_ghosts: the maze distance from each ghost to every cell, a lower bound of when
+           it can be there (a ghost waiting in the house: 1 + the distance from the house door;
+           a ghost out of the game: far everywhere),
+        last: 1 on the cells Pacman reaches strictly before every ghost could (his safe cells).
+    Distances are divided by DISTANCE_SCALE and clipped to 1; walls are 1 (0 on the last plane).
+    Computed from the walls and the current positions only, not from the ghosts' rules.
+    '''
+    table, free = maze_distances(env.map)
+    far = np.full(env.map.map.shape, np.inf, dtype=np.float32)
+    pac = table[tuple(env.current_pacman_pos)]
+    ghost_d = [far] * env.n_ghosts
+    for g in env.ghosts:
+        ghost_d[g.id] = table.get(tuple(g.pos), far)
+    if env.map.house_door is not None:
+        for g in env.house_ghosts:
+            ghost_d[g.id] = table[tuple(env.map.house_door)] + 1
+    nearest = np.minimum.reduce(ghost_d) if ghost_d else far
+    planes = [np.minimum(pac / DISTANCE_SCALE, 1.)]
+    planes += [np.minimum(d / DISTANCE_SCALE, 1.) for d in ghost_d]
+    planes.append(((pac < nearest) & np.isfinite(pac)).astype(np.float32))
+    return np.stack(planes, axis=-1)[1:-1, 1:-1].astype(np.float32)
 import torch 
 from typing import List
 import pandas as pd
@@ -44,9 +102,11 @@ class PacmanAgent(ABC):
     an environment stacked along the channel axis (one stack per environment).
     The image is either the environment's RGB(+power) image, optionally in
     grayscale, or its feature planes (features=True, see
-    PacmanEnvironment.feature_image).
+    PacmanEnvironment.feature_image), with optionally the distance planes of distance_image
+    (distance_planes=True, feature planes only).
     '''
-    def __init__(self, pacman_envs: List[PacmanEnvironment], n_frames=1, grayscale=False, features=False):
+    def __init__(self, pacman_envs: List[PacmanEnvironment], n_frames=1, grayscale=False, features=False,
+                 distance_planes=False):
         self.pacman_envs = pacman_envs
         self.n_envs = len(pacman_envs)
         self.weights = np.ones(len(self.pacman_envs[0].valid_pos))
@@ -58,6 +118,9 @@ class PacmanAgent(ABC):
 
         env = self.pacman_envs[0]
         rows, columns, channels = env.feature_image_shape if features else env.rgb_image_shape
+        self.distance_planes = distance_planes and features
+        if self.distance_planes:
+            channels += 2 + env.n_ghosts
         self.img_n_channels = 1 if self.grayscale else channels
         self.input_shape = (self.img_n_channels * self.n_frames, rows, columns)
 
@@ -111,6 +174,8 @@ class PacmanAgent(ABC):
         Same as observation() for any environment (e.g. a copy used for a simulation).
         '''
         img = env.feature_image if self.features else env.rgb_image
+        if self.distance_planes:
+            img = np.concatenate([img, distance_image(env)], axis=-1)
         if self.grayscale:
             scale = np.array([0.2989, 0.5870, 0.1140], dtype='float32')
             img = np.dot(img[..., :3], scale)[..., np.newaxis]
@@ -388,8 +453,9 @@ class A2C_PacmanAgent(PacmanAgent):
     def __init__(self, pacman_envs: List[PacmanEnvironment], gamma=0.99, initial_lr=2.5e-4, n_frames=2,
                  gae_lambda=0.95, entropy_coef=0.03, value_loss_coef=0.5, ppo_epochs=4, n_minibatches=4,
                  clip_eps=0.2, reward_scale=0.1, symmetric=True, channels=(32, 64, 32), hidden=256,
-                 device=None):
-        super().__init__(pacman_envs, n_frames, grayscale=False, features=True)
+                 distance_planes=False, device=None):
+        super().__init__(pacman_envs, n_frames, grayscale=False, features=True,
+                         distance_planes=distance_planes)
         self.lr = initial_lr
 
         action_mirror = None
@@ -409,7 +475,7 @@ class A2C_PacmanAgent(PacmanAgent):
         n_params = sum(p.numel() for p in self.A2C.a2c_net.parameters())
         print(f"A2C agent on device: {self.A2C.device}. Input shape: {self.input_shape}. "
               f"Symmetric network: {action_mirror is not None}. Network: channels {tuple(channels)}, "
-              f"hidden {hidden}, {n_params:,} parameters")
+              f"hidden {hidden}, {n_params:,} parameters. Distance planes: {self.distance_planes}")
 
     def select_action(self, state, stockastic=False, env_idx=0):
         actions, _, _ = self.A2C.act(state, stochastic=stockastic)
@@ -593,6 +659,7 @@ class A2C_PacmanAgent(PacmanAgent):
             with open(save_dir / "pacman_a2c_progress.json", "w") as f:
                 json.dump({"step": int(step), "total_steps": int(total_steps), "initial_lr": self.lr,
                            "gamma": gamma, "heat_shaping": heat_shaping,
+                           "distance_planes": self.distance_planes,
                            "min_lr": min_lr, "curriculum_fraction": curriculum_fraction,
                            "curriculum_start": curriculum_start}, f)
             if heat_shaping > 0:
