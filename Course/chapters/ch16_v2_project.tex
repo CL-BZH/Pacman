@@ -584,6 +584,23 @@ more cores.
   limits Pacman.
 \end{pacman}
 
+\begin{pacman}{Distances given to the network}{distance-planes}
+  Three $3 \times 3$ convolutions see $7 \times 7$ cells, while the maze
+  distance from a ghost to Pacman, which decides whether a corridor is
+  safe, often exceeds $20$ moves. Run~15 is run~12 with five more input
+  planes, computed from the walls and the positions only: the maze distance
+  (breadth-first search) from Pacman to every cell; from each ghost to every
+  cell, the earliest it can be there (a lower bound, since the ghosts do not
+  always take the shortest path, and the right quantity for safety); and
+  the cells Pacman reaches strictly before any ghost. On the same $3000$
+  games, its last four checkpoints won $61.1\%$, $62.3\%$, $62.6\%$ and
+  $61.0\%$ (mean $61.7\%$, against $63.0\%$ and $63.6\%$ for runs~12
+  and~13): no gain. Yet the network relies on the planes: with the ghosts'
+  distances computed from random cells, its final network won none of $600$
+  games, against $60\%$ with the true ones. It uses the distances, and they
+  do not make it better: computing them was not what held it back.
+\end{pacman}
+
 \begin{remark}{Lesson: a final checkpoint is a sample}{lesson-checkpoint}
   A paired test on $3000$ games is exact for the two networks compared, not
   for the settings that produced them: two checkpoints of one run differed
@@ -813,4 +830,7 @@ small learning rate (runs 4 to 6). The methods, in the order they were needed:
   \item \textbf{Compare behaviours, not only scores}: maps of what the
     agents do, compared by correlation against a split-half reference, and
     common losses against the independent expectation.
+  \item \textbf{Check that a new input is used}: an input that changes
+    nothing in the score, but whose corruption ruins the agent, was used and
+    was not what was missing.
 \end{enumerate}

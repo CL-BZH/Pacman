@@ -799,6 +799,31 @@ network learnt more slowly and settled on a riskier strategy. That does not show
 cannot help (a larger network often needs more data, or a smaller learning rate), but at this
 budget capacity is not what limits Pacman.
 
+#### Distances given to the network (run 15)
+
+Three 3×3 convolutions see 7×7 cells, while the maze distance between Pacman and a ghost, which
+decides whether a corridor is safe, often runs over 20 moves around the walls. Could the network
+not work it out? Run 15 is run 12 with five more input planes (`DISTANCE_PLANES = True`), computed
+from the walls and the positions only, so that the agent stays fair: the maze distance (a
+breadth-first search) from Pacman to every cell; from each ghost to every cell, the earliest it can
+be there (a lower bound, since the ghosts do not always take the shortest path, and the right
+quantity for safety); and the cells that Pacman reaches strictly before any ghost. On the same 3000
+games:
+
+| Same 3000 games | 57M | 58M | 59M | 60M (final) | Mean |
+|---|---|---|---|---|---|
+| run 12 (heat-map shaping) | 64.9% | 61.6% | 61.8% | 63.8% | 63.0% |
+| run 13 (heat-map shaping, weight 15) | 62.7% | 61.8% | 66.0% | 63.7% | 63.6% |
+| run 15 (run 12 with the distance planes) | 61.1% | 62.3% | 62.6% | 61.0% | 61.7% |
+
+No gain: run 15 is 1.3 points below run 12, within the spread between identical runs. Its training
+curve was the same as theirs (49% of the games started from the beginning won over the last 5
+million steps, against 51% and 46%). Yet the network relies on the planes: with the ghosts'
+distances computed from random cells (the other planes unchanged), the final network won none of
+600 games, against 60% with the true planes. It uses the distances, and they do not make it
+better: computing them was not what held the network back. The limit lies elsewhere, perhaps in
+foreseeing where the ghosts will go, which the search with the ghosts' rules knows (80 to 82%).
+
 #### Death starts (run 8)
 
 Late starts practise the end of the game; death starts practise the situations in which Pacman was
@@ -924,6 +949,9 @@ tells the story in detail.
 13. **Compare behaviours, not only scores.** Maps of what the agents do (the last cookies, where
     they are caught), compared with a split-half reference, showed that all the agents learnt the
     same strategy.
+14. **Check that a new input is used before concluding about it.** The distance planes changed
+    nothing in the score; replacing them with wrong ones made the agent lose every game. So the
+    information was used and was not what was missing, a stronger conclusion than "no gain".
 
 ## Some explanations about the software
 
