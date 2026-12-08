@@ -1,9 +1,10 @@
 '''
-Paired evaluation of the MCTS on game v2: the agent alone, the MCTS with the exact ghost model
-and the MCTS with the estimated (fair) ghost model, on the same games.
+Paired evaluation of the MCTS on game v2: the agent alone, the MCTS with the exact ghost model,
+the MCTS with the estimated (fair) ghost model and the MCTS with the learned (fair) ghost model
+(ghost_model.py), on the same games.
 
 The games are played in batches of 10 (as pacman_play.py), in parallel on the CPU cores. The
-batches of the two searches are interleaved, so that the results stay paired if the run is
+batches of the searches are interleaved, so that the results stay paired if the run is
 stopped early. Each batch is appended to OUT (one JSON line per game) as soon as it ends, and
 a batch already in OUT is not replayed: the run can be restarted where it stopped.
 
@@ -11,6 +12,7 @@ Usage (from the repository's root):
     python3 Tools/mcts_eval.py CHECKPOINT [--games 100] [--seed 4001] [--sims 100]
                                [--horizon 10] [--batch 1] [--workers 4] [--frames 2]
                                [--configs agent,exact,estimated] [--out mcts_eval.jsonl]
+                               [--ghost-model MODEL.npz] (for the config learned)
 Then:
     python3 Tools/mcts_eval.py CHECKPOINT --summary --out mcts_eval.jsonl
 '''
@@ -32,8 +34,10 @@ def player(config, ckpt, sims, horizon, batch):
         sys.argv = ["pacman_play.py", "-g", "v2", "-a", "a2c", "-f", os.environ.get("MCTS_EVAL_FRAMES", "2")]
         args = pp.parse_args()
         env, agent, stockastic, _ = pp.make_player(args, ckpt, quiet=True)
+        model_file = os.environ.get("MCTS_EVAL_GHOST_MODEL") if config == "learned" else None
         search = None if config == "agent" else MCTS(agent, n_simulations=sims, horizon=horizon,
-                                                     batch=batch, ghost_model=config)
+                                                     batch=batch, ghost_model=config,
+                                                     ghost_model_file=model_file)
         _players[config] = (pp, args, (env, agent, stockastic, search))
     return _players[config]
 
@@ -74,7 +78,7 @@ def summary(path):
     res = {}
     for r in recs:
         res.setdefault(r["config"], {})[r["seed"]] = r["won"]
-    configs = [c for c in ("agent", "exact", "estimated") if c in res]
+    configs = [c for c in ("agent", "exact", "estimated", "learned") if c in res]
     seeds = sorted(set.intersection(*(set(res[c]) for c in configs))) if configs else []
     print(f"{len(seeds)} games played by all of {', '.join(configs)}")
     for c in configs:
@@ -82,7 +86,8 @@ def summary(path):
         n = len(seeds)
         se = 100 * np.sqrt(w / n * (1 - w / n) / n) if n else 0.
         print(f"  {c:9s} won {w}/{n} = {100 * w / max(1, n):.1f}% (+/- {se:.1f})")
-    for a, b in (("exact", "agent"), ("estimated", "agent"), ("exact", "estimated")):
+    for a, b in (("exact", "agent"), ("estimated", "agent"), ("learned", "agent"),
+                 ("exact", "estimated"), ("exact", "learned"), ("learned", "estimated")):
         if a in res and b in res:
             x = sum(res[a][s] and not res[b][s] for s in seeds)
             y = sum(res[b][s] and not res[a][s] for s in seeds)
@@ -100,7 +105,10 @@ if __name__ == "__main__":
     p.add_argument("--batch", type=int, default=1, help="simulations per wave (1: one at a time)")
     p.add_argument("--workers", type=int, default=os.cpu_count())
     p.add_argument("--frames", type=int, default=2, help="frames stacked by the agent's network")
-    p.add_argument("--configs", default="agent,exact,estimated")
+    p.add_argument("--configs", default="agent,exact,estimated",
+                   help="among agent, exact, estimated, learned (learned needs --ghost-model)")
+    p.add_argument("--ghost-model", default=None,
+                   help="the learned ghost model's file (Tools/ghost_model_train.py)")
     p.add_argument("--out", default="mcts_eval.jsonl")
     p.add_argument("--summary", action="store_true")
     a = p.parse_args()
@@ -108,9 +116,11 @@ if __name__ == "__main__":
         summary(a.out)
         sys.exit()
     os.environ["MCTS_EVAL_FRAMES"] = str(a.frames)   # (read by the worker processes)
+    if a.ghost_model:
+        os.environ["MCTS_EVAL_GHOST_MODEL"] = os.path.abspath(a.ghost_model)
     done = {(r["config"], r["batch"]) for r in load(a.out)}
     configs = a.configs.split(",")
-    # The agent alone first (fast), then the two searches interleaved batch by batch
+    # The agent alone first (fast), then the searches interleaved batch by batch
     tasks = [(c, k, a.games, a.seed, a.checkpoint, a.sims, a.horizon, a.batch)
              for c in ([x for x in configs if x == "agent"]) for k in range(0, a.games, 10)]
     tasks += [(c, k, a.games, a.seed, a.checkpoint, a.sims, a.horizon, a.batch)

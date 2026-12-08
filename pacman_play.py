@@ -221,9 +221,12 @@ def parse_args():
                         help="with --mcts, moves played by the agent after a new node before its value")
     parser.add_argument("--mcts-radius", type=int, default=6,
                         help="with --mcts, search only when a ghost is at most this distance from Pacman")
-    parser.add_argument("--mcts-ghosts", choices=["exact", "estimated"], default="exact",
+    parser.add_argument("--mcts-ghosts", choices=["exact", "estimated", "learned"], default="exact",
                         help="with --mcts, how the ghosts move in the simulations: the game's code "
-                             "(exact), or a generic model estimated from their moves during the game")
+                             "(exact), a generic model estimated from their moves during the game, or a "
+                             "model learnt from watched games (learned, with --mcts-model)")
+    parser.add_argument("--mcts-model", default=None,
+                        help="with --mcts-ghosts learned: the model's file (Tools/ghost_model_train.py)")
     parser.add_argument("-w", "--workers", type=int, default=1,
                         help="number of games played in parallel (CPU processes); useful with --search")
     parser.add_argument("--seed", type=int, default=None,
@@ -307,7 +310,7 @@ def make_player(args, checkpoint, quiet=False):
         if args.agent != "a2c":
             raise ValueError("--mcts needs the A2C agent (policy and value)")
         search = MCTS(agent, n_simulations=args.mcts, horizon=args.mcts_horizon, radius=args.mcts_radius,
-                      ghost_model=args.mcts_ghosts)
+                      ghost_model=args.mcts_ghosts, ghost_model_file=args.mcts_model)
     elif args.search > 0:
         search = LookaheadSearch(agent, n_simulations=args.search, horizon=args.horizon, radius=args.radius,
                                  mode=args.search_mode, ghost_model=args.ghost_model)

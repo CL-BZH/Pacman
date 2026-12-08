@@ -990,10 +990,10 @@ python pacman_show_map.py --empty             # the maze alone, without the piec
 python pacman_show_map.py -o board_v2.png     # save the image instead of opening a window
 ```
 
-`algorthms.py` contains the algorithms for the agent.
+`algorithms.py` contains the algorithms for the agent.
 Currently, two algorithms are defined, DQN and A2C.
 
-`ghost_agent.py` contains the class `PacmanGhost` that defines the ghosts and their behaviors.
+`ghost_agents.py` contains the class `PacmanGhost` that defines the ghosts and their behaviors.
 
 `memories.py` contains the n-step replay memory used by DQN.
 
@@ -1010,10 +1010,14 @@ and A2C (`ActorCriticCNN`), and for the selection of the device (GPU or CPU).
 
 `pacman_mcts.py` contains the Monte Carlo tree search used by `pacman_play.py --mcts`.
 
+`ghost_model.py` contains a model of the ghosts learnt from watched games, for a fair search
+(`pacman_play.py --mcts 100 --mcts-ghosts learned --mcts-model Trainings/ghost_model_v2.npz`); it is
+fitted by `Tools/ghost_model_train.py`.
+
 `pacman_expert.py` trains the A2C agent with the look-ahead search or the MCTS as teacher (expert
 iteration).
 
-And we already talked about `pacman_play.py` and `pacman_train.py`.
+And we already talked about `pacman_play.py` and `pacman_training.py`.
 
 ### The code
 

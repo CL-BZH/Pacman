@@ -1,0 +1,245 @@
+'''
+A model of the ghosts learnt from watched games (a "world model" of the ghosts), for a fair search.
+
+The search with the ghosts' own rules (pacman_mcts.py, ghost_model="exact") wins about 80% of the
+games of v2, but it uses the game's code. The fair "estimated" model (generic chase/flee, two
+parameters per ghost estimated during the game) did no better than the agent alone: its form is
+not the ghosts' own. This model keeps the search fair (it uses only what Pacman can see, and learns
+from games he has watched) without imposing one form.
+
+What is predicted: the distribution of a ghost's next cell among the cells it can reach in one move
+(staying included), from the board before and after Pacman's move. A player watching the game sees
+the board once per step, after everybody has moved, so each ghost's move is related both to
+Pacman's cell before his move and to his cell after it (he knows his own move: it is deterministic);
+the model learns, for each ghost, which one matters.
+
+Features of a candidate cell c of a ghost at cell g (generic quantities, nothing taken from the
+ghosts' code):
+    stay              c == g
+    ahead             the move g -> c keeps the ghost's last direction
+    back              the move g -> c reverses it
+    closer_before     c is nearer than g to Pacman's cell before his move (maze distance)
+    farther_before    c is farther than g from it
+    closer_after      the same with Pacman's cell after his move
+    farther_after
+    log_dist_before   log of the straight-line distance from c to Pacman's cell before his move
+    log_dist_after    the same after his move
+    on_pacman_before  c is Pacman's cell before his move
+    on_pacman_after   c is Pacman's cell after his move
+Context: the ghost's id (the ghosts are told apart by their colour), and whether Pacman has his
+power before and after the move: 4 x n_ghosts contexts.
+
+Form: for each context, a mixture of K log-linear choices,
+    P(c) = sum_k pi_k softmax_c(w_k . x_c),
+fitted by maximum likelihood. A mixture can express "chase with some probability, otherwise move
+at random", and a log-linear choice can weigh distances, directions and staying in any way; the
+model is told none of the weights, nor which feature matters for which ghost.
+
+Not modelled (left to the game's code in the simulations, as for the "estimated" model): when a
+ghost leaves the house and where an eaten ghost comes back.
+
+The parameters are saved in a .npz file; predicting uses numpy only (fast enough for the search,
+with a cache of the distributions); fitting uses torch.
+
+Usage: see Tools/ghost_model_train.py (record games, fit, report).
+'''
+import math
+import numpy as np
+from pacman_search import distance_table, neighbour_cells
+
+FEATURES = ("stay", "ahead", "back", "closer_before", "farther_before", "closer_after",
+            "farther_after", "log_dist_before", "log_dist_after", "on_pacman_before",
+            "on_pacman_after")
+MAX_CELLS = 5   # a cell has at most 4 neighbours, plus staying
+
+_DISTANCES = {}
+
+
+def distances(env):
+    '''Maze distances dist[a][b] of the board, computed once per board.'''
+    key = id(env.map)
+    if key not in _DISTANCES:
+        _DISTANCES[key] = distance_table(env)
+    return _DISTANCES[key]
+
+
+def situation(env, action):
+    '''
+    Pacman's cell and power before and after his move 'action', known before the step (his moves
+    are deterministic): (cell before, cell after, power before, power after).
+    '''
+    i, j = env.current_pacman_pos
+    after = tuple(int(c) for c in env.map_actions[i, j, env.actions[action][0]])
+    power_after = env.power_credit > 1 or after in env.power_cookies
+    return (tuple(int(c) for c in env.current_pacman_pos), after, env.power_credit > 0, power_after)
+
+
+def context(ghost_id, sit):
+    return 4 * ghost_id + 2 * int(sit[2]) + int(sit[3])
+
+
+def features(env, pos, heading, sit):
+    '''Candidate cells of a ghost at 'pos' (last direction 'heading') and their features.'''
+    dist = distances(env)
+    before, after = sit[0], sit[1]
+    cells = neighbour_cells(env, pos)
+    X = np.zeros((len(cells), len(FEATURES)), dtype=np.float32)
+    for n, c in enumerate(cells):
+        x = X[n]
+        if c == pos:
+            x[0] = 1.
+        elif heading is not None:
+            x[1] = env.headings.get((c[0] - pos[0], c[1] - pos[1])) == heading
+            x[2] = env.headings.get((pos[0] - c[0], pos[1] - c[1])) == heading
+        for k, p in ((0, before), (1, after)):
+            d = dist[c][p] - dist[pos][p]
+            x[3 + 2 * k] = d < 0
+            x[4 + 2 * k] = d > 0
+            x[7 + k] = math.log(max(math.hypot(c[0] - p[0], c[1] - p[1]), 0.5))
+            x[9 + k] = c == p
+    return cells, X
+
+
+class GhostModel:
+    '''The fitted model: weights W (contexts, K, features) and mixture logits A (contexts, K).'''
+
+    def __init__(self, W, A):
+        self.W, self.A = np.asarray(W, dtype=np.float64), np.asarray(A, dtype=np.float64)
+        self._cache = {}
+
+    @classmethod
+    def load(cls, filename):
+        data = np.load(filename)
+        if tuple(data["features"]) != FEATURES:
+            raise ValueError(f"{filename}: the model was fitted with other features")
+        return cls(data["W"], data["A"])
+
+    def save(self, filename):
+        np.savez(filename, W=self.W, A=self.A, features=np.array(FEATURES))
+
+    def probs(self, X, ctx):
+        '''Probabilities of the candidate cells (rows of X) in context ctx.'''
+        s = X @ self.W[ctx].T                      # (cells, K)
+        s = np.exp(s - s.max(axis=0))
+        s /= s.sum(axis=0)
+        pi = np.exp(self.A[ctx] - self.A[ctx].max())
+        pi /= pi.sum()
+        return s @ pi
+
+    def distribution(self, env, ghost_id, pos, heading, sit):
+        '''(candidate cells, cumulative probabilities), cached.'''
+        key = (id(env.map), ghost_id, pos, heading, sit)
+        out = self._cache.get(key)
+        if out is None:
+            cells, X = features(env, pos, heading, sit)
+            out = (cells, np.cumsum(self.probs(X, context(ghost_id, sit))))
+            if len(self._cache) > 500_000:
+                self._cache.clear()
+            self._cache[key] = out
+        return out
+
+    def attach(self, env):
+        '''
+        Make the ghosts of 'env' (a copy of the real game, for a simulation) move by the model.
+        env.step is wrapped to note Pacman's move before the ghosts move. Uses only np.random
+        (for the common random numbers of the simulations).
+        '''
+        note = {}
+        real_step = env.step
+
+        def step(action):
+            note["sit"] = situation(env, action)
+            return real_step(action)
+        env.step = step
+        for ghost in env.ghosts + env.dead_ghosts + env.house_ghosts:
+            ghost.move = self._mover(ghost, note)
+        return env
+
+    def _mover(self, ghost, note):
+        def move(env):
+            pos = tuple(int(c) for c in ghost.pos)
+            cells, cum = self.distribution(env, ghost.id, pos, ghost.heading, note["sit"])
+            new_pos = cells[min(int(np.searchsorted(cum, np.random.random() * cum[-1])), len(cells) - 1)]
+            ghost.heading = env.heading(np.asarray(pos), np.asarray(new_pos))
+            ghost.pos = new_pos
+        return move
+
+
+def record_game(env, agent, max_moves=1000):
+    '''
+    Let the agent play one game (greedy, as in the evaluations) and record every observed ghost
+    move: list of (context, features of the candidate cells, index of the cell it moved to).
+    The last move of a lost game is not recorded (some ghosts may not have moved).
+    '''
+    agent.reset_episode()
+    state = agent.current_state[0]
+    records = []
+    n = 0
+    while not env.end and n < max_moves and env.n_ghosts_in_game > 0:
+        n += 1
+        _, action = agent.select_action(state, stockastic=False)
+        sit = situation(env, action)
+        before = {g.id: (tuple(int(c) for c in g.pos), g.heading) for g in env.ghosts}
+        env.step(action)
+        if env.end:
+            break
+        state = agent.observe(0)
+        for g in env.ghosts:
+            if g.id not in before:
+                continue   # released from the house during this move
+            pos, heading = before[g.id]
+            cells, X = features(env, pos, heading, sit)
+            obs = tuple(int(c) for c in g.pos)
+            if obs in cells:
+                records.append((context(g.id, sit), X, cells.index(obs)))
+    return records
+
+
+def to_arrays(records):
+    '''Padded arrays: X (N, MAX_CELLS, F), mask (N, MAX_CELLS), y (N,), ctx (N,).'''
+    N = len(records)
+    X = np.zeros((N, MAX_CELLS, len(FEATURES)), dtype=np.float32)
+    mask = np.zeros((N, MAX_CELLS), dtype=bool)
+    y = np.zeros(N, dtype=np.int64)
+    ctx = np.zeros(N, dtype=np.int64)
+    for n, (c, x, k) in enumerate(records):
+        X[n, :len(x)] = x
+        mask[n, :len(x)] = True
+        y[n], ctx[n] = k, c
+    return X, mask, y, ctx
+
+
+def log_likelihoods(W, A, X, mask, y, ctx):
+    '''Log-probability of each observed move (torch tensors).'''
+    import torch
+    s = torch.einsum("nmf,nkf->nmk", X, W[ctx])                     # (N, cells, K)
+    s = s.masked_fill(~mask[:, :, None], -1e9)
+    logp = s.log_softmax(dim=1)                                      # choice within each component
+    logp = logp.gather(1, y[:, None, None].expand(-1, 1, s.shape[2])).squeeze(1)   # (N, K)
+    return torch.logsumexp(logp + A[ctx].log_softmax(dim=1), dim=1)
+
+
+def fit(X, mask, y, ctx, n_contexts, K=3, epochs=60, batch=4096, lr=0.03, l2=1e-4, seed=0,
+        verbose=True):
+    '''Maximum likelihood (Adam on minibatches, a small L2 penalty). Returns a GhostModel.'''
+    import torch
+    g = torch.Generator().manual_seed(seed)
+    X, mask, y, ctx = (torch.as_tensor(a) for a in (X, mask, y, ctx))
+    W = (0.1 * torch.randn(n_contexts, K, X.shape[2], generator=g)).requires_grad_()
+    A = torch.zeros(n_contexts, K).requires_grad_()
+    opt = torch.optim.Adam([W, A], lr=lr)
+    N = len(y)
+    for epoch in range(epochs):
+        perm = torch.randperm(N, generator=g)
+        total = 0.
+        for start in range(0, N, batch):
+            idx = perm[start:start + batch]
+            ll = log_likelihoods(W, A, X[idx], mask[idx], y[idx], ctx[idx])
+            loss = -ll.mean() + l2 * W.pow(2).sum()
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+            total += -ll.sum().item()
+        if verbose and (epoch % 10 == 0 or epoch == epochs - 1):
+            print(f"epoch {epoch:3d}: mean log-likelihood {-total / N:.4f}", flush=True)
+    return GhostModel(W.detach().numpy(), A.detach().numpy())

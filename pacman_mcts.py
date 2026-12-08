@@ -44,6 +44,10 @@ Ghost models (ghost_model):
                away from him with probability p_flee when he has power, at random otherwise),
                with p_chase and p_flee estimated for each ghost from its moves since the start
                of the game (GhostEstimator: every game starts from no information).
+    learned:   fair too: the simulated ghosts follow a model learnt from many watched games
+               (ghost_model.py, fitted by Tools/ghost_model_train.py; ghost_model_file): for each
+               ghost, a distribution of its next cell given the board before and after Pacman's
+               move, of a flexible form (a mixture of log-linear choices over generic features).
 
 Used by pacman_play.py (--mcts N) and pacman_expert.py (--teacher mcts).
 '''
@@ -66,7 +70,8 @@ class Node:
 
 class MCTS:
     def __init__(self, agent, n_simulations=100, horizon=10, radius=6, c_puct=1.5,
-                 value_scale=35., batch=1, virtual_loss=10., ghost_model="exact"):
+                 value_scale=35., batch=1, virtual_loss=10., ghost_model="exact",
+                 ghost_model_file=None):
         '''
         agent: the A2C agent (policy for the priors and the rollouts, value at the leaves).
         n_simulations: simulations per search.
@@ -78,11 +83,18 @@ class MCTS:
             at a time (stronger, see the module description).
         virtual_loss: return subtracted from a move while a simulation of the wave goes
             through it, so that the other simulations of the wave try other moves.
-        ghost_model: "exact" or "estimated" (see the module description).
+        ghost_model: "exact", "estimated" or "learned" (see the module description).
+        ghost_model_file: the learned model's file (.npz), for ghost_model="learned".
         '''
-        if ghost_model not in ("exact", "estimated"):
+        if ghost_model not in ("exact", "estimated", "learned"):
             raise ValueError(f"Unknown ghost model '{ghost_model}'")
         self.ghost_model = ghost_model
+        self.learned = None
+        if ghost_model == "learned":
+            if ghost_model_file is None:
+                raise ValueError("ghost_model='learned' needs ghost_model_file")
+            from ghost_model import GhostModel
+            self.learned = GhostModel.load(ghost_model_file)
         self.dist = distance_table(agent.pacman_envs[0]) if ghost_model == "estimated" else None
         self.estimator = GhostEstimator(self.dist) if ghost_model == "estimated" else None
         self.agent = agent
@@ -107,6 +119,8 @@ class MCTS:
     def _clone(self, env):
         '''A copy of the real game for a simulation, its ghosts following the chosen model.'''
         sim = env.clone()
+        if self.learned is not None:
+            self.learned.attach(sim)
         if self.estimator is not None:
             # (eaten ghosts and ghosts in the house too: they come back during the simulation)
             for ghost in sim.ghosts + sim.dead_ghosts + sim.house_ghosts:
