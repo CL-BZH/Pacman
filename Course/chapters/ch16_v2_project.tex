@@ -469,6 +469,17 @@ with the first implementation would have credited it to the model. The
 question was then asked again, one simulation at a time, on a machine with
 more cores.
 
+The learnt model was built in the end (\cref{sec:ghost-world-model}): a
+mixture of log-linear choices over generic features, fitted on $1000$
+watched games, which predicts the ghosts' moves almost as well as their
+code ($98\%$ of the predictable log-likelihood near Pacman, against $95\%$
+for the estimated model, and $97\%$ against $39\%$ for the third ghost). On
+the same $310$ games, the agent won $68.1\%$ alone, $72.9\%$ with the fair
+search using this model and $78.4\%$ with the search knowing the rules
+(\cref{pac:learned-ghosts}): a fair planner gains about half of what the
+rules give, not significantly different from either. The rule fixed
+beforehand would have stopped one step too early.
+
 \begin{pacman}{Four frames}{four-frames}
   The second direction, more for the network to see, was tried with the
   cheapest change: four stacked frames instead of two, so that the network
@@ -833,4 +844,6 @@ small learning rate (runs 4 to 6). The methods, in the order they were needed:
   \item \textbf{Check that a new input is used}: an input that changes
     nothing in the score, but whose corruption ruins the agent, was used and
     was not what was missing.
+  \item \textbf{Judge a model by the planner}: a ghost model almost as good
+    as the rules per move gave a search only half of the rules' gain.
 \end{enumerate}

@@ -741,6 +741,106 @@ cancel the search's gain. A model of the ghosts learnt from many games, as
 MuZero learns its model, would not be limited to a fixed form, and would
 still be fair; but it would have to be very accurate to help.
 
+\subsection{A learnt model of the ghosts}
+\label{sec:ghost-world-model}
+
+A fair player may also learn from the games he has watched, as MuZero and
+Dreamer learn their models from experience. \code{ghost\_model.py} gives,
+for each ghost, the probability of each cell $c$ it can reach next (staying
+included), from the board before and after Pacman's move (he sees the board
+once per step, and knows his own move). Its form is a mixture of $K = 3$
+log-linear choices,
+\begin{equation}
+  P(c) = \sum_{k=1}^{K} \pi_k\,
+  \frac{\exp(w_k \cdot x_c)}{\sum_{c'} \exp(w_k \cdot x_{c'})},
+\end{equation}
+over generic features $x_c$ of each candidate cell: staying, keeping or
+reversing the last direction, getting nearer to or farther from Pacman
+(maze distance, before and after his move), the logarithm of the
+straight-line distance to him, landing on his cell. The weights $w_k$ and
+$\pi_k$ depend on the ghost and on Pacman's power before and after the move.
+A mixture can say ``chase with some probability, otherwise wander'', and a
+log-linear choice can weigh distances and directions in any way; the model
+is told neither the weights nor which feature matters for which ghost. It is
+fitted by maximum likelihood on the $722{,}414$ ghost moves of $1000$
+recorded games (\code{Tools/ghost\_model\_train.py}).
+
+Per move, the gap in log-likelihood between the true rules $P$ and a model
+$Q$, averaged over the real moves, estimates
+$\E_{X \sim P}[\ln p(X) - \ln q(X)] = \mathrm{KL}(P \,\|\, Q)$
+(\cref{def:kl}). A search uses the model over many moves, and the
+divergences add up.
+
+\begin{proposition}{Divergences add up along a trajectory}{kl-chain}
+  Let a trajectory $X_1, \dots, X_T$ be generated step by step, each $X_t$
+  drawn from $P(\cdot \mid h_{t-1})$ given the history
+  $h_{t-1} = (X_1, \dots, X_{t-1})$, and let $Q$ be another such process.
+  Then the divergence between the laws of the whole trajectory is
+  \begin{equation}
+    \mathrm{KL}(P_{1:T} \,\|\, Q_{1:T}) = \sum_{t=1}^{T}
+    \E_{h_{t-1} \sim P}\bigl[\mathrm{KL}\bigl(P(\cdot \mid h_{t-1})
+    \,\|\, Q(\cdot \mid h_{t-1})\bigr)\bigr].
+  \end{equation}
+  The moves of the agent, which follow the same policy in both processes,
+  contribute nothing.
+\end{proposition}
+
+\begin{proof}
+  The probability of a trajectory is the product of the probabilities of
+  its steps, so the logarithm of the ratio of the two laws is the sum
+  $\sum_t \ln[p(X_t \mid h_{t-1}) / q(X_t \mid h_{t-1})]$. Taking the
+  expectation under $P$ and conditioning each term on $h_{t-1}$ gives the
+  sum of the expected divergences of the steps. A step whose law is the same
+  in $P$ and $Q$ (a move of the agent) has a zero divergence.
+\end{proof}
+
+\begin{pacman}{The learnt ghost model}{learned-ghosts}
+  Fidelity (\code{Tools/ghost\_fidelity.py}, $10$ games): the share of the
+  predictable log-likelihood, from a uniform choice ($0\%$) to the true
+  rules ($100\%$), that each model captures:
+  \begin{center}
+    \begin{tabular}{@{}lcc@{}}
+      \toprule
+      Ghosts & Estimated model & Learnt model \\
+      \midrule
+      all & $90\%$ & $97\%$ \\
+      within $6$ cells of Pacman & $95\%$ & $98\%$ \\
+      ghost $2$, within $6$ cells & $39\%$ & $97\%$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  The run-6 agent, $100$ simulations one at a time, on the same $310$ games:
+  \begin{center}
+    \begin{tabular}{@{}lc@{}}
+      \toprule
+      Same $310$ games & Won \\
+      \midrule
+      PPO agent alone & $68.1\%$ \\
+      MCTS, learnt ghosts (fair) & $72.9\%$ \\
+      MCTS, exact ghosts & $78.4\%$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  The exact search wins $77$ games that the agent loses and loses $45$
+  ($p = 0.005$); the fair search with the learnt model $75$ against $60$
+  ($p = 0.23$), and the exact search against it $66$ against $49$
+  ($p = 0.14$). The fair search gains about half of what the rules give,
+  and is significantly different from neither.
+\end{pacman}
+
+Per move near Pacman, the learnt model is $0.010$ nat from the true rules
+($0.023$ for the estimated model). A simulation of $10$ moves holds about
+$30$ ghost moves: by \cref{prop:kl-chain}, about $0.3$ nat between the
+simulated futures and the real ones. The search looks for rare escapes,
+where small errors in the probabilities change which move looks safest.
+
+\begin{remark}{Lesson: per-step accuracy is not enough to plan}{}
+  A model that captures $98\%$ of what can be predicted of each step can
+  still mislead a planner, because the planner uses it over many steps and
+  in the situations that matter most. Measure a model by what the planner
+  does with it, not only by its one-step likelihood.
+\end{remark}
+
 \section{Summary}
 
 \begin{itemize}[nosep]
@@ -758,6 +858,9 @@ still be fair; but it would have to be very accurate to help.
     opponent, an open-loop MCTS guided by the agent and knowing the ghosts'
     rules wins $82\%$ of the games that the agent alone wins $68\%$ of; with
     the ghosts' behaviour estimated from their moves, the same search did
-    no better than the agent on $60$ games: the gain seems to come from the
-    knowledge of the rules (too few games to be sure).
+    no better than the agent on $60$ games. With a model of the ghosts
+    learnt from watched games, almost as good a predictor per move as the
+    rules, a fair search gains about half of what the rules give
+    ($72.9\%$ against $68.1\%$ and $78.4\%$ on $310$ games): one-step
+    errors add up along the simulations.
 \end{itemize}

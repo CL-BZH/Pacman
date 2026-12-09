@@ -690,6 +690,74 @@ from many games (a "world model": a network predicting each ghost's next cell, t
 learning on recorded games) would not be limited to a fixed form; it would still be fair, Pacman
 learning from experience. But it would have to be very accurate to help.
 
+#### A ghost model learnt from watched games
+
+`ghost_model.py` is that world model, kept small and interpretable. For each ghost, it gives the
+probability of each cell the ghost can reach next (staying included), from the board before and
+after Pacman's move (a player sees the board once per step, and knows his own move). The form is a
+mixture of three log-linear choices,
+
+    P(c) = sum_k pi_k softmax_c(w_k . x_c),
+
+over generic features of each candidate cell c: staying, keeping or reversing the last direction,
+getting nearer to or farther from Pacman (maze distance, before and after his move), the log of the
+straight-line distance to him, landing on his cell. The weights depend on the ghost (they are told
+apart by their colour) and on Pacman's power before and after the move. A mixture can say "chase
+with some probability, otherwise wander", and a log-linear choice can weigh distances and
+directions in any way: the model is told neither the weights nor which feature matters for which
+ghost. It is fitted by maximum likelihood on 722,414 ghost moves of 1000 games played by run 6
+(`Tools/ghost_model_train.py`, seeds 50001 to 51000, a few minutes on a CPU); the result is
+`Trainings/ghost_model_v2.npz`. When a ghost leaves the house and where an eaten ghost comes back
+are left to the game's code in the simulations, as for the estimated model.
+
+Fidelity (`Tools/ghost_fidelity.py`, 10 games, 5838 ghost moves): the share of the predictable
+log-likelihood (from a uniform choice, 0%, to the true rules, 100%) that each model captures:
+
+| Ghosts | Estimated model | Learned model |
+|---|---|---|
+| all | 90% | 97% |
+| within 6 cells of Pacman | 95% | 98% |
+| ghost 2, within 6 cells | 39% | 97% |
+
+The total-variation distance between each model's distribution of the next cell and the true one,
+near Pacman, falls from 0.094 to 0.069, about the noise of the measure (two samples of 100 draws
+from the same distribution over three cells differ by 0.065 to 0.08). Per move, the learned model
+is almost as good a predictor as the game's code.
+
+On the same 310 games (seeds 4001 to 4310, 100 simulations one at a time,
+`Tools/ghost_model_kaggle.ipynb` on Kaggle's CPU, about 20 minutes per game and core):
+
+| Same 310 games | Won |
+|---|---|
+| run 6 alone | 68.1% |
+| run 6 with MCTS, learned ghosts (fair) | 72.9% |
+| run 6 with MCTS, exact ghosts | 78.4% |
+
+| Paired comparison | Wins of each | Sign test |
+|---|---|---|
+| exact search against the agent | 77 / 45 | p = 0.005 |
+| learned search against the agent | 75 / 60 | p = 0.23 |
+| exact search against the learned search | 66 / 49 | p = 0.14 |
+
+The search with the true rules is clearly better than the agent (+10.3 points). The fair search
+with the learned model gains about half of that (+4.8 points), and is significantly different
+from neither. The gap is not in particular games being hard: on the last 110 games, the exact
+search won 81.8% against 71.8% for the agent, the learned search 70.0%.
+
+Why does a model so close per move give only half the gain? The log-likelihood gap is the
+Kullback-Leibler divergence from the true rules to the model, about 0.010 nat per ghost move near
+Pacman (0.023 for the estimated model). By the chain rule, the divergences of the moves add up along
+a simulation: about 30 ghost moves in the 10 moves of a simulation give about 0.3 nat between the
+simulated futures and the real ones. The search looks for the rare escapes, where small errors in
+the probabilities change which move looks safest. Matching the exact search needs an even more
+faithful model (more features, or a small network on the neighbourhood), or a search that is
+robust to the model's errors.
+
+The evaluation is deterministic: the new run of the exact search replayed the 60 games of the
+earlier one with the same result in every game. The search restores the game's random generator
+after simulating, so that the agent and the searches see the same random ghosts as long as their
+moves agree.
+
 #### Four frames (run 7)
 
 With two frames, the network sees only the last move of each ghost. Run 7 repeats run 4 (60 million
@@ -952,6 +1020,9 @@ tells the story in detail.
 14. **Check that a new input is used before concluding about it.** The distance planes changed
     nothing in the score; replacing them with wrong ones made the agent lose every game. So the
     information was used and was not what was missing, a stronger conclusion than "no gain".
+15. **A model can be good per step and not good enough to plan with.** The learned ghost model
+    captures 98% of what can be predicted of a move, yet the search with it gains about half of what
+    the search with the true rules gains: the small divergences add up along the simulated futures.
 
 ## Some explanations about the software
 
@@ -1070,6 +1141,8 @@ compare with expert iteration (also for the course) </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target such as 0.01, lower it when well above) instead of the fixed linear decay; compare
 with the 100M-step run (see the course, chapter 9, "Choosing the learning rate") </li>
+<li> A more faithful ghost model for the fair search (more features, or a small network on the
+neighbourhood of each ghost), to see how close to the exact search a fair planner can get </li>
 </ul>
 
 
