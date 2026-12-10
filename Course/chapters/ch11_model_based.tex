@@ -824,21 +824,57 @@ divergences add up.
   The exact search wins $77$ games that the agent loses and loses $45$
   ($p = 0.005$); the fair search with the learnt model $75$ against $60$
   ($p = 0.23$), and the exact search against it $66$ against $49$
-  ($p = 0.14$). The fair search gains about half of what the rules give,
-  and is significantly different from neither.
+  ($p = 0.14$). The fair search gains less than the exact one, but is
+  significantly different from neither: the games cannot tell whether the
+  model costs half of the gain or nothing.
 \end{pacman}
 
 Per move near Pacman, the learnt model is $0.010$ nat from the true rules
 ($0.023$ for the estimated model). A simulation of $10$ moves holds about
 $30$ ghost moves: by \cref{prop:kl-chain}, about $0.3$ nat between the
-simulated futures and the real ones. The search looks for rare escapes,
-where small errors in the probabilities change which move looks safest.
+simulated futures and the real ones. Does that change the search's
+decisions? The search is itself random: two searches with different random
+numbers do not always choose the same move. The model's effect must be
+compared with that noise.
 
-\begin{remark}{Lesson: per-step accuracy is not enough to plan}{}
-  A model that captures $98\%$ of what can be predicted of each step can
-  still mislead a planner, because the planner uses it over many steps and
-  in the situations that matter most. Measure a model by what the planner
-  does with it, not only by its one-step likelihood.
+\begin{pacman}{The planner's decisions}{planner-agreement}
+  On $990$ positions where the search is used ($5$ drawn in each of $198$
+  games played by the agent alone, \code{Tools/planner\_agreement.py}), the
+  exact search is run twice with different random numbers, and the search
+  with the learnt model with the second ones. Share of the positions where
+  each chooses the move of the first exact search:
+  \begin{center}
+    \begin{tabular}{@{}lccc@{}}
+      \toprule
+      & all & it overrides & it keeps \\
+      & & the agent ($89$) & the agent's move ($901$) \\
+      \midrule
+      exact search again & $94.1\%$ & $64.0\%$ & $97.1\%$ \\
+      learnt model & $93.3\%$ & $67.4\%$ & $95.9\%$ \\
+      agent alone & $91.0\%$ & $0\%$ & $100\%$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  The learnt model agrees as often as a second exact search ($24$
+  positions where only it agrees, $32$ where only the second exact search
+  does, $p = 0.35$, \cref{prop:sign-test}). For the search's decisions, the
+  model is as good as the rules; the divergence of the simulated futures
+  matters less than the search's own random numbers, with which two exact
+  searches disagree on a third of their overrides.
+\end{pacman}
+
+The $5.5$ points between the two searches in won games are then most
+likely chance, and the fair search's gain over the agent lies, as far as
+can be told, between the two measured gains.
+
+\begin{remark}{Lesson: judge a model by its planner}{}
+  The one-step likelihood cannot say whether a model's errors matter, and
+  won games need hundreds of games to say it. Comparing the planner's
+  decisions with the model and with the true rules, against the agreement
+  of the planner with itself, settles it on a thousand positions. A first
+  version of this section explained the $5.5$-point gap by the model's
+  errors: a difference that the test does not establish should not be
+  explained.
 \end{remark}
 
 \section{Summary}
@@ -859,8 +895,8 @@ where small errors in the probabilities change which move looks safest.
     rules wins $82\%$ of the games that the agent alone wins $68\%$ of; with
     the ghosts' behaviour estimated from their moves, the same search did
     no better than the agent on $60$ games. With a model of the ghosts
-    learnt from watched games, almost as good a predictor per move as the
-    rules, a fair search gains about half of what the rules give
-    ($72.9\%$ against $68.1\%$ and $78.4\%$ on $310$ games): one-step
-    errors add up along the simulations.
+    learnt from watched games, a fair search won $72.9\%$ of $310$ games,
+    against $68.1\%$ for the agent and $78.4\%$ with the rules (not
+    significantly different from either); on $990$ positions, it chose the
+    exact search's move as often as a second exact search did.
 \end{itemize}

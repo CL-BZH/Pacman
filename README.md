@@ -740,18 +740,33 @@ On the same 310 games (seeds 4001 to 4310, 100 simulations one at a time,
 | exact search against the learned search | 66 / 49 | p = 0.14 |
 
 The search with the true rules is clearly better than the agent (+10.3 points). The fair search
-with the learned model gains about half of that (+4.8 points), and is significantly different
-from neither. The gap is not in particular games being hard: on the last 110 games, the exact
-search won 81.8% against 71.8% for the agent, the learned search 70.0%.
+with the learned model gains less (+4.8 points), but is significantly different from neither: the
+games cannot tell whether the model costs half of the gain or nothing.
 
-Why does a model so close per move give only half the gain? The log-likelihood gap is the
-Kullback-Leibler divergence from the true rules to the model, about 0.010 nat per ghost move near
-Pacman (0.023 for the estimated model). By the chain rule, the divergences of the moves add up along
-a simulation: about 30 ghost moves in the 10 moves of a simulation give about 0.3 nat between the
-simulated futures and the real ones. The search looks for the rare escapes, where small errors in
-the probabilities change which move looks safest. Matching the exact search needs an even more
-faithful model (more features, or a small network on the neighbourhood), or a search that is
-robust to the model's errors.
+A sharper test judges the model by what the planner does with it. `Tools/planner_agreement.py`
+lets the agent play 200 games alone (seeds 60001 to 60200) and draws 5 of the positions of each
+game where the search would be used (990 positions). On each, the exact search is run twice, with
+two sets of random numbers, and the search with the learned model with the second set; the moves
+are compared with the first exact search's:
+
+| Same move as the exact search | 990 positions | 89 where it overrides the agent | 901 where it keeps the agent's move |
+|---|---|---|---|
+| exact search, other random numbers | 94.1% | 64.0% | 97.1% |
+| search with the learned model | 93.3% | 67.4% | 95.9% |
+| agent alone | 91.0% | 0% | 100% |
+
+The search with the learned model agrees with the exact search as often as a second exact search
+does: 24 positions where only it agrees, 32 where only the second exact search does (p = 0.35).
+At the level of decisions, the learned model is as good as the true rules. What separates two
+searches is their own randomness: with 100 simulations, two exact searches disagree on a third of
+the positions where they override the agent. The 5.5 points between the two searches in won games
+(p = 0.14) are most likely chance; the best estimate of what a fair search gains over the agent
+lies between the two measured gains.
+
+The log-likelihood gap of the model is a Kullback-Leibler divergence, about 0.010 nat per ghost
+move near Pacman (0.023 for the estimated model), and the divergences of the moves add up along a
+simulation (about 30 ghost moves, so about 0.3 nat). That divergence changes the search's decisions
+less than its own random numbers do.
 
 The evaluation is deterministic: the new run of the exact search replayed the 60 games of the
 earlier one with the same result in every game. The search restores the game's random generator
@@ -1020,9 +1035,11 @@ tells the story in detail.
 14. **Check that a new input is used before concluding about it.** The distance planes changed
     nothing in the score; replacing them with wrong ones made the agent lose every game. So the
     information was used and was not what was missing, a stronger conclusion than "no gain".
-15. **A model can be good per step and not good enough to plan with.** The learned ghost model
-    captures 98% of what can be predicted of a move, yet the search with it gains about half of what
-    the search with the true rules gains: the small divergences add up along the simulated futures.
+15. **Judge a model by its planner's decisions, against the planner's own noise.** The one-step
+    likelihood cannot say whether a model's errors matter, and won games need hundreds of games. On
+    990 positions, the search with the learned ghost model chose the exact search's move as often as
+    a second exact search did. (A first write-up explained a 5.5-point gap in won games by the
+    model's errors; that gap was not significant, p = 0.14, and should not have been explained.)
 
 ## Some explanations about the software
 
@@ -1083,7 +1100,8 @@ and A2C (`ActorCriticCNN`), and for the selection of the device (GPU or CPU).
 
 `ghost_model.py` contains a model of the ghosts learnt from watched games, for a fair search
 (`pacman_play.py --mcts 100 --mcts-ghosts learned --mcts-model Trainings/ghost_model_v2.npz`); it is
-fitted by `Tools/ghost_model_train.py`.
+fitted by `Tools/ghost_model_train.py`; `Tools/planner_agreement.py` compares the search's decisions
+with a model and with the true rules.
 
 `pacman_expert.py` trains the A2C agent with the look-ahead search or the MCTS as teacher (expert
 iteration).
@@ -1141,8 +1159,9 @@ compare with expert iteration (also for the course) </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target such as 0.01, lower it when well above) instead of the fixed linear decay; compare
 with the 100M-step run (see the course, chapter 9, "Choosing the learning rate") </li>
-<li> A more faithful ghost model for the fair search (more features, or a small network on the
-neighbourhood of each ghost), to see how close to the exact search a fair planner can get </li>
+<li> A less noisy search (more simulations: two searches with 100 simulations disagree on a third of
+their overrides), with the learned ghost model, which is as good as the true rules for the
+search's decisions </li>
 </ul>
 
 
