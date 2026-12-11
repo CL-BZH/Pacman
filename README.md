@@ -768,6 +768,27 @@ move near Pacman (0.023 for the estimated model), and the divergences of the mov
 simulation (about 30 ghost moves, so about 0.3 nat). That divergence changes the search's decisions
 less than its own random numbers do.
 
+Would more simulations make the search less random? On 302 of these positions (the 89 where the
+search with 100 simulations overrides the agent, and a quarter of the others; the rates below are
+reweighted to all positions), the exact search was run twice with 400 simulations, and the search
+with the learned model once:
+
+| | 100 simulations | 400 simulations |
+|---|---|---|
+| positions where the exact search overrides the agent | 9.5% | 12.5% |
+| two exact searches choose the same move | 94.9% | 92.8% |
+| the same, where the first overrides the agent | 64% | 74% |
+| the search with the learned model chooses the exact search's move | 94.4% | 91.9% |
+
+Four times more simulations make the overrides more reproducible (74% instead of 64%) and more
+frequent, but the decisions are not more consistent overall: many positions are close calls
+between two moves of nearly the same value, decided by the random simulations however many there
+are, and they matter little. With 400 simulations the learned model starts to differ from the true
+rules more than the search's noise does (10 positions where only it agrees with the exact search,
+21 where only the second exact search does, p = 0.07): with less noise, its small errors begin to
+show. A game evaluation with 400 simulations would take about four times longer (more than 30 hours
+of Kaggle CPU for 100 games), for a gain that these numbers do not promise.
+
 The evaluation is deterministic: the new run of the exact search replayed the 60 games of the
 earlier one with the same result in every game. The search restores the game's random generator
 after simulating, so that the agent and the searches see the same random ghosts as long as their
@@ -1159,9 +1180,8 @@ compare with expert iteration (also for the course) </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target such as 0.01, lower it when well above) instead of the fixed linear decay; compare
 with the 100M-step run (see the course, chapter 9, "Choosing the learning rate") </li>
-<li> A less noisy search (more simulations: two searches with 100 simulations disagree on a third of
-their overrides), with the learned ghost model, which is as good as the true rules for the
-search's decisions </li>
+<li> A cheaper measure of a search's decisions that ignores close calls (the loss in value of the
+other search's move, rather than whether the moves agree) </li>
 </ul>
 
 

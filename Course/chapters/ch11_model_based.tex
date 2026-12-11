@@ -867,6 +867,17 @@ The $5.5$ points between the two searches in won games are then most
 likely chance, and the fair search's gain over the agent lies, as far as
 can be told, between the two measured gains.
 
+More simulations do not remove that noise. With $400$ simulations instead of
+$100$ (on $302$ of the positions), the exact search overrides the agent more
+often ($12.5\%$ of the positions instead of $9.5\%$) and two searches repeat
+an override more often ($74\%$ instead of $64\%$), but they agree on fewer
+positions overall ($92.8\%$ instead of $94.9\%$): many positions are close
+calls between two moves of nearly the same value, decided by the random
+simulations however many there are, and they matter little. With less
+noise, the learnt model's small errors begin to show ($10$ positions where
+only it agrees with the exact search, $21$ where only a second exact search
+does, $p = 0.07$).
+
 \begin{remark}{Lesson: judge a model by its planner}{}
   The one-step likelihood cannot say whether a model's errors matter, and
   won games need hundreds of games to say it. Comparing the planner's

@@ -16,7 +16,9 @@ Moves are compared by the cell they lead to. Results: one JSON line per position
 game); --summary prints the agreements, overall and where the exact search overrides the agent
 (the decisions that change games). --add-models runs only new models on the positions of an
 existing file (the games are replayed: same seeds, same positions), so that variants of a model
-can be compared on the same positions.
+can be compared on the same positions. --noise-sims S runs the exact search twice and the models
+with S simulations, on the positions where the first exact search overrides the agent and on a
+fraction of the others (keys "exact/S", "exact2/S", "<model>/S"): is a longer search less random?
 
 Usage (from the repository's root):
     python3 Tools/planner_agreement.py CHECKPOINT --games 100 --per-game 5 --models A.npz B.npz \
@@ -107,6 +109,29 @@ def add(task):
     return game, recs
 
 
+def noise(task):
+    '''
+    With another number of simulations S: the exact search twice (keys "exact/S", "exact2/S") and
+    each model with the random numbers of the second (key "<model>/S"), on the positions given.
+    '''
+    game, recs, sims = task
+    env, agent, searches = _ctx
+    cands = {n: (pos, frames) for n, pos, frames, _ in positions(game)}
+    for r in recs:
+        pos, frames = cands[r["move"]]
+        seed = game * 1000 + r["move"]
+        for name, s in searches.items():
+            key = os.path.basename(name)
+            if name == "exact":
+                if f"exact/{sims}" not in r:
+                    r[f"exact/{sims}"] = chosen(s, pos, frames, seed)[0]
+                if f"exact2/{sims}" not in r:
+                    r[f"exact2/{sims}"] = chosen(s, pos, frames, seed + 500)[0]
+            elif f"{key}/{sims}" not in r:
+                r[f"{key}/{sims}"] = chosen(s, pos, frames, seed + 500)[0]
+    return game, recs
+
+
 def play(task):
     game, per_game = task
     env, agent, searches = _ctx
@@ -130,6 +155,16 @@ def play(task):
 def summary(out):
     from scipy.stats import binomtest
     recs = [json.loads(l) for l in open(out)]
+    for S in sorted({k.split("/")[1] for r in recs for k in r if k.startswith("exact/")}, key=int):
+        sel = [r for r in recs if f"exact/{S}" in r]
+        keys = sorted({k for r in sel for k in r if k.endswith(f"/{S}") and k != f"exact/{S}"})
+        print(f"With {S} simulations, {len(sel)} positions: same move as the exact search")
+        for title, ss in (("all", sel),
+                          ("it overrides the agent", [r for r in sel if r[f"exact/{S}"] != r["agent"]]),
+                          ("it keeps the agent's move", [r for r in sel if r[f"exact/{S}"] == r["agent"]])):
+            line = "  ".join(f"{k} {sum(r[k] == r[f'exact/{S}'] for r in ss)}/{len(ss)}" for k in keys)
+            print(f"  {title:26s} {line}")
+        print()
     models = sorted({k for r in recs for k in r if k.endswith(".npz") or k.endswith(".npz@2")})
     print(f"{len(recs)} positions from {len({r['game'] for r in recs})} games")
 
@@ -166,6 +201,11 @@ if __name__ == "__main__":
     p.add_argument("--summary", action="store_true")
     p.add_argument("--add-models", nargs="+", default=None,
                    help="run only these models on the positions already in --out")
+    p.add_argument("--noise-sims", type=int, default=None,
+                   help="with --add-models: run the exact search twice and the models with this number of "
+                        "simulations, on the positions where the first exact search overrides the agent "
+                        "and on a fraction --keep-fraction of the others")
+    p.add_argument("--keep-fraction", type=float, default=0.25)
     p.add_argument("--independent", action="store_true",
                    help="with --add-models: also the second exact search everywhere, and the models "
                         "with its random numbers (an agreement not helped by common random numbers)")
@@ -181,13 +221,24 @@ if __name__ == "__main__":
             by_game.setdefault(r["game"], []).append(r)
         models = [os.path.abspath(m) for m in a.add_models]
         names = [os.path.basename(m) for m in models]
-        keys = names + ([n + "@2" for n in names] + ["exact2"] if a.independent else [])
-        todo = [(g, rs, a.independent) for g, rs in by_game.items() if any(k not in r for r in rs for k in keys)]
+        if a.noise_sims:
+            S = a.noise_sims
+            keys = [f"exact/{S}", f"exact2/{S}"] + [f"{n}/{S}" for n in names]
+            pick = lambda r: r["exact"] != r["agent"] or random.Random(r["game"] * 1000 + r["move"]).random() < a.keep_fraction
+            todo = [(g, [r for r in rs if pick(r)], S) for g, rs in by_game.items()]
+            todo = [t for t in todo if t[1] and any(k not in r for r in t[1] for k in keys)]
+            worker = noise
+        else:
+            keys = names + ([n + "@2" for n in names] + ["exact2"] if a.independent else [])
+            todo = [(g, rs, a.independent) for g, rs in by_game.items() if any(k not in r for r in rs for k in keys)]
+            worker = add
         print(f"{len(todo)} games to replay", flush=True)
         t = time.time()
-        with ctx.Pool(a.workers, initializer=init, initargs=(a.checkpoint, a.frames, models, a.sims, a.horizon)) as pool:
-            for k, (game, recs) in enumerate(pool.imap_unordered(add, todo)):
-                by_game[game] = recs
+        sims = a.noise_sims or a.sims
+        with ctx.Pool(a.workers, initializer=init, initargs=(a.checkpoint, a.frames, models, sims, a.horizon)) as pool:
+            for k, (game, recs) in enumerate(pool.imap_unordered(worker, todo)):
+                done_recs = {r["move"]: r for r in recs}
+                by_game[game] = [done_recs.get(r["move"], r) for r in by_game[game]]
                 with open(a.out + ".tmp", "w") as f:   # rewritten after each game (resumable)
                     for rs in by_game.values():
                         for r in rs:
