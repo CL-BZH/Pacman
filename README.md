@@ -1207,9 +1207,10 @@ with a model and with the true rules.
 `Tools/course_figures.py` makes the figures of game v2 used here and in the course (danger map,
 distance planes, ghost model, planner agreement, plateau).
 
-`tests/test_pacman.py` holds quick checks (about 10 seconds): the saved agents load and play, a game
+`tests/test_pacman.py` holds quick checks (under a minute): the saved agents load and play, a game
 depends only on its seed, a network trained with the distance planes is recognised, the learned
-ghost model and the MCTS work. Run them with `python3 -m pytest tests -q`.
+ghost model and the MCTS work, and a few PPO updates run with the KL-adaptive learning rate and the
+search's targets. Run them with `python3 -m pytest tests -q`.
 
 `pacman_expert.py` trains the A2C agent with the look-ahead search or the MCTS as teacher (expert
 iteration).
@@ -1260,13 +1261,16 @@ with the Huber loss, and updates the target network with $`\theta' \leftarrow \t
 
 ## TODO
 <ul>
-<li> Code cleaning </li>
 <li> The MCTS as expert inside PPO (as in RLHF): train with PPO on the game's rewards, with a KL
 penalty that keeps the policy close to the MCTS's visit distributions, instead of pure imitation;
-compare with expert iteration (also for the course) </li>
+compare with expert iteration (also for the course). Implemented: `Tools/teacher_data.py` collects
+the fair search's targets on the agent's own positions (`Tools/teacher_data_kaggle.ipynb`, CPU), and
+`TEACHER_DATA` / `TEACHER_COEF` in the training notebooks add the penalty; to be run and compared
+with the same fine-tuning without it </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
-below a target such as 0.01, lower it when well above) instead of the fixed linear decay; compare
-with the 100M-step run (see the course, chapter 9, "Choosing the learning rate") </li>
+below a target, lower it when well above) instead of the fixed linear decay (see the course,
+chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); a
+run with run 12's settings and `KL_TARGET = 0.005`, to compare with runs 12 and 13, is planned </li>
 </ul>
 
 

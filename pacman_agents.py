@@ -489,6 +489,7 @@ class A2C_PacmanAgent(PacmanAgent):
                      death_start_reuse=4, heat_shaping=0., heat_stage=20, heat_games=5000,
                      heat_warmup=2000, heat_state_file=None,
                      kl_target=None, kl_lr_bounds=(2.5e-5, 1e-3), kl_smoothing=1., start_lr=None,
+                     teacher_data=None, teacher_coef=1., teacher_batch=256, teacher_changed_weight=5.,
                      log_interval=500, save_interval=1_000_000, save_dir="./Tmp",
                      start_step=0, max_seconds=None, history=None):
         '''
@@ -529,6 +530,12 @@ class A2C_PacmanAgent(PacmanAgent):
                 learning rate is divided by 1.5 if d > 2 kl_target, multiplied by 1.5
                 if d < kl_target / 2, and kept within kl_lr_bounds. It starts at initial_lr, or
                 at start_lr when a training is continued (the rate saved in the progress file).
+            teacher_data: if set, a file of Tools/teacher_data.py (or a list of files, or a pattern
+                such as "/kaggle/input/*/teacher_*.npz") (a search's targets on positions
+                of the agent's games, with the same input planes as this agent): at each PPO
+                minibatch, teacher_coef times the cross-entropy between teacher_batch of these
+                targets and the policy is added to the loss (weight teacher_changed_weight where
+                the search overrides the agent's move): PPO with a KL penalty towards the search.
             log_interval: print statistics every 'log_interval' finished games.
             save_interval: save the network every 'save_interval' steps (and, for a continuation,
                 Adam's state in pacman_a2c_optimizer.pth and the progress in
@@ -653,6 +660,25 @@ class A2C_PacmanAgent(PacmanAgent):
         update_stats = []
         step, logged = start_step, len(history)
         next_save = (start_step // save_interval + 1) * save_interval
+        teacher = None
+        if teacher_data is not None:
+            import glob as _glob
+            names = teacher_data if isinstance(teacher_data, (list, tuple)) else [teacher_data]
+            files = sorted(f for n in names for f in (_glob.glob(n) or [n]))
+            parts = [np.load(f) for f in files]
+            t = {k: np.concatenate([q[k] for q in parts]) for k in ("states", "targets", "changed")}
+            if tuple(t["states"].shape[1:]) != tuple(self.input_shape):
+                raise ValueError(f"{teacher_data}: states of shape {t['states'].shape[1:]}, "
+                                 f"the network takes {self.input_shape}")
+            dev = self.A2C.device
+            teacher = (torch.as_tensor(t["states"], device=dev),
+                       torch.as_tensor(t["targets"], device=dev, dtype=torch.float32),
+                       torch.as_tensor(np.where(t["changed"], teacher_changed_weight, 1.),
+                                       device=dev, dtype=torch.float32),
+                       teacher_coef, teacher_batch)
+            print(f"Teacher: {len(t['targets'])} positions from {len(files)} file(s) "
+                  f"({int(t['changed'].sum())} where the search overrides the agent), "
+                  f"coefficient {teacher_coef}", flush=True)
         lr = self.lr
         kl_avg = None
         if kl_target is not None:
@@ -672,7 +698,8 @@ class A2C_PacmanAgent(PacmanAgent):
                 json.dump({"step": int(step), "total_steps": int(total_steps), "initial_lr": self.lr,
                            "gamma": gamma, "heat_shaping": heat_shaping,
                            "distance_planes": self.distance_planes,
-                           "kl_target": kl_target, "lr": lr,
+                           "kl_target": kl_target, "lr": lr, "teacher_data": teacher_data,
+                           "teacher_coef": teacher_coef,
                            "min_lr": min_lr, "curriculum_fraction": curriculum_fraction,
                            "curriculum_start": curriculum_start}, f)
             if heat_shaping > 0:
@@ -777,7 +804,8 @@ class A2C_PacmanAgent(PacmanAgent):
                                                        self.A2C.values(states))
             update_stats.append(self.A2C.update(buf_states.reshape(T * n_envs, *self.input_shape),
                                                 buf_actions.reshape(-1), buf_log_probs.reshape(-1),
-                                                advantages.reshape(-1), returns.reshape(-1)))
+                                                advantages.reshape(-1), returns.reshape(-1),
+                                                teacher=teacher))
             if kl_target is not None:
                 d = update_stats[-1]["approx_kl"]
                 kl_avg = d if kl_avg is None else (1 - kl_smoothing) * kl_avg + kl_smoothing * d
@@ -817,6 +845,7 @@ class A2C_PacmanAgent(PacmanAgent):
                       f"won {100*avg('won'):5.1f}% lost {100*avg('lost'):5.1f}% aborted {100*avg('aborted'):4.1f}% | "
                       f"{ghost_stats(recent, self.pacman_envs[0])} | len {avg('length'):5.1f} | "
                       f"entropy {u['entropy']:.3f}, v_loss {u['value_loss']:.3f}, kl {u['approx_kl']:.4f}, "
+                      + (f"teacher kl {u['teacher_kl']:.3f}, " if "teacher_kl" in u else "") +
                       f"clip {u['clip_frac']:.2f} | lr {lr:.2e} | {sps:.0f} steps/s", flush=True)
 
             # Checkpoints

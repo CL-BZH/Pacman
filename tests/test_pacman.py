@@ -114,3 +114,23 @@ def test_mcts_short_search(v2):
         search = MCTS(agent, n_simulations=5, ghost_model=model, ghost_model_file=GHOST_MODEL)
         stats = search.search(env, agent.frame_stacks[0])
         assert set(stats) <= set(range(len(agent.actions)))
+
+
+def test_ppo_options(tmp_path):
+    '''A few PPO updates with the KL-adaptive learning rate and the teacher term.'''
+    from pacman_agents import A2C_PacmanAgent
+    from pacman_training import GAMES
+    from pacman_env import PacmanEnvironment
+    import json
+    envs = [PacmanEnvironment(GAMES["v2"]) for _ in range(2)]
+    agent = A2C_PacmanAgent(envs, n_frames=1)
+    n = 40
+    data = tmp_path / "teacher.npz"
+    targets = np.random.dirichlet(np.ones(agent.n_actions), n).astype(np.float32)
+    np.savez(data, states=np.random.rand(n, *agent.input_shape).astype(np.float16),
+             targets=targets, changed=np.random.rand(n) < 0.2)
+    agent.run_episodes(total_steps=1024, n_steps=128, kl_target=0.005, teacher_data=str(data),
+                       log_interval=10**6, save_interval=512, save_dir=str(tmp_path))
+    progress = json.load(open(tmp_path / "pacman_a2c_progress.json"))
+    assert progress["kl_target"] == 0.005 and 2.5e-5 <= progress["lr"] <= 1e-3
+    assert progress["teacher_data"] == str(data)

@@ -230,9 +230,14 @@ class A2C:
             advantages[t] = last_gae
         return advantages, advantages + values
 
-    def update(self, states, actions, old_log_probs, advantages, returns):
+    def update(self, states, actions, old_log_probs, advantages, returns, teacher=None):
         '''
         PPO / A2C update on a rollout (all inputs flattened over steps and envs).
+        teacher: optional (states, targets, weights, coef, batch), tensors on the device: a search's
+            targets (distributions over the actions) on positions of earlier games. Each minibatch
+            then adds coef times the weighted cross-entropy between a random batch of these targets
+            and the policy, i.e. the KL divergence from the search's distribution to the policy up
+            to a constant: the policy is pulled towards the search's choices while PPO goes on.
         Returns a dict of monitoring statistics.
         '''
         states = self._tensor(states)
@@ -244,6 +249,8 @@ class A2C:
         batch_size = states.shape[0]
         mb_size = batch_size // self.n_minibatches
         stats = {"policy_loss": 0., "value_loss": 0., "entropy": 0., "approx_kl": 0., "clip_frac": 0.}
+        if teacher is not None:
+            stats["teacher_kl"] = 0.
         n = 0
         for _ in range(self.ppo_epochs):
             perm = torch.randperm(batch_size, device=self.device)
@@ -262,6 +269,17 @@ class A2C:
                                          ratio.clamp(1 - self.clip_eps, 1 + self.clip_eps) * adv).mean()
                 value_loss = 0.5 * (returns[idx] - values).pow(2).mean()
                 loss = policy_loss + self.value_loss_coef * value_loss - self.entropy_coef * entropy
+                if teacher is not None:
+                    t_states, t_targets, t_weights, t_coef, t_batch = teacher
+                    j = torch.randint(0, t_targets.shape[0], (t_batch,), device=self.device)
+                    t_logits, _ = self.a2c_net(t_states[j].float())
+                    y, w = t_targets[j], t_weights[j]
+                    ce = -(y * F.log_softmax(t_logits, dim=1)).sum(dim=1)
+                    teacher_loss = (ce * w).sum() / w.sum()
+                    loss = loss + t_coef * teacher_loss
+                    with torch.no_grad():   # (KL = cross-entropy minus the targets' entropy)
+                        h = -(y * torch.log(y.clamp_min(1e-12))).sum(dim=1)
+                        stats["teacher_kl"] += ((ce - h) * w).sum().item() / w.sum().item()
 
                 self.optimizer.zero_grad(set_to_none=True)
                 loss.backward()
