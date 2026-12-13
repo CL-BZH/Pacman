@@ -19,6 +19,10 @@ existing file (the games are replayed: same seeds, same positions), so that vari
 can be compared on the same positions. --noise-sims S runs the exact search twice and the models
 with S simulations, on the positions where the first exact search overrides the agent and on a
 fraction of the others (keys "exact/S", "exact2/S", "<model>/S"): is a longer search less random?
+--reference S runs a long exact search (S simulations) on the positions where the searches
+recorded do not all choose the same cell, and keeps the mean return of each move (key "ref"):
+--summary then gives the regret of each search's choice, the value lost against the best move of
+the long search, which counts a close call as the small loss it is.
 
 Usage (from the repository's root):
     python3 Tools/planner_agreement.py CHECKPOINT --games 100 --per-game 5 --models A.npz B.npz \
@@ -129,6 +133,32 @@ def noise(task):
     return game, recs
 
 
+def reference(task):
+    '''A long exact search on the positions given: mean return and visits of each cell (key "ref").'''
+    game, recs, sims = task
+    env, agent, searches = _ctx
+    exact = searches["exact"]
+    cands = {n: (pos, frames) for n, pos, frames, _ in positions(game)}
+    for r in recs:
+        if "ref" in r:
+            continue
+        pos, frames = cands[r["move"]]
+        np.random.seed(game * 1000 + r["move"] + 900)
+        stats = exact.search(pos, frames)
+        ref = {}
+        for m, (n, q, _) in stats.items():
+            c = cell(exact._target(pos, m))
+            if n > 0 and (c not in ref or q > ref[c][0]):
+                ref[c] = (float(q), int(n))
+        r["ref"], r["ref_sims"] = ref, sims
+    return game, recs
+
+
+def choice_keys(r):
+    return [k for k in r if k in ("agent", "exact", "exact2") or k.endswith(".npz") or "@2" in k
+            or (("/" in k) and not k.startswith("visits"))]
+
+
 def play(task):
     game, per_game = task
     env, agent, searches = _ctx
@@ -149,9 +179,46 @@ def play(task):
     return game, records
 
 
+def regrets(recs):
+    '''Regret of each search's choice against the long exact search (positions with "ref").'''
+    from scipy.stats import wilcoxon
+    sel = [r for r in recs if "ref" in r]
+    if not sel:
+        return
+    keys = sorted({k for r in sel for k in choice_keys(r)})
+    print(f"Regret against a long exact search ({sel[0]['ref_sims']} simulations), on the {len(sel)} "
+          f"positions where the searches do not all agree (0 elsewhere for all of them), mean return "
+          "lost by the choice (game reward units):")
+    loss = {}
+    for k in keys:
+        v = []
+        for r in sel:
+            if k in r:
+                best = max(q for q, _ in r["ref"].values())
+                v.append(best - r["ref"][r[k]][0] if r[k] in r["ref"] else np.nan)
+        loss[k] = v
+        v = np.array(v, dtype=float)
+        print(f"  {k:28s} positions {np.isfinite(v).sum():4d}   mean regret {np.nanmean(v):7.3f}   "
+              f"same cell as the long search {np.mean(v[np.isfinite(v)] == 0) * 100:5.1f}%")
+    pairs = (("exact2", "ghost_model_v2.npz@2"), ("exact", "agent"), ("exact", "exact/400"),
+             ("exact2/400", "ghost_model_v2.npz/400"))
+    for a, b in pairs:
+        if a in loss and b in loss:
+            both = [(r, r.get(a), r.get(b)) for r in sel if a in r and b in r and r[a] in r["ref"] and r[b] in r["ref"]]
+            da = np.array([max(q for q, _ in r["ref"].values()) - r["ref"][x][0] for r, x, _ in both])
+            db = np.array([max(q for q, _ in r["ref"].values()) - r["ref"][y][0] for r, _, y in both])
+            diff = db - da
+            nz = diff[diff != 0]
+            p = wilcoxon(nz).pvalue if len(nz) > 5 else float("nan")
+            print(f"  {b} minus {a}: mean {diff.mean():+.3f} over {len(both)} positions "
+                  f"({len(nz)} with different values, Wilcoxon p = {p:.3f})")
+    print()
+
+
 def summary(out):
     from scipy.stats import binomtest
     recs = [json.loads(l) for l in open(out)]
+    regrets(recs)
     for S in sorted({k.split("/")[1] for r in recs for k in r if k.startswith("exact/")}, key=int):
         sel = [r for r in recs if f"exact/{S}" in r]
         keys = sorted({k for r in sel for k in r if k.endswith(f"/{S}") and k != f"exact/{S}"})
@@ -204,6 +271,9 @@ if __name__ == "__main__":
                         "simulations, on the positions where the first exact search overrides the agent "
                         "and on a fraction --keep-fraction of the others")
     p.add_argument("--keep-fraction", type=float, default=0.25)
+    p.add_argument("--reference", type=int, default=None,
+                   help="run a long exact search with this number of simulations where the recorded "
+                        "searches disagree (for the regrets)")
     p.add_argument("--independent", action="store_true",
                    help="with --add-models: also the second exact search everywhere, and the models "
                         "with its random numbers (an agreement not helped by common random numbers)")
@@ -212,6 +282,27 @@ if __name__ == "__main__":
         summary(a.out)
         sys.exit()
     ctx = multiprocessing.get_context("spawn")
+    if a.reference:
+        by_game = {}
+        for l in open(a.out):
+            r = json.loads(l)
+            by_game.setdefault(r["game"], []).append(r)
+        pick = lambda r: "ref" not in r and len({r[k] for k in choice_keys(r)}) > 1
+        todo = [(g, [r for r in rs if pick(r)], a.reference) for g, rs in by_game.items()]
+        todo = [t for t in todo if t[1]]
+        print(f"{sum(len(t[1]) for t in todo)} positions in {len(todo)} games", flush=True)
+        t = time.time()
+        with ctx.Pool(a.workers, initializer=init, initargs=(a.checkpoint, a.frames, [], a.reference, a.horizon)) as pool:
+            for game, recs in pool.imap_unordered(reference, todo):
+                done_recs = {r["move"]: r for r in recs}
+                by_game[game] = [done_recs.get(r["move"], r) for r in by_game[game]]
+                with open(a.out + ".tmp", "w") as f:
+                    for rs in by_game.values():
+                        for r in rs:
+                            f.write(json.dumps(r) + "\n")
+                os.replace(a.out + ".tmp", a.out)
+                print(f"game {game} ({time.time() - t:.0f} s)", flush=True)
+        sys.exit()
     if a.add_models:
         by_game = {}
         for l in open(a.out):

@@ -933,6 +933,22 @@ agrees a little less often than a second exact search ($10$ positions
 against $21$, $p = 0.07$, less after reweighting): a hint that its errors
 may show once the search is less noisy, not an established difference.
 
+Agreement counts a close call as a full disagreement. The value lost is a
+sharper measure. On the $158$ positions where these searches do not all
+choose the same cell, a long exact search ($1000$ simulations) estimates the
+mean return of each move, and the \emph{regret} of a choice is the return
+lost against the best of them (in game reward units: a lost game costs
+$-35$ and misses the $+30$ of a win); elsewhere every search has the same
+regret. On the same positions, the agent's choices lose $1.21$ more than the
+exact search's ($95\%$ interval $0.67$ to $1.94$, Wilcoxon $p < 0.001$):
+the search's gain is clear. The learnt model's choices lose $0.14$ more
+($-0.14$ to $+0.43$, $p = 0.51$): at most about a third of the search's
+gain, as far as these positions can tell. With $400$ simulations, the
+exact search does not choose measurably better moves ($-0.09$, $-0.27$ to
+$+0.09$), and the learnt model's choices are no worse than the exact
+search's ($-0.34$, $-0.84$ to $+0.10$): the hint of the agreement counts
+was close calls.
+
 \begin{remark}{Lesson: judge a model by its planner}{}
   The one-step likelihood cannot say whether a model's errors matter, and
   won games need hundreds of games to say it. Comparing the planner's

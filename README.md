@@ -834,8 +834,29 @@ first, against 3% where they agree), decided by the random simulations however m
 they probably matter little. With 400 simulations the learned model agrees a little less often
 than a second exact search (10 positions where only it agrees, 21 where only the second exact
 search does, p = 0.07, less after reweighting): a hint that its errors may show once the search is
-less noisy, not an established difference. A game evaluation with 400 simulations would take about four times longer (more than 30 hours
-of Kaggle CPU for 100 games), for a gain that these numbers do not promise.
+less noisy, not an established difference. A game evaluation with 400 simulations would take
+about four times longer (more than 30 hours of Kaggle CPU for 100 games), for a gain that these
+numbers do not promise.
+
+Agreement counts a close call as a full disagreement. The value lost is a sharper measure
+(`Tools/planner_agreement.py --reference 1000`): on the 158 positions where the recorded searches do
+not all choose the same cell, a long exact search (1000 simulations) estimates the mean return of
+each move, and the *regret* of a choice is the return lost against the best of them (in game reward
+units: a lost game costs −35 and misses the +30 of a win). Elsewhere every search has the same
+regret. Differences of regret on the same positions, with 95% intervals (bootstrap):
+
+| | Regret difference per position | |
+|---|---|---|
+| agent alone minus exact search | +1.21 (+0.67 to +1.94) | the search's gain, clear (Wilcoxon p < 0.001) |
+| learned model minus exact search (100 simulations, the same random numbers) | +0.14 (−0.14 to +0.43) | not significant (p = 0.51) |
+| exact search, 400 minus 100 simulations | −0.09 (−0.27 to +0.09) | not significant (p = 0.20) |
+| learned model minus exact search, 400 simulations | −0.34 (−0.84 to +0.10) | not significant (p = 0.29) |
+
+The search's choices are worth clearly more than the agent's. The learned model's cost is not
+detectable: at most about a third of the search's gain over the agent (0.43 against 1.21), as far as
+these positions can tell. Four times more simulations do not choose measurably better moves, and
+with 400 simulations the learned model's choices are no worse than the exact search's: the hint of
+the agreement counts was close calls.
 
 The evaluation is deterministic: the new run of the exact search replayed the 60 games of the
 earlier one with the same result in every game. The search restores the game's random generator
@@ -1246,8 +1267,6 @@ compare with expert iteration (also for the course) </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target such as 0.01, lower it when well above) instead of the fixed linear decay; compare
 with the 100M-step run (see the course, chapter 9, "Choosing the learning rate") </li>
-<li> A measure of a search's decisions that discounts close calls (the loss in value of the
-other search's move, rather than whether the moves agree) </li>
 </ul>
 
 
