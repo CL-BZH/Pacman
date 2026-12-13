@@ -446,6 +446,19 @@ def set_seed(seed):
     torch.manual_seed(seed)
 
 
+def new_game(agent, seed):
+    '''
+    Start the game of seed 'seed' on its own: the same seed gives the same game whatever was
+    played before (the start-position weights, which change at every game, are reset, and every
+    random generator is seeded). Returns the first state. (play_games resets the weights once per
+    call instead, as pacman_play.py -n N always did: game i of a set depends on the games before.)
+    '''
+    agent.weights = np.ones_like(agent.weights)
+    set_seed(seed)
+    agent.reset_episode()
+    return agent.current_state[0]
+
+
 def replay_lost_games(env, agent, stockastic, lost_games, n_lost, args, search=None):
     '''
     Replay lost games with display. A game is replayed identically by restoring

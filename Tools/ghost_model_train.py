@@ -38,8 +38,7 @@ def init(ckpt, frames):
 
 def play(game):
     env, agent = _ctx
-    np.random.seed(game)
-    return game, gm.record_game(env, agent)
+    return game, gm.record_game(env, agent, game)
 
 
 def record(a):

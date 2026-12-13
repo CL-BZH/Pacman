@@ -68,10 +68,7 @@ def positions(game):
     env, agent, searches = _ctx
     exact = searches["exact"]
     import pacman_play as pp
-    agent.weights = np.ones_like(agent.weights)   # (the start position depends on them: reset per game)
-    pp.set_seed(game)
-    agent.reset_episode()
-    state = agent.current_state[0]
+    state = pp.new_game(agent, game)
     candidates, n = [], 0
     while not env.end and n < 800:
         n += 1
@@ -158,7 +155,8 @@ def summary(out):
     for S in sorted({k.split("/")[1] for r in recs for k in r if k.startswith("exact/")}, key=int):
         sel = [r for r in recs if f"exact/{S}" in r]
         keys = sorted({k for r in sel for k in r if k.endswith(f"/{S}") and k != f"exact/{S}"})
-        print(f"With {S} simulations, {len(sel)} positions: same move as the exact search")
+        print(f"With {S} simulations, {len(sel)} positions (counts, not reweighted to all positions): "
+              "same move as the exact search")
         for title, ss in (("all", sel),
                           ("it overrides the agent", [r for r in sel if r[f"exact/{S}"] != r["agent"]]),
                           ("it keeps the agent's move", [r for r in sel if r[f"exact/{S}"] == r["agent"]])):

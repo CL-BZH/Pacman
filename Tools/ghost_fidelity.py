@@ -55,9 +55,8 @@ def next_cells(make, env, action, K, seeds):
 def play(task):
     game, base, K = task
     env, agent, est, learned, snapshot, neighbour_cells = _ctx
-    np.random.seed(base + game)
-
-    agent.reset_episode()
+    import pacman_play as pp
+    pp.new_game(agent, base + game)   # (the same game whatever the worker played before)
     est.new_game()
     state = agent.current_state[0]
     rec = []

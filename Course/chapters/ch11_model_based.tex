@@ -769,7 +769,20 @@ A mixture can say ``chase with some probability, otherwise wander'', and a
 log-linear choice can weigh distances and directions in any way; the model
 is told neither the weights nor which feature matters for which ghost. It is
 fitted by maximum likelihood on the $722{,}414$ ghost moves of $1000$
-recorded games (\code{Tools/ghost\_model\_train.py}).
+recorded games (\code{Tools/ghost\_model\_train.py}). \Cref{fig:ghost-model}
+shows it on one move of ghost~$2$, the ghost the estimated model could not
+predict.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.92\textwidth]{../Media/v2_ghost_model.png}
+  \caption{One move of a game played by the agent (left; the blue square is
+    the zoomed region). Right: the cells ghost~$2$ can reach (blue outlines,
+    staying included), each with the probability of going there under the
+    true rules (top, from $3000$ simulations of the game's code) and under
+    the learnt model $Q$ (bottom).}
+  \label{fig:ghost-model}
+\end{figure}
 
 Let $P$ be the law of the next cell under the true rules, with
 probabilities $p(c)$, and $q(c) = Q(c)$ those of the model. Per move, the
@@ -878,7 +891,8 @@ model's effect must be compared with that noise.
       \bottomrule
     \end{tabular}
   \end{center}
-  The learnt model agrees about as often as a second exact search ($24$
+  The learnt model (\cref{fig:planner-agreement}, left) agrees about as
+  often as a second exact search ($24$
   positions where only it agrees, $32$ where only the second exact search
   does, $p = 0.35$, \cref{prop:sign-test}): its agreement is within about
   $2$ points of a second exact search's ($95\%$ interval $-2.3$ to $+0.7$
@@ -887,6 +901,17 @@ model's effect must be compared with that noise.
   less than the search's own random numbers, with which two exact searches
   disagree on a third of the positions where the first overrides the agent.
 \end{pacman}
+
+\begin{figure}[!b]
+  \centering
+  \includegraphics[width=0.9\textwidth]{../Media/v2_planner_agreement.png}
+  \caption{Left: on the $990$ positions of \cref{pac:planner-agreement},
+    how often a second exact search (blue) and the search with the learnt
+    model (orange) choose the move of the first exact search, with $95\%$
+    intervals. Right: two exact searches on the $89$ positions where the
+    first overrides the agent, with $100$ and with $400$ simulations.}
+  \label{fig:planner-agreement}
+\end{figure}
 
 The $5.5$ points between the two searches in won games are consistent with
 chance, and the decisions point the same way; the fair search's gain over

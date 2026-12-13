@@ -1,0 +1,116 @@
+'''
+Quick checks of the game, the agents and the tools (about a minute on a CPU):
+    python3 -m pytest tests -q          (from the repository's root)
+'''
+import os, sys
+import numpy as np
+import pytest
+import torch
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, REPO)
+import pacman_play as pp
+
+V1 = os.path.join(REPO, "Trainings/A2C/PPO_1/pacman_a2c_final.pth")
+V2 = os.path.join(REPO, "Trainings/A2C/PPO_v2/pacman_a2c_100M.pth")
+DQN = os.path.join(REPO, "Trainings/DQN/pacman_dqn_final.pth")
+GHOST_MODEL = os.path.join(REPO, "Trainings/ghost_model_v2.npz")
+
+
+def player(game, agent, frames, checkpoint):
+    sys.argv = ["pacman_play.py", "-g", game, "-a", agent, "-f", str(frames)]
+    args = pp.parse_args()
+    env, ag, stockastic, _ = pp.make_player(args, checkpoint, quiet=True)
+    return env, ag, stockastic
+
+
+def play(env, agent, seed, max_moves=1000):
+    '''The moves of the game of seed 'seed' and whether it was won.'''
+    state = pp.new_game(agent, seed)
+    moves = []
+    while not env.end and len(moves) < max_moves:
+        _, action = agent.select_action(state, stockastic=env.n_ghosts_in_game == 0)
+        moves.append(action)
+        env.step(action)
+        state = agent.observe(0)
+    return moves, not env.dead
+
+
+@pytest.fixture(scope="module")
+def v2():
+    torch.set_num_threads(1)
+    return player("v2", "a2c", 2, V2)
+
+
+def test_checkpoints_load():
+    '''The saved agents load and play (v1 A2C, v2 A2C with 2 frames, DQN).'''
+    for game, agent, frames, ckpt in (("v1", "a2c", 2, V1), ("v2", "a2c", 2, V2), ("v1", "dqn", 2, DQN)):
+        if not os.path.exists(ckpt):
+            pytest.skip(f"{ckpt} not in the repository")
+        env, ag, _ = player(game, agent, frames, ckpt)
+        moves, _ = play(env, ag, 1, max_moves=50)
+        assert len(moves) > 0
+
+
+def test_same_seed_same_game(v2):
+    '''A game depends only on its seed, not on the games played before.'''
+    env, agent, _ = v2
+    first = play(env, agent, 4001)
+    play(env, agent, 4002)
+    play(env, agent, 4003)
+    assert play(env, agent, 4001) == first
+
+
+def test_distance_planes_detected(tmp_path):
+    '''A network trained with the distance planes is recognised when loaded.'''
+    from pacman_agents import A2C_PacmanAgent
+    from pacman_training import GAMES
+    from pacman_env import PacmanEnvironment
+    env = PacmanEnvironment(GAMES["v2"])
+    agent = A2C_PacmanAgent([env], n_frames=1, distance_planes=True)
+    ckpt = tmp_path / "planes.pth"
+    agent.save(str(ckpt))
+    env2, ag2, _ = player("v2", "a2c", 1, str(ckpt))
+    assert ag2.distance_planes
+    assert ag2.input_shape[0] == env.feature_image_shape[2] + 2 + env.n_ghosts
+
+
+def test_distance_image(v2):
+    from pacman_agents import distance_image, DISTANCE_SCALE
+    env, agent, _ = v2
+    pp.new_game(agent, 7)
+    d = distance_image(env)
+    assert d.shape == (env.map.rows - 2, env.map.columns - 2, 2 + env.n_ghosts)
+    i, j = env.current_pacman_pos
+    assert d[i - 1, j - 1, 0] == 0                       # Pacman is at distance 0 from his cell
+    assert ((d >= 0) & (d <= 1)).all()
+
+
+def test_ghost_model(v2):
+    '''The learned ghost model gives distributions, and moves the ghosts of a simulation.'''
+    import ghost_model as gm
+    env, agent, _ = v2
+    model = gm.GhostModel.load(GHOST_MODEL)
+    state = pp.new_game(agent, 11)
+    for _ in range(25):                                   # the agent plays a few moves
+        _, action = agent.select_action(state)
+        env.step(action)
+        state = agent.observe(0)
+    assert not env.end and env.ghosts
+    sit = gm.situation(env, "W")
+    for g in env.ghosts:
+        cells, cum = model.distribution(env, g.id, tuple(int(c) for c in g.pos), g.heading, sit)
+        assert abs(cum[-1] - 1) < 1e-9 and len(cells) == len(cum)
+    sim = model.attach(env.clone())
+    sim.step("W")
+
+
+def test_mcts_short_search(v2):
+    '''A short search with each ghost model returns one of Pacman's moves.'''
+    from pacman_mcts import MCTS
+    env, agent, _ = v2
+    pp.new_game(agent, 13)
+    for model in ("exact", "estimated", "learned"):
+        search = MCTS(agent, n_simulations=5, ghost_model=model, ghost_model_file=GHOST_MODEL)
+        stats = search.search(env, agent.frame_stacks[0])
+        assert set(stats) <= set(range(len(agent.actions)))

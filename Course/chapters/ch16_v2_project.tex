@@ -572,19 +572,29 @@ stopped one step too early.
   dangerous cookie is rewarded at once, and the optimal policies are
   unchanged (Ng, Harada and Russell, 1999; exactly so for a fixed map, here
   learnt slowly). The dangers, at most $0.05$, point at the border of the
-  maze, next to the corridors left for last. On the same $3000$ games, the
-  last four checkpoints of run~12 won $64.9\%$, $61.6\%$, $61.8\%$ and
-  $63.8\%$: a mean of $63.0\%$, $1.4$ points above the mean of the two
-  identical runs of \cref{pac:two-runs} ($61.6\%$), which differ from each
-  other by $1.8$. Run~13, with a weight of $15$ instead of $5$, gave
-  $62.7\%$, $61.8\%$, $66.0\%$ and $63.7\%$ (mean $63.5\%$). Two runs on
-  each side: the shaping runs average
+  maze, next to the corridors left for last (\cref{fig:v2-danger}). On the
+  same $3000$ games, the last four checkpoints of run~12 won $64.9\%$,
+  $61.6\%$, $61.8\%$ and $63.8\%$: a mean of $63.0\%$, $1.4$ points above
+  the mean of the two identical runs of \cref{pac:two-runs} ($61.6\%$),
+  which differ from each other by $1.8$. Run~13, with a weight of $15$
+  instead of $5$, gave $62.7\%$, $61.8\%$, $66.0\%$ and $63.7\%$ (mean
+  $63.5\%$). Two runs on each side: the shaping runs average
   $63.3\%$, those without $61.6\%$, and both shaping runs are above both
   runs without; but a (Welch) $t$-test on the four run means gives
   $p \approx 0.3$.
   The shaping probably helps by a point or two; showing it would take three
   or four more runs on each side.
 \end{pacman}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.62\textwidth]{../Media/v2_danger_map.png}
+  \caption{The danger $d(c)$ of each cookie at the end of run~12, in points
+    of loss rate (here $100\,d(c)$): how much more often a game was lost when
+    this cookie was still on the board with $20$ cookies left. Cells without
+    a number have a danger of $0$; walls are dark, the ghosts' house grey.}
+  \label{fig:v2-danger}
+\end{figure}
 
 \begin{pacman}{A deeper network}{deeper-net}
   Is the network the limit? Run~14 is run~12 with five convolutions of $64$
@@ -609,7 +619,8 @@ stopped one step too early.
   (breadth-first search) from Pacman to every cell; from each ghost to every
   cell, the earliest it can be there (a lower bound, since the ghosts do not
   always take the shortest path, and the right quantity for safety); and
-  the cells Pacman reaches strictly before any ghost. On the same $3000$
+  the cells Pacman reaches strictly before any ghost
+  (\cref{fig:v2-planes}). On the same $3000$
   games, its last four checkpoints won $61.1\%$, $62.3\%$, $62.6\%$ and
   $61.0\%$ (mean $61.7\%$, against $63.0\%$ and $63.5\%$ for runs~12
   and~13): no gain. Yet the network relies on the planes: with the ghosts'
@@ -618,6 +629,17 @@ stopped one step too early.
   distances (it does not ignore them), and they do not make it better:
   computing them was not what held it back.
 \end{pacman}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\textwidth]{../Media/v2_distance_planes.png}
+  \caption{The distance planes of one position (game of seed $60001$, move
+    $34$, top left: Pacman P, ghosts $0$, $1$, $2$, cookies and the two green
+    power cookies). Then the maze distance in moves from Pacman and from each
+    ghost to every cell (darker is nearer), and in green the cells that
+    Pacman reaches strictly before any ghost could.}
+  \label{fig:v2-planes}
+\end{figure}
 
 \begin{remark}{Lesson: a final checkpoint is a sample}{lesson-checkpoint}
   A paired test on $3000$ games is exact for the two networks compared, not
@@ -818,7 +840,20 @@ and from training longer. Run 2's $35$ million extra steps brought
 nothing; at the same budget, the diagnosis of the losses (late starts,
 about $4$ points) and a second look at the rewards (about $2$ points)
 brought about $6$ points; most of the rest came from longer training at a
-small learning rate (runs 4 to 6). The methods, in the order they were needed:
+small learning rate (runs 4 to 6). After that, every change of the training
+stopped at the same level (\cref{fig:v2-plateau}), and only a search, with
+the ghosts' rules or with a model of them learnt by watching, went beyond it.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.9\textwidth]{../Media/v2_plateau.png}
+  \caption{Runs 9 to 15 on the same $3000$ games: each dot is one of the last
+    checkpoints ($57$M to $60$M steps; only $57$M and $60$M for run~14), the
+    black bar their mean; the grey band is $60$ to $64\%$.}
+  \label{fig:v2-plateau}
+\end{figure}
+
+The methods, in the order they were needed:
 \begin{enumerate}
   \item \textbf{Measure precisely}: thousands of games, standard errors
     (\cref{prop:win-rate-error}), and the agents compared game by game
@@ -842,7 +877,8 @@ small learning rate (runs 4 to 6). The methods, in the order they were needed:
     into a network only as far as it is knowledge rather than computation,
     and its targets only as far as they are consistent.
   \item \textbf{Recognise a plateau}: when several different routes stop
-    at the same level, look at the agent's design, not at more training.
+    at the same level (\cref{fig:v2-plateau}), look at the agent's design,
+    not at more training.
   \item \textbf{Measure fairly}: credit a search only with what a fair
     player could know; with the ghosts' rules estimated within a game, the
     search's gain disappeared; with a model learnt from watched games, its

@@ -1,0 +1,304 @@
+'''
+Figures of the course and the README for game v2, made from the repository's data (and, for the
+summary charts, from the evaluation results reported in the README, copied below).
+
+    python3 Tools/course_figures.py danger      Media/v2_danger_map.png
+    python3 Tools/course_figures.py planes      Media/v2_distance_planes.png
+    python3 Tools/course_figures.py ghostmodel  Media/v2_ghost_model.png
+    python3 Tools/course_figures.py agreement   Media/v2_planner_agreement.png
+    python3 Tools/course_figures.py plateau     Media/v2_plateau.png
+    python3 Tools/course_figures.py all         (all of them, in Media/)
+
+danger: the dangers of run 12's heat-map shaping (Trainings/A2C/PPO_v2/run12_heat.npz).
+planes, ghostmodel: one position of a game played by run 6 (seed 60001); the distance planes of
+    that position, and the distribution of a ghost's next cell under the true rules (3000
+    simulations of the game's code) and under the learned model (Trainings/ghost_model_v2.npz).
+agreement, plateau: the results of Tools/planner_agreement.py and of the 3000-game evaluations.
+'''
+import sys, os
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, REPO)
+import numpy as np
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib.colors import ListedColormap
+from matplotlib.patches import Rectangle
+
+CHECKPOINT = os.path.join(REPO, "Trainings/A2C/PPO_v2/pacman_a2c_100M.pth")
+GHOST_MODEL = os.path.join(REPO, "Trainings/ghost_model_v2.npz")
+HEAT = os.path.join(REPO, "Trainings/A2C/PPO_v2/run12_heat.npz")
+WALL, HOUSE, INK, MUTED = "#333333", "#bbbbbb", "#222222", "#666666"
+GHOST_COLOURS = ["#d62728", "#c44fc4", "#1f9bb4"]   # ghosts 0, 1, 2 (also told apart by their number)
+PACMAN_COLOUR = "#f2c400"
+plt.rcParams.update({"font.size": 9, "axes.titlesize": 9.5, "axes.edgecolor": MUTED,
+                     "axes.labelcolor": INK, "xtick.color": MUTED, "ytick.color": MUTED})
+
+
+def board():
+    from pacman_training import GAMES
+    from pacman_env import PacmanEnvironment
+    env = PacmanEnvironment(GAMES["v2"])
+    env.reset()
+    return env
+
+
+def masks(env):
+    m = env.map
+    walls = np.ones(m.map.shape, dtype=bool)
+    for c in m.rooms:
+        walls[c] = False
+    house = np.zeros_like(walls)
+    for c in m.house:
+        house[c] = True
+    walls &= ~house
+    return walls, house
+
+
+def draw_maze(ax, env, values=None, cmap=None, vmin=0, vmax=None, numbers=None, fmt="{:.0f}",
+              fontsize=5.5):
+    '''The maze: walls dark, the ghosts' house grey, the open cells coloured by 'values'.'''
+    walls, house = masks(env)
+    if values is not None:
+        im = ax.imshow(np.ma.masked_where(walls | house, values), cmap=cmap, vmin=vmin, vmax=vmax)
+    else:
+        im = None
+        ax.imshow(np.ma.masked_where(walls | house, np.zeros(walls.shape)), cmap=ListedColormap(["white"]))
+    ax.imshow(np.ma.masked_where(~walls, walls), cmap=ListedColormap([WALL]))
+    ax.imshow(np.ma.masked_where(~house, house), cmap=ListedColormap([HOUSE]))
+    if numbers is not None:
+        for (i, j), v in np.ndenumerate(numbers):
+            if not walls[i, j] and not house[i, j] and np.isfinite(v):
+                dark = values is not None and vmax and ((cmap == "Blues_r" and v < 0.3 * vmax)
+                                                        or (cmap == "Reds" and v > 0.6 * vmax))
+                ax.text(j, i, fmt.format(v), ha="center", va="center", fontsize=fontsize,
+                        color="white" if dark else INK)
+    ax.set_xticks([])
+    ax.set_yticks([])
+    return im
+
+
+def draw_pieces(ax, env, cookies=True, ghosts=True, ms=1.0):
+    if cookies:
+        for (i, j) in env.cookies:
+            ax.plot(j, i, "o", color="#e0a020", ms=2 * ms)
+        for (i, j) in env.power_cookies:
+            ax.plot(j, i, "o", color="#2ca02c", ms=5 * ms)
+    i, j = env.current_pacman_pos
+    ax.plot(j, i, "o", color=PACMAN_COLOUR, ms=9 * ms, mec=INK, mew=0.8)
+    ax.text(j, i, "P", ha="center", va="center", fontsize=6.5 * ms, color=INK, weight="bold",
+            clip_on=True)
+    if ghosts:
+        for g in env.ghosts:
+            i, j = g.pos
+            ax.plot(j, i, "s", color=GHOST_COLOURS[g.id], ms=9 * ms, mec=INK, mew=0.8)
+            ax.text(j, i, str(g.id), ha="center", va="center", fontsize=6.5 * ms, color="white",
+                    weight="bold", clip_on=True)
+
+
+# ---------------------------------------------------------------------------------------------
+def danger(out):
+    env = board()
+    h = np.load(HEAT)
+    p = float(h["L"]) / float(h["N"])
+    d = np.maximum(0., (h["l"] + 20 * p) / (h["n"] + 20) - p)
+    fig, ax = plt.subplots(figsize=(4.6, 4.3))
+    shown = np.where(100 * d >= 0.05, 100 * d, np.nan)   # (no number where the danger is 0)
+    im = draw_maze(ax, env, 100 * d, cmap="Reds", vmax=100 * d.max(), numbers=shown, fmt="{:.1f}",
+                   fontsize=5)
+    cb = fig.colorbar(im, ax=ax, fraction=0.045, pad=0.03)
+    cb.set_label("danger (points of loss rate)")
+    ax.set_title(f"Danger of each cookie, run 12 ({int(h['seen']):,} games;\n"
+                 f"loss rate {100 * p:.1f}% with 20 cookies left)")
+    fig.tight_layout()
+    fig.savefig(out, dpi=150)
+    print("saved", out)
+
+
+# ---------------------------------------------------------------------------------------------
+def position(seed=60001, want_ghost=2, max_dist=3):
+    '''A position of a game played by run 6 where ghost 'want_ghost' is near Pacman and may go
+    several ways: (env, agent, action).'''
+    import torch
+    import pacman_play as pp
+    from pacman_search import neighbour_cells
+    torch.set_num_threads(1)
+    sys.argv = ["pacman_play.py", "-g", "v2", "-a", "a2c", "-f", "2"]
+    args = pp.parse_args()
+    env, agent, _, _ = pp.make_player(args, CHECKPOINT, quiet=True)
+    state = pp.new_game(agent, seed)
+    n = 0
+    while not env.end and n < 800:
+        n += 1
+        _, action = agent.select_action(state, stockastic=False)
+        pi, pj = env.current_pacman_pos
+        for g in env.ghosts:
+            if (g.id == want_ghost and env.power_credit == 0 and n > 20
+                    and abs(g.pos[0] - pi) + abs(g.pos[1] - pj) <= max_dist
+                    and len(neighbour_cells(env, tuple(int(c) for c in g.pos))) >= 3
+                    and len(env.ghosts) == 3):
+                return env, agent, action, n
+        env.step(action)
+        state = agent.observe(0)
+    raise RuntimeError("no such position")
+
+
+def planes(out):
+    from pacman_agents import distance_image, DISTANCE_SCALE
+    env, agent, action, n = position()
+    d = distance_image(env)
+    walls, house = masks(env)
+    full = lambda a: np.pad(a, 1, constant_values=np.nan)   # (the planes have no border)
+    titles = ["Pacman's distance", "ghost 0's distance", "ghost 1's distance", "ghost 2's distance",
+              "Pacman's safe cells (green)"]
+    fig, axes = plt.subplots(2, 3, figsize=(10.5, 6.6))
+    axes = axes.ravel()
+    draw_maze(axes[0], env)
+    draw_pieces(axes[0], env)
+    axes[0].set_title(f"The position (seed 60001, move {n})")
+    for k, ax in enumerate(axes[1:]):
+        if k < 4:
+            v = full(d[:, :, k] * DISTANCE_SCALE)
+            v[walls] = np.nan
+            im = draw_maze(ax, env, v, cmap="Blues_r", vmax=DISTANCE_SCALE, numbers=v, fontsize=5)
+        else:
+            v = full(d[:, :, 4])
+            draw_maze(ax, env, v, cmap=ListedColormap(["#f3f3f3", "#7fc97f"]), vmax=1)
+        draw_pieces(ax, env, cookies=False, ghosts=True, ms=0.8)
+        ax.set_title(titles[k])
+    fig.tight_layout()
+    fig.colorbar(im, ax=list(axes), fraction=0.02, pad=0.02, label="maze distance (moves)")
+    fig.savefig(out, dpi=150, bbox_inches="tight")
+    print("saved", out)
+
+
+def ghostmodel(out, K=3000):
+    from collections import Counter
+    import ghost_model as gm
+    env, agent, action, n = position()
+    ghost = [g for g in env.ghosts if g.id == 2][0]
+    pos = tuple(int(c) for c in ghost.pos)
+    sit = gm.situation(env, action)
+    model = gm.GhostModel.load(GHOST_MODEL)
+    cells, cum = model.distribution(env, ghost.id, pos, ghost.heading, sit)
+    q = np.diff(np.concatenate([[0.], cum]))
+    true = Counter()
+    state = np.random.get_state()
+    for k in range(K):
+        np.random.seed(k)
+        sim = env.clone()
+        sim.step(action)
+        for g in sim.ghosts:
+            if g.id == 2:
+                true[tuple(int(c) for c in g.pos)] += 1
+    np.random.set_state(state)
+    total = sum(true.values())
+    p = {c: true[c] / total for c in cells}
+    # the board, and a zoom on the ghost's neighbourhood
+    fig, (ax0, ax1) = plt.subplots(1, 2, figsize=(8.6, 4.0), gridspec_kw={"width_ratios": [1.3, 1]})
+    draw_maze(ax0, env)
+    draw_pieces(ax0, env)
+    i0, j0 = pos
+    pi, pj = env.current_pacman_pos
+    box = (max(0, min(i0, pi) - 1), min(env.map.rows - 1, max(i0, pi) + 1),
+           max(0, min(j0, pj) - 2), min(env.map.columns - 1, max(j0, pj) + 2))
+    ax0.add_patch(Rectangle((box[2] - 0.5, box[0] - 0.5), box[3] - box[2] + 1, box[1] - box[0] + 1,
+                            fill=False, ec="#1f77b4", lw=1.6))
+    ax0.set_title(f"Game of seed 60001, move {n}: Pacman (P) moves {action}")
+    draw_maze(ax1, env)
+    draw_pieces(ax1, env, cookies=False, ms=1.6)
+    for c in cells:
+        ax1.add_patch(Rectangle((c[1] - 0.5, c[0] - 0.5), 1, 1, fill=False, ec="#1f77b4", lw=1.4))
+        dx = 0.62 if c == pos else 0.   # (beside the ghost when it stays)
+        ax1.text(c[1] + dx, c[0], f"{100 * p[c]:.0f}%\n{100 * q[cells.index(c)]:.0f}%",
+                 ha="left" if dx else "center", va="center", fontsize=8, color=INK,
+                 bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.9))
+    ax1.set_xlim(box[2] - 0.5, box[3] + 0.5)
+    ax1.set_ylim(box[1] + 0.5, box[0] - 0.5)
+    ax1.set_title("Zoom: ghost 2's next cell, true rules (top)\nand learned model (bottom)")
+    fig.tight_layout()
+    fig.savefig(out, dpi=150)
+    print("saved", out, {c: (round(p[c], 3), round(float(q[cells.index(c)]), 3)) for c in cells})
+
+
+# ---------------------------------------------------------------------------------------------
+def agreement(out):
+    '''Results of Tools/planner_agreement.py (README, "A ghost model learned from watched games").'''
+    from scipy.stats import binomtest
+    # (agreeing positions, positions) with the first exact search, 100 simulations
+    groups = ["all positions\n(990)", "the first exact search\noverrides the agent (89)",
+              "it keeps the agent's\nmove (901)"]
+    exact2 = [(932, 990), (57, 89), (875, 901)]
+    learned = [(924, 990), (60, 89), (864, 901)]
+    fig, (ax0, ax1) = plt.subplots(1, 2, figsize=(9.0, 3.4), gridspec_kw={"width_ratios": [1.6, 1]})
+    x = np.arange(3)
+    for k, (name, data, colour) in enumerate([("second exact search", exact2, "#4c78a8"),
+                                              ("search with the learned model", learned, "#f58518")]):
+        rates = np.array([a / b for a, b in data])
+        ci = [binomtest(a, b).proportion_ci(0.95) for a, b in data]
+        err = np.array([[r - c.low for r, c in zip(rates, ci)], [c.high - r for r, c in zip(rates, ci)]])
+        ax0.bar(x + (k - 0.5) * 0.36, 100 * rates, 0.34, color=colour, label=name,
+                yerr=100 * err, capsize=3, error_kw=dict(ecolor=INK, lw=0.8))
+        for xi, r in zip(x, rates):
+            ax0.text(xi + (k - 0.5) * 0.36, 2, f"{100 * r:.0f}", ha="center", va="bottom", fontsize=8,
+                     color="white", weight="bold")
+    ax0.set_xticks(x, groups)
+    ax0.set_ylim(0, 100)
+    ax0.set_ylabel("same move as the first exact search (%)")
+    ax0.set_title("100 simulations, 990 positions (95% intervals)")
+    ax0.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=2, frameon=False, fontsize=8)
+    ax0.spines[["top", "right"]].set_visible(False)
+    # 100 against 400 simulations, two exact searches, on the same 89 positions
+    ax1.bar([0, 1], [64.0, 77.5], 0.55, color=["#4c78a8", "#2a4f7a"])
+    for xi, v in zip([0, 1], [64.0, 77.5]):
+        ax1.text(xi, v + 1.5, f"{v:.1f}%", ha="center", va="bottom", fontsize=8.5, color=INK)
+    ax1.set_xticks([0, 1], ["100 simulations", "400 simulations"])
+    ax1.set_ylim(0, 100)
+    ax1.set_title("Two exact searches agree, on the 89\npositions where the first overrides "
+                  "(p = 0.02)")
+    ax1.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(out, dpi=150)
+    print("saved", out)
+
+
+def plateau(out):
+    '''The last four checkpoints of runs 9 to 15 on the same 3000 games (README tables).'''
+    runs = [("run 9\n1 frame", [60.4, 60.8, 62.9, 65.8]),
+            ("run 10\nγ = 0.995", [57.4, 61.7, 60.8, 59.2]),
+            ("run 11\n= run 9", [58.4, 62.6, 60.5, 61.4]),
+            ("run 12\nshaping", [64.9, 61.6, 61.8, 63.8]),
+            ("run 13\nshaping ×3", [62.7, 61.8, 66.0, 63.7]),
+            ("run 14\ndeeper net", [52.8, None, None, 55.1]),
+            ("run 15\ndistances", [61.1, 62.3, 62.6, 61.0])]
+    fig, ax = plt.subplots(figsize=(8.0, 3.4))
+    ax.axhspan(60, 64, color="#eeeeee", zorder=0)
+    ax.text(len(runs) - 0.45, 64.2, "60–64%", ha="right", va="bottom", fontsize=8, color=MUTED)
+    for k, (name, vals) in enumerate(runs):
+        v = [x for x in vals if x is not None]
+        ax.plot([k] * len(v), v, "o", ms=6, color="#4c78a8", mec="white", mew=1, zorder=3,
+                label="checkpoints at 57M to 60M steps" if k == 0 else None)
+        m = np.mean(v)
+        ax.plot([k - 0.25, k + 0.25], [m, m], color=INK, lw=2, zorder=4, label="mean" if k == 0 else None)
+    ax.set_xticks(range(len(runs)), [r[0] for r in runs])
+    ax.set_ylabel("games won (%), same 3000 games")
+    ax.set_ylim(50, 70)
+    ax.set_title("Every way of training without search stops at the same level")
+    ax.legend(loc="lower left", frameon=False, fontsize=8)
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(out, dpi=150)
+    print("saved", out)
+
+
+FIGURES = {"danger": ("v2_danger_map.png", danger), "planes": ("v2_distance_planes.png", planes),
+           "ghostmodel": ("v2_ghost_model.png", ghostmodel),
+           "agreement": ("v2_planner_agreement.png", agreement), "plateau": ("v2_plateau.png", plateau)}
+
+if __name__ == "__main__":
+    what = sys.argv[1] if len(sys.argv) > 1 else "all"
+    if what == "all":
+        for name, (f, fn) in FIGURES.items():
+            fn(os.path.join(REPO, "Media", f))
+    else:
+        FIGURES[what][1](sys.argv[2] if len(sys.argv) > 2 else os.path.join(REPO, "Media", FIGURES[what][0]))

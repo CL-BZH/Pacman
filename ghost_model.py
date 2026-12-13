@@ -165,14 +165,14 @@ class GhostModel:
         return move
 
 
-def record_game(env, agent, max_moves=1000):
+def record_game(env, agent, seed, max_moves=1000):
     '''
-    Let the agent play one game (greedy, as in the evaluations) and record every observed ghost
-    move: list of (context, features of the candidate cells, index of the cell it moved to).
-    The last move of a lost game is not recorded (some ghosts may not have moved).
+    Let the agent play the game of seed 'seed' (greedy, as in the evaluations) and record every
+    observed ghost move: list of (context, features of the candidate cells, index of the cell it
+    moved to). The last move of a lost game is not recorded (some ghosts may not have moved).
     '''
-    agent.reset_episode()
-    state = agent.current_state[0]
+    import pacman_play as pp
+    state = pp.new_game(agent, seed)
     records = []
     n = 0
     while not env.end and n < max_moves and env.n_ghosts_in_game > 0:

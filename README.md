@@ -7,6 +7,40 @@ A comprehensive course on reinforcement learning, from bandits and Markov decisi
 deep RL, planning, offline RL, multi-agent RL and RLHF, with this game as running example, is in
 the folder `Course` ([PDF](Course/rl_with_pacman.pdf)).
 
+## Where things stand
+
+Two games are played. On the original game (`v1`, 2 ghosts), the A2C agent trained with PPO wins
+about 96% of the games, and a short look-ahead search on top of it about 97.5% to 98%. Game `v2`
+(3 ghosts that come back, a larger maze; see "Game v2") is much harder. The win rates below are on
+thousands of games for the agents alone, on 310 games for the searches (see the sections for the
+exact numbers and the tests):
+
+| Game `v2` | Won |
+|---|---|
+| first PPO agent (curriculum, 30M steps) | 50% |
+| better diagnosis and rewards, late starts, longer training (runs 3 to 6) | 54% to 66% |
+| every other change of the training (runs 7 to 15: frames, death starts, γ, reward shaping, a larger network, distance inputs) | 53% to 64% |
+| the agent with a search that knows the ghosts' rules (MCTS) | 78% to 82% |
+| the agent with a fair search: a ghost model learned from watched games | 73% |
+
+![plateau](./Media/v2_plateau.png)
+
+What came out of it:
+* **Training stops at a plateau.** From 50% to 65%, the progress came from understanding the losses
+  and from training longer; after that, every route stopped at the same level (the figure above,
+  and "Do all the agents play alike?": they all learned the same strategy).
+* **A search goes beyond it.** Simulating the ghosts before a dangerous move adds 10 points or more.
+  Distilling the search into the network (expert iteration) recovers only a tenth of that gain.
+* **A fair search needs a good model, judged by the planner.** A ghost model estimated within one
+  game gave no gain; a model learned from 1000 watched games predicts the ghosts almost as well as
+  their code, and the search's decisions with it match those made with the rules within the
+  search's own noise. In won games, the difference between the two searches (5.5 points) is not
+  significant.
+* **Measuring is most of the work.** Thousands of games per agent, paired comparisons with exact
+  sign tests, several checkpoints per run (two identical runs differ by up to 4 points), and no
+  explanation of a difference that the test does not establish. The lessons are listed in
+  "What game v2 taught" below, and developed in the course (chapters 11 and 16).
+
 ## To run games
 
 To let Pacman play games run the command below in a terminal.
@@ -709,7 +743,10 @@ directions in any way: the model is told neither the weights nor which feature m
 ghost. It is fitted by maximum likelihood on 722,414 ghost moves of 1000 games played by run 6
 (`Tools/ghost_model_train.py`, seeds 50001 to 51000, a few minutes on a CPU); the result is
 `Trainings/ghost_model_v2.npz`. When a ghost leaves the house and where an eaten ghost comes back
-are left to the game's code in the simulations, as for the estimated model.
+are left to the game's code in the simulations, as for the estimated model. On one move of ghost 2
+(true rules from 3000 simulations of the game's code, on top; the learned model below):
+
+![ghost model](./Media/v2_ghost_model.png)
 
 Fidelity (`Tools/ghost_fidelity.py`, 10 games, 5838 ghost moves made while Pacman has no power):
 the share of the predictable log-likelihood (from a uniform choice, 0%, to the true rules, 100%)
@@ -756,6 +793,8 @@ are compared with the first exact search's:
 | exact search, other random numbers | 94.1% | 64.0% | 97.1% |
 | search with the learned model | 93.3% | 67.4% | 95.9% |
 | agent alone | 91.0% | 0% | 100% |
+
+![planner agreement](./Media/v2_planner_agreement.png)
 
 The search with the learned model agrees with the exact search about as often as a second exact
 search does: 24 positions where only it agrees, 32 where only the second exact search does
@@ -879,8 +918,11 @@ logged rewards are the game's own.
 The map, from 153,579 games: the most dangerous cookies are on the border of the maze, next to the
 corridors that all the agents leave for last, with dangers of at most 0.05 (a loss rate 5 points
 above the average of 27.5%), so the shaping was gentle: a potential of at most about −6 (in reward
-units), a third of a cookie for the most dangerous one. Run 12 is run 9 with the shaping; on the same 3000
-games:
+units), a third of a cookie for the most dangerous one.
+
+![danger map](./Media/v2_danger_map.png)
+
+Run 12 is run 9 with the shaping; on the same 3000 games:
 
 | Same 3000 games | 57M | 58M | 59M | 60M (final) | Mean |
 |---|---|---|---|---|---|
@@ -923,8 +965,11 @@ not work it out? Run 15 is run 12 with five more input planes (`DISTANCE_PLANES 
 from the walls and the positions only, so that the agent stays fair: the maze distance (a
 breadth-first search) from Pacman to every cell; from each ghost to every cell, the earliest it can
 be there (a lower bound, since the ghosts do not always take the shortest path, and the right
-quantity for safety); and the cells that Pacman reaches strictly before any ghost. On the same 3000
-games:
+quantity for safety); and the cells that Pacman reaches strictly before any ghost:
+
+![distance planes](./Media/v2_distance_planes.png)
+
+On the same 3000 games:
 
 | Same 3000 games | 57M | 58M | 59M | 60M (final) | Mean |
 |---|---|---|---|---|---|
@@ -1138,6 +1183,13 @@ and A2C (`ActorCriticCNN`), and for the selection of the device (GPU or CPU).
 (`pacman_play.py --mcts 100 --mcts-ghosts learned --mcts-model Trainings/ghost_model_v2.npz`); it is
 fitted by `Tools/ghost_model_train.py`; `Tools/planner_agreement.py` compares the search's decisions
 with a model and with the true rules.
+
+`Tools/course_figures.py` makes the figures of game v2 used here and in the course (danger map,
+distance planes, ghost model, planner agreement, plateau).
+
+`tests/test_pacman.py` holds quick checks (about 10 seconds): the saved agents load and play, a game
+depends only on its seed, a network trained with the distance planes is recognised, the learned
+ghost model and the MCTS work. Run them with `python3 -m pytest tests -q`.
 
 `pacman_expert.py` trains the A2C agent with the look-ahead search or the MCTS as teacher (expert
 iteration).
