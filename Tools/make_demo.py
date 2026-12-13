@@ -2,7 +2,7 @@
 Record a game as an animated GIF, drawn as pacman_play.py draws it (without a screen).
 
     python3 Tools/make_demo.py CHECKPOINT OUT.gif [--game v2] [--frames 2] [--seed S] [--won]
-                                                  [--frame-ms 60] [--width 460]
+                                                  [--frame-ms 100] [--width 460]
 
 The agent plays the game of seed S (pacman_play.new_game: the same seed gives the same game); with
 --won, the first won game from seed S on. Every picture drawn by the game's own display
@@ -69,7 +69,7 @@ if __name__ == "__main__":
     p.add_argument("--frames", type=int, default=2)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--won", action="store_true", help="the first won game from --seed on")
-    p.add_argument("--frame-ms", type=int, default=60)
+    p.add_argument("--frame-ms", type=int, default=100, help="duration of a picture (3 per move)")
     p.add_argument("--width", type=int, default=460)
     a = p.parse_args()
     import torch
@@ -86,8 +86,20 @@ if __name__ == "__main__":
     print(f"game of seed {seed}: {'won' if won else 'lost'} in {len(frames) - 1} moves")
     images = record(frames, a.width)
     images += [images[-1]] * int(2000 / a.frame_ms)   # (the end stays on screen for 2 seconds)
-    # One palette for all the frames (the board has few colours): a much smaller file
-    palette = images[len(images) // 2].quantize(colors=48, method=Image.Quantize.MEDIANCUT)
+    # One palette for all the frames (a much smaller file), built from frames spread over the game
+    # and from swatches of the game's own colours, so that no colour is merged with another (the
+    # red and the magenta ghost, the green power cookies)
+    from matplotlib.colors import to_rgb
+    swatches = ["red", "magenta", "skyblue", "darkorange", "gold", "#00FF00", "yellow", "#0000FF",
+                "white", "black", "silver", "#9b7bc4", "lime", "red"]
+    sample = images[::max(1, len(images) // 24)]
+    w, h = sample[0].size
+    mosaic = Image.new("RGB", (w * len(sample), h + 20), "white")
+    for k, im in enumerate(sample):
+        mosaic.paste(im, (k * w, 0))
+    for k, c in enumerate(swatches):
+        mosaic.paste(tuple(int(255 * v) for v in to_rgb(c)), (k * 20, h, k * 20 + 20, h + 20))
+    palette = mosaic.quantize(colors=128, method=Image.Quantize.MEDIANCUT)
     images = [im.quantize(palette=palette, dither=Image.Dither.NONE) for im in images]
     images[0].save(a.out, save_all=True, append_images=images[1:], duration=a.frame_ms, loop=0,
                    optimize=True, disposal=1)
