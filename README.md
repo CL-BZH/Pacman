@@ -48,7 +48,8 @@ To let Pacman play games run the command below in a terminal.
 python pacman_play.py
 ```
 
-By default, the trained A2C agent saved in `./Trainings/A2C/PPO_1/pacman_a2c_final.pth` plays one game.
+By default, the trained A2C agent saved in `./Trainings/A2C/PPO_1/pacman_a2c_final.pth` plays one game
+of the original game `v1` (the small maze with 2 ghosts; `-g v2` for game `v2`).
 The options are listed with `python pacman_play.py --help`. For example:
 ```bash
 python pacman_play.py -n 1000                         # statistics over 1000 games
@@ -73,7 +74,8 @@ it). The ghosts' house is in purple; the ghosts come out of it, and go back to i
 
 With more games, they are played without display and statistics are provided at the end.
 
-This is the output obtained with `-n 1000` with the current A2C agent (trained with PPO, see below).
+This is the output obtained with `-n 1000` with the current A2C agent on game `v1` (trained with PPO,
+see below; on `v2`, the agents win 60% to 66% of the games, see "Where things stand").
 ```bash
 Pacman won 96.60% of the games
 Number of game aborted:
@@ -92,7 +94,7 @@ Percentage of power cookies eaten per game:
 Average number of power cookies eaten per game: 1.939
 ```
 
-For comparison, the original A2C agent (stride-2 network, RGB input with 1 frame, n-step returns,
+For comparison, on `v1` too, the original A2C agent (stride-2 network, RGB input with 1 frame, n-step returns,
 no PPO) obtained:
 
 | | Original A2C | Current A2C (PPO) |
