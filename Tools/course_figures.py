@@ -7,6 +7,7 @@ summary charts, from the evaluation results reported in the README, copied below
     python3 Tools/course_figures.py ghostmodel  Media/v2_ghost_model.png
     python3 Tools/course_figures.py agreement   Media/v2_planner_agreement.png
     python3 Tools/course_figures.py plateau     Media/v2_plateau.png
+    python3 Tools/course_figures.py ceiling     Media/v2_ceiling.png
     python3 Tools/course_figures.py all         (all of them, in Media/)
 
 danger: the dangers of run 12's heat-map shaping (Trainings/A2C/PPO_v2/run12_heat.npz).
@@ -291,9 +292,43 @@ def plateau(out):
     print("saved", out)
 
 
+def ceiling(out):
+    '''Results of Tools/ceiling.py (README, "Were the agent's losses already lost?").'''
+    from scipy.stats import binomtest
+    fig, (ax0, ax1) = plt.subplots(1, 2, figsize=(8.6, 3.0), gridspec_kw={"width_ratios": [1.3, 1]})
+    names = ["agent alone", "agent with the search\n(100 simulations, horizon 10)"]
+    saved = [91, 93]
+    for k, (n, v) in enumerate(zip(names, saved)):
+        ci = binomtest(v, 120).proportion_ci(0.95)
+        ax0.barh(k, 100 * v / 120, 0.55, color="#4c78a8",
+                 xerr=[[100 * (v / 120 - ci.low)], [100 * (ci.high - v / 120)]], capsize=3,
+                 error_kw=dict(ecolor=INK, lw=0.8))
+        ax0.text(2, k, f"{v} of 120", va="center", color="white", fontsize=8.5, weight="bold")
+    ax0.set_yticks([0, 1], names)
+    ax0.invert_yaxis()
+    ax0.set_xlim(0, 100)
+    ax0.set_xlabel("playouts saved (%), 95% intervals")
+    ax0.set_title("From 8 moves before the agent was caught")
+    ax0.spines[["top", "right"]].set_visible(False)
+    ax1.barh(0, 5, 0.55, color="#4c78a8", label="saved")
+    ax1.barh(0, 22, 0.55, left=5, color="#cccccc", label="lost")
+    ax1.text(2.5, 0, "5", ha="center", va="center", color="white", fontsize=8.5, weight="bold")
+    ax1.text(16, 0, "22", ha="center", va="center", color=INK, fontsize=8.5)
+    ax1.set_yticks([0], ["much stronger search\n(400 simulations,\nhorizon 30)"])
+    ax1.set_xlim(0, 27)
+    ax1.set_xlabel("playouts")
+    ax1.set_title("On the 27 playouts the first search lost")
+    ax1.legend(loc="upper center", bbox_to_anchor=(0.5, -0.35), ncol=2, frameon=False, fontsize=8)
+    ax1.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(out, dpi=150, bbox_inches="tight")
+    print("saved", out)
+
+
 FIGURES = {"danger": ("v2_danger_map.png", danger), "planes": ("v2_distance_planes.png", planes),
            "ghostmodel": ("v2_ghost_model.png", ghostmodel),
-           "agreement": ("v2_planner_agreement.png", agreement), "plateau": ("v2_plateau.png", plateau)}
+           "agreement": ("v2_planner_agreement.png", agreement), "plateau": ("v2_plateau.png", plateau),
+           "ceiling": ("v2_ceiling.png", ceiling)}
 
 if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else "all"

@@ -865,6 +865,36 @@ earlier one with the same result in every game. The search restores the game's r
 after simulating, so that the agent and the searches see the same random ghosts as long as their
 moves agree.
 
+#### Were the agent's losses already lost?
+
+`Tools/ceiling.py` asks where the search's gain comes from, and how much a stronger search could
+add. The agent played games alone (seeds from 90001) until it had lost 30 of them; in each, the
+position 8 moves before Pacman was caught was kept. From each position, each player played on 4
+times, with other random numbers for the ghosts (the same numbers for every player), and Pacman
+counted as saved if he survived 25 more moves or won:
+
+| From 8 moves before the agent was caught | Saved |
+|---|---|
+| agent alone | 91 of 120 playouts (76%) |
+| agent with the MCTS (exact ghosts, 100 simulations, horizon 10) | 93 of 120 (78%) |
+| agent with a much stronger MCTS (400 simulations, horizon 30), on the 27 playouts the first search lost | 5 of 27 |
+
+![ceiling](./Media/v2_ceiling.png)
+
+* The positions were not lost yet: with other draws of the ghosts' random moves, Pacman survives
+  three times out of four, and only 1 of the 30 positions was lost in all of its playouts.
+* Eight moves from such a death, searching hardly helps: the search changes the outcome in 6 of the
+  120 playouts (4 saved, 2 lost, p = 0.69), and even the much stronger search loses 22 of the 27
+  playouts it was given, most of them at the same move (Pacman is caught a median 7 moves after
+  the position).
+* So the search's 10 points over whole games come from earlier decisions, which keep Pacman out of
+  these risky situations, not from escaping them at the last moment. That is the foresight the
+  network does not learn by itself.
+* A stronger search would add little there: on these positions, about 4 points of playouts saved
+  (5 of the 22.5% that the first search loses). This is an indication, not a measurement of the
+  ceiling: 30 positions, one game each, and the stronger search was run only where the first one
+  lost (whether it would lose some of the playouts the first one saves is not known).
+
 #### Four frames (run 7)
 
 With two frames, the network sees only the last move of each ghost. Run 7 repeats run 4 (60 million
@@ -1205,6 +1235,9 @@ and A2C (`ActorCriticCNN`), and for the selection of the device (GPU or CPU).
 (`pacman_play.py --mcts 100 --mcts-ghosts learned --mcts-model Trainings/ghost_model_v2.npz`); it is
 fitted by `Tools/ghost_model_train.py`; `Tools/planner_agreement.py` compares the search's decisions
 with a model and with the true rules.
+
+`Tools/ceiling.py` replays positions shortly before the agent's losses with players of increasing
+strength ("Were the agent's losses already lost?").
 
 `Tools/course_figures.py` makes the figures of game v2 used here and in the course (danger map,
 distance planes, ghost model, planner agreement, plateau).

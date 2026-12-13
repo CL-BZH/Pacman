@@ -484,6 +484,38 @@ be detected in the search's decisions, and a fair planner may come close to
 the one that reads the code. The rule fixed beforehand would have
 stopped one step too early.
 
+\begin{pacman}{Were the agent's losses already lost?}{ceiling}
+  The agent played alone until it had lost $30$ games; in each, the
+  position $8$ moves before Pacman was caught was kept, and each player
+  played on from it $4$ times, with other random numbers for the ghosts
+  (the same for every player). Pacman counted as saved if he survived $25$
+  more moves or won (\code{Tools/ceiling.py}, \cref{fig:v2-ceiling}). The
+  agent alone saved $91$ of
+  the $120$ playouts, the agent with the search ($100$ simulations, horizon
+  $10$) $93$: the search changed the outcome of $6$ playouts only ($4$
+  saved, $2$ lost, $p = 0.69$). A much stronger search ($400$ simulations,
+  horizon $30$), given the $27$ playouts the first one lost, saved $5$ of
+  them; Pacman was mostly caught at the same move. The positions were not
+  lost yet (with other draws of the ghosts' moves, Pacman survives three
+  times out of four), but once he is $8$ moves from such a death, searching
+  hardly helps. The search's gain in whole games comes from earlier
+  decisions, which keep Pacman out of these risky situations: the foresight
+  the network does not learn by itself. A stronger search would add little
+  here, an indication only ($30$ positions; the stronger search was run only
+  where the first one lost).
+\end{pacman}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.95\textwidth]{../Media/v2_ceiling.png}
+  \caption{Left: share of the $120$ playouts (from $30$ positions, $8$ moves
+    before the agent was caught) in which Pacman survives $25$ more moves,
+    for the agent alone and for the agent with the search, with $95\%$
+    intervals. Right: the $27$ playouts lost with the search, played again
+    with a much stronger search: $5$ saved (blue), $22$ lost (grey).}
+  \label{fig:v2-ceiling}
+\end{figure}
+
 \begin{pacman}{Four frames}{four-frames}
   The second direction, more for the network to see, was tried with the
   cheapest change: four stacked frames instead of two, so that the network
