@@ -473,14 +473,15 @@ The learnt model was built in the end (\cref{sec:ghost-world-model}): a
 mixture of log-linear choices over generic features, fitted on $1000$
 watched games, which predicts the ghosts' moves almost as well as their
 code ($98\%$ of the predictable log-likelihood near Pacman, against $95\%$
-for the estimated model, and $97\%$ against $39\%$ for the third ghost). On
-the same $310$ games, the agent won $68.1\%$ alone, $72.9\%$ with the fair
+for the estimated model, and $97\%$ against $39\%$ for ghost~$2$). On the
+same $310$ games, the agent won $68.1\%$ alone, $72.9\%$ with the fair
 search using this model and $78.4\%$ with the search knowing the rules
-(\cref{pac:learned-ghosts}), not significantly different from either. On
-$990$ positions, the search with this model chose the exact search's move
-as often as a second exact search did (\cref{pac:planner-agreement}): for
-the search, the learnt model is as good as the rules, and a fair planner
-can match the one that reads the code. The rule fixed beforehand would have
+(\cref{pac:learned-ghosts}); the fair search is significantly different
+from neither. On $990$ positions, the search with this model chose the
+exact search's move about as often as a second exact search did, within
+about $2$ points (\cref{pac:planner-agreement}): no cost of the model could
+be detected in the search's decisions, and a fair planner may come close to
+the one that reads the code. The rule fixed beforehand would have
 stopped one step too early.
 
 \begin{pacman}{Four frames}{four-frames}
@@ -551,12 +552,12 @@ stopped one step too early.
   The final networks of the two identical runs differ by $4.4$ points, and
   significantly so for these two networks ($617$ against $748$
   disagreements, $p < 0.001$); the means of their last checkpoints differ
-  by $1.8$ points. Run~9's lead of $6$ points over run~4 (two frames) came
+  by $1.8$ points. Run~9's lead of $5.8$ points over run~4 (two frames) came
   mostly from where its final network happened to land: run~11 is only
   $1.4$ points above run~4. The longer horizon does not help: run~10 is
   $1.8$ points below the average of the two identical runs, about the
-  difference between them. Its critic must predict sums of rewards over
-  $200$ moves, noisier targets.
+  difference between them. A possible reason, not tested: its critic must
+  predict sums of rewards over $200$ moves, noisier targets.
 \end{pacman}
 
 \begin{pacman}{Pacman's own heat map}{heat-shaping}
@@ -573,12 +574,14 @@ stopped one step too early.
   learnt slowly). The dangers, at most $0.05$, point at the border of the
   maze, next to the corridors left for last. On the same $3000$ games, the
   last four checkpoints of run~12 won $64.9\%$, $61.6\%$, $61.8\%$ and
-  $63.8\%$: a mean of $63.0\%$, $1.4$ points above the two identical runs
-  of \cref{pac:two-runs}, which differ from each other by $1.8$. Run~13,
-  with a weight of $15$ instead of $5$, gave $62.7\%$, $61.8\%$, $66.0\%$ and
-  $63.7\%$ (mean $63.6\%$). Two runs on each side: the shaping runs average
+  $63.8\%$: a mean of $63.0\%$, $1.4$ points above the mean of the two
+  identical runs of \cref{pac:two-runs} ($61.6\%$), which differ from each
+  other by $1.8$. Run~13, with a weight of $15$ instead of $5$, gave
+  $62.7\%$, $61.8\%$, $66.0\%$ and $63.7\%$ (mean $63.5\%$). Two runs on
+  each side: the shaping runs average
   $63.3\%$, those without $61.6\%$, and both shaping runs are above both
-  runs without; but a $t$-test on the four run means gives $p \approx 0.3$.
+  runs without; but a (Welch) $t$-test on the four run means gives
+  $p \approx 0.3$.
   The shaping probably helps by a point or two; showing it would take three
   or four more runs on each side.
 \end{pacman}
@@ -590,7 +593,7 @@ stopped one step too early.
   hidden layer of $512$ units: $8.5$ million parameters instead of $2.1$
   million, at half the speed. On the same $3000$ games its $57$M checkpoint
   won $52.8\%$ and its final network $55.1\%$, against about $63\%$ for runs
-  12 and 13: $8$ to $10$ points below. Its training curve was behind from the
+  12 and 13: $9$ to $12$ points below. Its training curve was behind from the
   start, and it ate $2.4$ ghosts per game against $1.4$: with the same
   number of steps and the same learning rate, the larger network learnt
   more slowly and settled on a riskier strategy. More capacity may need more
@@ -608,11 +611,12 @@ stopped one step too early.
   always take the shortest path, and the right quantity for safety); and
   the cells Pacman reaches strictly before any ghost. On the same $3000$
   games, its last four checkpoints won $61.1\%$, $62.3\%$, $62.6\%$ and
-  $61.0\%$ (mean $61.7\%$, against $63.0\%$ and $63.6\%$ for runs~12
+  $61.0\%$ (mean $61.7\%$, against $63.0\%$ and $63.5\%$ for runs~12
   and~13): no gain. Yet the network relies on the planes: with the ghosts'
   distances computed from random cells, its final network won none of $600$
-  games, against $60\%$ with the true ones. It uses the distances, and they
-  do not make it better: computing them was not what held it back.
+  games, against $60\%$ with the true ones on the same games. It reads the
+  distances (it does not ignore them), and they do not make it better:
+  computing them was not what held it back.
 \end{pacman}
 
 \begin{remark}{Lesson: a final checkpoint is a sample}{lesson-checkpoint}
@@ -783,7 +787,8 @@ during the game.
 \section{The methods}
 
 The agents of this chapter, each evaluated on $3000$ games that played no
-part in its choice (the agent with the search on $100$ games):
+part in its choice (the agents with the search on fewer games, as noted;
+for runs 9 to 15, the mean of the last four checkpoints):
 \begin{center}
   \begin{tabular}{@{}lc@{}}
     \toprule
@@ -796,8 +801,14 @@ part in its choice (the agent with the search on $100$ games):
     expert iteration with the MCTS, $4$ iterations & $67\%$ \\
     run 6: as run 4, $100$M steps & $64\%$ \\
     \midrule
-    agent with the MCTS (slow, knows the ghosts' rules) & $82\%$ \\
+    runs 7 to 13 and 15: frames, death starts, $\gamma$, shaping, inputs
+      & $60$--$64\%$ \\
+    run 14: a deeper and wider network & $53$--$55\%$ \\
+    \midrule
+    agent with the MCTS (slow, knows the ghosts' rules) & $78$--$82\%$ \\
     agent with the MCTS, ghosts estimated (fair, $60$ games) & no gain \\
+    agent with the MCTS, ghost model learnt (fair, $310$ games)
+      & $73\%$ \\
     \bottomrule
   \end{tabular}
 \end{center}
@@ -833,8 +844,9 @@ small learning rate (runs 4 to 6). The methods, in the order they were needed:
   \item \textbf{Recognise a plateau}: when several different routes stop
     at the same level, look at the agent's design, not at more training.
   \item \textbf{Measure fairly}: credit a search only with what a fair
-    player could know; with the ghosts' rules estimated, the search's gain
-    disappeared.
+    player could know; with the ghosts' rules estimated within a game, the
+    search's gain disappeared; with a model learnt from watched games, its
+    decisions matched the rules' within the search's noise.
   \item \textbf{Control the code, fix the stopping rule}: compare a faster
     implementation with the slow one, and decide beforehand which result
     ends a line of work.
@@ -845,8 +857,8 @@ small learning rate (runs 4 to 6). The methods, in the order they were needed:
     agents do, compared by correlation against a split-half reference, and
     common losses against the independent expectation.
   \item \textbf{Check that a new input is used}: an input that changes
-    nothing in the score, but whose corruption ruins the agent, was used and
-    was not what was missing.
+    nothing in the score, but whose corruption ruins the agent, was read by
+    the network and was not what was missing.
   \item \textbf{Judge a model by its planner, against the planner's own
     noise}: the search with the learnt ghost model chose the exact search's
     move as often as a second exact search; the gap in won games it seemed

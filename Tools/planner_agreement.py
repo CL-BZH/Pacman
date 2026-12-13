@@ -8,8 +8,8 @@ more than one move) are drawn at random, and on each the MCTS is run
     - with the true rules (exact), with the random numbers of seed s,
     - where the exact search overrides the agent, with the true rules again, with seed s' (how
       often two exact searches agree: the ceiling, since a search with 100 simulations does not
-      always choose the same move; where the exact search keeps the agent's move, a second one
-      almost always does too, and it is not run there),
+      always choose the same move); --add-models --independent runs it on the other positions
+      too, and each model with the random numbers of seed s' (key "<model>@2"),
     - with each learned model given (ghost_model.py), with seed s (common random numbers: the
       simulations differ only by the ghosts' model).
 Moves are compared by the cell they lead to. Results: one JSON line per position (resumable by

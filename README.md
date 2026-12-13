@@ -682,15 +682,16 @@ captures about 94% of what can be predicted. Ghosts 0 and 1, which chase along s
 model assumes, are well predicted (total-variation distance 0.07 and 0.09 between the two
 distributions); ghost 2, which chases by straight-line distance and can be blocked by walls, is not
 (distance 0.17, and the model is barely better than a uniform choice for it). Small errors per move
-were enough to cancel the search's gain: they compound over the simulated moves of three ghosts, and
-the search relies on them exactly where the network's reflex was right.
+may have been enough to cancel the search's gain (the games cannot tell): they compound over the
+simulated moves of three ghosts, and the search relies on them exactly where the network's reflex
+was right.
 
-So the fair search does not show that a fair planner cannot do better. A model of the ghosts learnt
+So the fair search does not show that a fair planner cannot do better. A model of the ghosts learned
 from many games (a "world model": a network predicting each ghost's next cell, trained by supervised
 learning on recorded games) would not be limited to a fixed form; it would still be fair, Pacman
 learning from experience. But it would have to be very accurate to help.
 
-#### A ghost model learnt from watched games
+#### A ghost model learned from watched games
 
 `ghost_model.py` is that world model, kept small and interpretable. For each ghost, it gives the
 probability of each cell the ghost can reach next (staying included), from the board before and
@@ -710,19 +711,20 @@ ghost. It is fitted by maximum likelihood on 722,414 ghost moves of 1000 games p
 `Trainings/ghost_model_v2.npz`. When a ghost leaves the house and where an eaten ghost comes back
 are left to the game's code in the simulations, as for the estimated model.
 
-Fidelity (`Tools/ghost_fidelity.py`, 10 games, 5838 ghost moves): the share of the predictable
-log-likelihood (from a uniform choice, 0%, to the true rules, 100%) that each model captures:
+Fidelity (`Tools/ghost_fidelity.py`, 10 games, 5838 ghost moves made while Pacman has no power):
+the share of the predictable log-likelihood (from a uniform choice, 0%, to the true rules, 100%)
+that each model captures (on another sample than the 94% above):
 
 | Ghosts | Estimated model | Learned model |
 |---|---|---|
 | all | 90% | 97% |
-| within 6 cells of Pacman | 95% | 98% |
+| within 6 cells of Pacman (Manhattan distance) | 95% | 98% |
 | ghost 2, within 6 cells | 39% | 97% |
 
 The total-variation distance between each model's distribution of the next cell and the true one,
 near Pacman, falls from 0.094 to 0.069, about the noise of the measure (two samples of 100 draws
-from the same distribution over three cells differ by 0.065 to 0.08). Per move, the learned model
-is almost as good a predictor as the game's code.
+from the same distribution differ by 0.04 to 0.10, by 0.08 for a uniform choice among three cells).
+Per move, the learned model is almost as good a predictor as the game's code.
 
 On the same 310 games (seeds 4001 to 4310, 100 simulations one at a time,
 `Tools/ghost_model_kaggle.ipynb` on Kaggle's CPU, about 20 minutes per game and core):
@@ -744,49 +746,57 @@ with the learned model gains less (+4.8 points), but is significantly different 
 games cannot tell whether the model costs half of the gain or nothing.
 
 A sharper test judges the model by what the planner does with it. `Tools/planner_agreement.py`
-lets the agent play 200 games alone (seeds 60001 to 60200) and draws 5 of the positions of each
-game where the search would be used (990 positions). On each, the exact search is run twice, with
+lets the agent play 200 games alone (seeds 60001 to 60200) and draws 5 of the positions where the
+search would be used in each of the 198 games that have such positions (990 positions). On each, the exact search is run twice, with
 two sets of random numbers, and the search with the learned model with the second set; the moves
 are compared with the first exact search's:
 
-| Same move as the exact search | 990 positions | 89 where it overrides the agent | 901 where it keeps the agent's move |
+| Same move as the exact search | 990 positions | 89 where the first exact search overrides the agent | 901 where it keeps the agent's move |
 |---|---|---|---|
 | exact search, other random numbers | 94.1% | 64.0% | 97.1% |
 | search with the learned model | 93.3% | 67.4% | 95.9% |
 | agent alone | 91.0% | 0% | 100% |
 
-The search with the learned model agrees with the exact search as often as a second exact search
-does: 24 positions where only it agrees, 32 where only the second exact search does (p = 0.35).
-At the level of decisions, the learned model is as good as the true rules. What separates two
-searches is their own randomness: with 100 simulations, two exact searches disagree on a third of
-the positions where they override the agent. The 5.5 points between the two searches in won games
-(p = 0.14) are most likely chance; the best estimate of what a fair search gains over the agent
-lies between the two measured gains.
+The search with the learned model agrees with the exact search about as often as a second exact
+search does: 24 positions where only it agrees, 32 where only the second exact search does
+(p = 0.35). At the level of decisions, no cost of the learned model can be detected: its agreement
+is within about 2 points of a second exact search's (95% interval −2.3 to +0.7 points). What
+separates two searches is mostly their own randomness: with 100 simulations, two exact searches
+disagree on a third of the positions where the first one overrides the agent. The 5.5 points
+between the two searches in won games (p = 0.14) are consistent with chance, and the decisions
+point the same way; the fair search's gain over the agent probably lies between the two measured
+gains.
 
-The log-likelihood gap of the model is a Kullback-Leibler divergence, about 0.010 nat per ghost
-move near Pacman (0.023 for the estimated model), and the divergences of the moves add up along a
-simulation (about 30 ghost moves, so about 0.3 nat). That divergence changes the search's decisions
-less than its own random numbers do.
+The log-likelihood gap of the model estimates a Kullback-Leibler divergence, about 0.010 nat per
+ghost move near Pacman (0.022 for the estimated model), averaged over the boards of real games, and
+the divergences of the moves add up along a simulation (about 10 moves of three ghosts, so about
+30 ghost moves and 0.3 nat, if the simulated boards resemble the real ones). That is not small
+(Pinsker's inequality only bounds the total variation between the simulated futures by about 0.39),
+but at 100 simulations it changes the search's decisions less than the search's own random numbers
+do.
 
 Would more simulations make the search less random? On 302 of these positions (the 89 where the
-search with 100 simulations overrides the agent, and a quarter of the others; the rates below are
-reweighted to all positions), the exact search was run twice with 400 simulations, and the search
-with the learned model once:
+search with 100 simulations overrides the agent, and 213 of the 901 others; the rates below are
+reweighted to all positions, so the 100-simulation column differs slightly from the table above),
+the exact search was run twice with 400 simulations, and the search with the learned model once:
 
 | | 100 simulations | 400 simulations |
 |---|---|---|
-| positions where the exact search overrides the agent | 9.5% | 12.5% |
-| two exact searches choose the same move | 94.9% | 92.8% |
-| the same, where the first overrides the agent | 64% | 74% |
-| the search with the learned model chooses the exact search's move | 94.4% | 91.9% |
+| positions where the exact search overrides the agent | 9.0% | 12.2% |
+| two exact searches choose the same move | 95.1% | 92.9% |
+| the search with the learned model chooses the exact search's move | 94.5% | 92.1% |
 
-Four times more simulations make the overrides more reproducible (74% instead of 64%) and more
-frequent, but the decisions are not more consistent overall: many positions are close calls
-between two moves of nearly the same value, decided by the random simulations however many there
-are, and they matter little. With 400 simulations the learned model starts to differ from the true
-rules more than the search's noise does (10 positions where only it agrees with the exact search,
-21 where only the second exact search does, p = 0.07): with less noise, its small errors begin to
-show. A game evaluation with 400 simulations would take about four times longer (more than 30 hours
+On the 89 positions where the search with 100 simulations overrides the agent, two searches with
+400 simulations choose the same move in 77.5% of them, against 64.0% with 100 (17 positions gain
+agreement, 5 lose it, p = 0.02): four times more simulations make the overrides more
+reproducible, and more frequent. But the decisions do not become more consistent overall (92.9%
+against 95.1%, a difference within the noise of the measure): many positions are close calls
+(where two exact searches disagree, the second move received a median 75% of the visits of the
+first, against 3% where they agree), decided by the random simulations however many there are;
+they probably matter little. With 400 simulations the learned model agrees a little less often
+than a second exact search (10 positions where only it agrees, 21 where only the second exact
+search does, p = 0.07, less after reweighting): a hint that its errors may show once the search is
+less noisy, not an established difference. A game evaluation with 400 simulations would take about four times longer (more than 30 hours
 of Kaggle CPU for 100 games), for a gain that these numbers do not promise.
 
 The evaluation is deterministic: the new run of the exact search replayed the 60 games of the
@@ -843,14 +853,15 @@ four checkpoints of each run, on the same 3000 new games (`--seed 16001`):
 
 * **Two identical runs.** Their final networks differ by 4.4 points, and significantly so for these
   two networks (617 against 748 disagreements, p < 0.001); over the last four checkpoints, the means
-  differ by 1.8 points, and within each run consecutive checkpoints differ by 2 to 4 points. So a
+  differ by 1.8 points, and within each run consecutive checkpoints differ by up to 4 points. So a
   difference of a few points between the final networks of two runs says nothing about their
-  settings: run 9's 6 points over run 4 (2 frames) came mostly from where run 9's final network
+  settings: run 9's 5.8 points over run 4 (2 frames) came mostly from where run 9's final network
   happened to land (run 11 is 1.4 points above run 4).
 * **A longer horizon.** Run 10 is 1.8 points below the average of runs 9 and 11, about the
   difference between the two identical runs: γ = 0.995 does not help at this length, and may cost
   a little. Its training curve was 2 to 3 points lower all along, and its games longer (about 300
-  moves against 280 at the end). The critic's targets, sums of rewards over 200 moves, are noisier.
+  moves against 280 at the end). A possible reason, not tested: the critic's targets, sums of
+rewards over 200 moves, are noisier.
 
 #### Pacman's own heat map (run 12)
 
@@ -858,17 +869,17 @@ All the agents leave the same cookies for the end, where the end game is most da
 the agents play alike?"), and the cost of leaving them, a loss 200 moves later, is almost beyond the
 horizon of the discount. With `HEAT_SHAPING = 5`, Pacman builds that map himself during training: the
 *danger* of a cell is how much more often a game is lost when its cookie is still on the board with
-20 cookies left (counts over his own recent games, about the last 5000, with a prior; from 2000
-games on), and each reward receives the potential-based shaping `γ Φ(s') − Φ(s)`, with `Φ(s)` minus
-5 times the sum of the dangers of the cells that still hold a cookie, and `Φ = 0` at the end of a
+20 cookies left (counts over his own recent games, about the last 5000, with a prior; the shaping
+starts after 2000 games), and each reward receives the potential-based shaping `γ Φ(s') − Φ(s)`,
+with `Φ(s)` equal to minus 5 times the sum of the dangers of the cells that still hold a cookie, and `Φ = 0` at the end of a
 game. Eating a dangerous cookie is rewarded at once; by the theorem of Ng, Harada and Russell (1999),
 the optimal policies are unchanged (exactly so for a fixed map; here the map is learnt slowly). The
 logged rewards are the game's own.
 
 The map, from 153,579 games: the most dangerous cookies are on the border of the maze, next to the
 corridors that all the agents leave for last, with dangers of at most 0.05 (a loss rate 5 points
-above the average of 27.5%), so the shaping was gentle: at most about 6 points of potential, a
-third of a cookie for the most dangerous one. Run 12 is run 9 with the shaping; on the same 3000
+above the average of 27.5%), so the shaping was gentle: a potential of at most about −6 (in reward
+units), a third of a cookie for the most dangerous one. Run 12 is run 9 with the shaping; on the same 3000
 games:
 
 | Same 3000 games | 57M | 58M | 59M | 60M (final) | Mean |
@@ -876,25 +887,26 @@ games:
 | run 9 | 60.4% | 60.8% | 62.9% | 65.8% | 62.5% |
 | run 11 (the same settings) | 58.4% | 62.6% | 60.5% | 61.4% | 60.7% |
 | run 12 (heat-map shaping, weight 5) | 64.9% | 61.6% | 61.8% | 63.8% | 63.0% |
-| run 13 (heat-map shaping, weight 15) | 62.7% | 61.8% | 66.0% | 63.7% | 63.6% |
+| run 13 (heat-map shaping, weight 15) | 62.7% | 61.8% | 66.0% | 63.7% | 63.5% |
 
 Run 13 repeats run 12 with a three times larger weight (`HEAT_SHAPING = 15`: the most dangerous
 cookie is then worth about one more cookie); its training curve, too, stayed about 1 point above
 those of runs 9 and 11. With two runs on each side, the shaping runs average 63.3% and the runs
 without 61.6%: +1.7 points, and both shaping runs are above both runs without. But two runs per side
-are few: a t-test on the four run means gives p ≈ 0.3. The tripled weight gave the same result as
+are few: a (Welch) t-test on the four run means gives p ≈ 0.3. The tripled weight gave the same result as
 run 12 (no sign of a dose effect). The shaping probably helps a little, by one or two points;
 showing it would take three or four more runs on each side.
 
 #### A deeper network (run 14)
 
-Every way of training ended between 60% and 64%: is the network the limit? Run 14 is run 12 with a
+Every way of training ended with last-checkpoint means between 60% and 64%: is the network the
+limit? Run 14 is run 12 with a
 deeper and wider network (`NET_CHANNELS = (64, 64, 64, 64, 64)`, `NET_HIDDEN = 512`): five
 convolutions instead of three, so that each cell sees 11×11 cells before the dense layer instead
 of 7×7, and 8.5 million parameters instead of 2.1 million. It trained at about 760 steps per second
 instead of 1400 (22 hours on Kaggle for 60 million steps). On the same 3000 games, its 57M
 checkpoint won 52.8% and its final network 55.1%, against about 63% for runs 12 and 13 at the same
-points: 8 to 10 points below, far more than the spread between runs.
+points: 9 to 12 points below, far more than the spread between runs.
 
 Its training curve was behind from the start (0.9% of the games won over the first 10 million steps,
 against 6.9% for run 12) and stayed 4 to 7 points below; and it played differently, eating 2.4
@@ -917,16 +929,16 @@ games:
 | Same 3000 games | 57M | 58M | 59M | 60M (final) | Mean |
 |---|---|---|---|---|---|
 | run 12 (heat-map shaping) | 64.9% | 61.6% | 61.8% | 63.8% | 63.0% |
-| run 13 (heat-map shaping, weight 15) | 62.7% | 61.8% | 66.0% | 63.7% | 63.6% |
+| run 13 (heat-map shaping, weight 15) | 62.7% | 61.8% | 66.0% | 63.7% | 63.5% |
 | run 15 (run 12 with the distance planes) | 61.1% | 62.3% | 62.6% | 61.0% | 61.7% |
 
 No gain: run 15 is 1.3 points below run 12, within the spread between identical runs. Its training
 curve was the same as theirs (49% of the games started from the beginning won over the last 5
-million steps, against 51% and 46%). Yet the network relies on the planes: with the ghosts'
+million steps, against 51% and 52%). Yet the network relies on the planes: with the ghosts'
 distances computed from random cells (the other planes unchanged), the final network won none of
-600 games, against 60% with the true planes. It uses the distances, and they do not make it
+600 games, against 60% with the true planes on the same games. It reads the distances, and they do not make it
 better: computing them was not what held the network back. The limit lies elsewhere, perhaps in
-foreseeing where the ghosts will go, which the search with the ghosts' rules knows (80 to 82%).
+foreseeing where the ghosts will go, which the search with the ghosts' rules knows (78 to 82%).
 
 #### Death starts (run 8)
 
@@ -1029,8 +1041,10 @@ tells the story in detail.
    the top corners, which would have worked on this maze only.
 7. **Measure the ceiling before investing.** A slow but strong player (the MCTS) showed that the
    agent, not the game, was the bottleneck, and gave a target (82%). Say what the reference player
-   knows: this one knew the ghosts' rules. With the rules estimated by watching the ghosts, the same
-   search did no better than the agent alone: the gain was the knowledge, not the search.
+   knows: this one knew the ghosts' rules. With the rules estimated by watching the ghosts within
+   one game, the same search did no better than the agent alone; with a model learned from 1000
+   watched games, its decisions matched those made with the rules, within the search's own noise
+   (lesson 15).
 8. **Check a search against the agent alone before trusting it.** The first MCTS lost to the agent
    (3 of 20 games against 14): the value of a move did not include its own reward, so walking into a
    ghost looked best.
@@ -1055,11 +1069,12 @@ tells the story in detail.
     same strategy.
 14. **Check that a new input is used before concluding about it.** The distance planes changed
     nothing in the score; replacing them with wrong ones made the agent lose every game. So the
-    information was used and was not what was missing, a stronger conclusion than "no gain".
+    network read the information (it did not ignore it), and the information was not what was
+    missing, a stronger conclusion than "no gain".
 15. **Judge a model by its planner's decisions, against the planner's own noise.** The one-step
     likelihood cannot say whether a model's errors matter, and won games need hundreds of games. On
-    990 positions, the search with the learned ghost model chose the exact search's move as often as
-    a second exact search did. (A first write-up explained a 5.5-point gap in won games by the
+    990 positions, the search with the learned ghost model chose the exact search's move about as
+    often as a second exact search did (within 2 points). (A first write-up explained a 5.5-point gap in won games by the
     model's errors; that gap was not significant, p = 0.14, and should not have been explained.)
 
 ## Some explanations about the software
@@ -1180,7 +1195,7 @@ compare with expert iteration (also for the course) </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target such as 0.01, lower it when well above) instead of the fixed linear decay; compare
 with the 100M-step run (see the course, chapter 9, "Choosing the learning rate") </li>
-<li> A cheaper measure of a search's decisions that ignores close calls (the loss in value of the
+<li> A measure of a search's decisions that discounts close calls (the loss in value of the
 other search's move, rather than whether the moves agree) </li>
 </ul>
 

@@ -676,7 +676,7 @@ small part of what the search adds (\cref{ch:v2-project}).
 
 \subsection{A fair search}
 
-A fair player does not read the ghosts' code: it watches them. The
+A fair player does not read the ghosts' code: he watches them. The
 \code{estimated} ghost model of \cref{sec:ghost-models} carries over to the
 MCTS (\code{-{}-mcts-ghosts estimated}): in the simulations, each ghost
 chases Pacman along a shortest path with probability $p_{\mathrm{chase}}$,
@@ -732,57 +732,69 @@ distributions of its next cell, which can be compared with the real move
 (\code{Tools/ghost\_fidelity.py}, $100$ games). For the ghosts within $6$
 cells of Pacman, the mean log-likelihood of the real move is $-0.750$ with
 the true rules, $-0.776$ with the estimated model and $-1.211$ for a uniform
-choice: per move, the model captures about $94\%$ of what can be predicted.
+choice: per move, the model captures about $94\%$ of what can be predicted
+(on another sample, $95\%$: \cref{pac:learned-ghosts}).
 Ghosts $0$ and $1$ are well predicted (total-variation distance $0.07$ and
 $0.09$ between the two distributions), ghost $2$ is not ($0.17$; the model
-is barely better than a uniform choice for it). Small errors per move
-compound over the simulated moves of three ghosts, and they were enough to
-cancel the search's gain. A model of the ghosts learnt from many games, as
-MuZero learns its model, would not be limited to a fixed form, and would
-still be fair; but it would have to be very accurate to help.
+is barely better than a uniform choice for it; $39\%$ of what can be
+predicted, in \cref{pac:learned-ghosts}). Small errors per move compound
+over the simulated moves of three ghosts, and may be why the search gained
+nothing (the games cannot tell). A model of the ghosts learnt from many
+games, as MuZero learns its model, would not be limited to a fixed form, and
+would still be fair; but it would have to be very accurate to help.
 
 \subsection{A learnt model of the ghosts}
 \label{sec:ghost-world-model}
 
 A fair player may also learn from the games he has watched, as MuZero and
 Dreamer learn their models from experience. \code{ghost\_model.py} gives,
-for each ghost, the probability of each cell $c$ it can reach next (staying
-included), from the board before and after Pacman's move (he sees the board
-once per step, and knows his own move). Its form is a mixture of $K = 3$
-log-linear choices,
+for each ghost, the probability of each cell it can reach next, from the
+board before and after Pacman's move (he sees the board once per step, and
+knows his own move). Let $C$ be the set of the cells the ghost can reach in
+one move (staying included) and, for each $c \in C$, let $x_c$ be a vector
+of generic features of $c$: staying, keeping or reversing the last
+direction, getting nearer to or farther from Pacman (maze distance, before
+and after his move), the logarithm of the straight-line distance to him,
+landing on his cell. The model is a mixture of $K = 3$ log-linear choices,
+with weight vectors $w_1, \dots, w_K$ and mixture weights
+$\rho_1, \dots, \rho_K \ge 0$, $\sum_k \rho_k = 1$:
 \begin{equation}
-  P(c) = \sum_{k=1}^{K} \pi_k\,
-  \frac{\exp(w_k \cdot x_c)}{\sum_{c'} \exp(w_k \cdot x_{c'})},
+  Q(c) = \sum_{k=1}^{K} \rho_k\,
+  \frac{\exp(w_k \cdot x_c)}{\sum_{c' \in C} \exp(w_k \cdot x_{c'})},
+  \qquad c \in C.
 \end{equation}
-over generic features $x_c$ of each candidate cell: staying, keeping or
-reversing the last direction, getting nearer to or farther from Pacman
-(maze distance, before and after his move), the logarithm of the
-straight-line distance to him, landing on his cell. The weights $w_k$ and
-$\pi_k$ depend on the ghost and on Pacman's power before and after the move.
+The weights $w_k$ and $\rho_k$ depend on the ghost and on Pacman's power
+before and after the move.
 A mixture can say ``chase with some probability, otherwise wander'', and a
 log-linear choice can weigh distances and directions in any way; the model
 is told neither the weights nor which feature matters for which ghost. It is
 fitted by maximum likelihood on the $722{,}414$ ghost moves of $1000$
 recorded games (\code{Tools/ghost\_model\_train.py}).
 
-Per move, the gap in log-likelihood between the true rules $P$ and a model
-$Q$, averaged over the real moves, estimates
+Let $P$ be the law of the next cell under the true rules, with
+probabilities $p(c)$, and $q(c) = Q(c)$ those of the model. Per move, the
+gap in log-likelihood between the true rules and the model, averaged over
+the real moves, estimates the divergence
 $\E_{X \sim P}[\ln p(X) - \ln q(X)] = \mathrm{KL}(P \,\|\, Q)$
-(\cref{def:kl}). A search uses the model over many moves, and the
-divergences add up.
+(\cref{def:kl}) of the next-cell laws, averaged over the boards met in real
+games (in \code{Tools/ghost\_fidelity.py}, $p$ and $q$ are themselves
+frequencies over $100$ simulations). A search uses the model over many
+moves, and the divergences add up.
 
 \begin{proposition}{Divergences add up along a trajectory}{kl-chain}
   Let a trajectory $X_1, \dots, X_T$ be generated step by step, each $X_t$
   drawn from $P(\cdot \mid h_{t-1})$ given the history
-  $h_{t-1} = (X_1, \dots, X_{t-1})$, and let $Q$ be another such process.
+  $h_{t-1} = (X_1, \dots, X_{t-1})$, let $Q$ be another such process, and
+  let $P_{1:T}$, $Q_{1:T}$ be the laws of $(X_1, \dots, X_T)$ under each.
   Then the divergence between the laws of the whole trajectory is
   \begin{equation}
     \mathrm{KL}(P_{1:T} \,\|\, Q_{1:T}) = \sum_{t=1}^{T}
     \E_{h_{t-1} \sim P}\bigl[\mathrm{KL}\bigl(P(\cdot \mid h_{t-1})
     \,\|\, Q(\cdot \mid h_{t-1})\bigr)\bigr].
   \end{equation}
-  The moves of the agent, which follow the same policy in both processes,
-  contribute nothing.
+  A step whose conditional law is the same under $P$ and $Q$ for every
+  history (a move of the agent, chosen by the same policy in both)
+  contributes zero.
 \end{proposition}
 
 \begin{proof}
@@ -791,11 +803,15 @@ divergences add up.
   $\sum_t \ln[p(X_t \mid h_{t-1}) / q(X_t \mid h_{t-1})]$. Taking the
   expectation under $P$ and conditioning each term on $h_{t-1}$ gives the
   sum of the expected divergences of the steps. A step whose law is the same
-  in $P$ and $Q$ (a move of the agent) has a zero divergence.
+  in $P$ and $Q$ (a move of the agent) has a zero divergence. This is the
+  chain rule of the KL divergence, applied $T - 1$ times (see, e.g.,
+  Murphy, \emph{Probabilistic Machine Learning: Advanced Topics},
+  Section~5.1.2.5).
 \end{proof}
 
 \begin{pacman}{The learnt ghost model}{learned-ghosts}
-  Fidelity (\code{Tools/ghost\_fidelity.py}, $10$ games): the share of the
+  Fidelity (\code{Tools/ghost\_fidelity.py}, $10$ games, ghost moves made
+  while Pacman has no power): the share of the
   predictable log-likelihood, from a uniform choice ($0\%$) to the true
   rules ($100\%$), that each model captures:
   \begin{center}
@@ -804,10 +820,13 @@ divergences add up.
       Ghosts & Estimated model & Learnt model \\
       \midrule
       all & $90\%$ & $97\%$ \\
-      within $6$ cells of Pacman & $95\%$ & $98\%$ \\
+      within $6$ cells of Pacman$^*$ & $95\%$ & $98\%$ \\
       ghost $2$, within $6$ cells & $39\%$ & $97\%$ \\
       \bottomrule
     \end{tabular}
+
+    \smallskip
+    {\footnotesize $^*$ Manhattan distance.}
   \end{center}
   The run-6 agent, $100$ simulations one at a time, on the same $310$ games:
   \begin{center}
@@ -830,12 +849,15 @@ divergences add up.
 \end{pacman}
 
 Per move near Pacman, the learnt model is $0.010$ nat from the true rules
-($0.023$ for the estimated model). A simulation of $10$ moves holds about
-$30$ ghost moves: by \cref{prop:kl-chain}, about $0.3$ nat between the
-simulated futures and the real ones. Does that change the search's
-decisions? The search is itself random: two searches with different random
-numbers do not always choose the same move. The model's effect must be
-compared with that noise.
+($0.022$ for the estimated model). A simulation (the walk down the tree,
+then $10$ moves of the agent) holds some $30$ ghost moves: by
+\cref{prop:kl-chain}, about $0.3$ nat between the simulated futures and the
+real ones, if the simulated boards resemble the real ones. That is not small
+(Pinsker's inequality only bounds the total variation by
+$\sqrt{0.15} \approx 0.39$); only the search's decisions can say whether it
+matters. Does it change them? The search is itself random: two searches
+with different random numbers do not always choose the same move. The
+model's effect must be compared with that noise.
 
 \begin{pacman}{The planner's decisions}{planner-agreement}
   On $990$ positions where the search is used ($5$ drawn in each of $198$
@@ -846,8 +868,9 @@ compared with that noise.
   \begin{center}
     \begin{tabular}{@{}lccc@{}}
       \toprule
-      & all & it overrides & it keeps \\
-      & & the agent ($89$) & the agent's move ($901$) \\
+      & all & the first exact & it keeps \\
+      & & search overrides & the agent's move \\
+      & & the agent ($89$) & ($901$) \\
       \midrule
       exact search again & $94.1\%$ & $64.0\%$ & $97.1\%$ \\
       learnt model & $93.3\%$ & $67.4\%$ & $95.9\%$ \\
@@ -855,34 +878,42 @@ compared with that noise.
       \bottomrule
     \end{tabular}
   \end{center}
-  The learnt model agrees as often as a second exact search ($24$
+  The learnt model agrees about as often as a second exact search ($24$
   positions where only it agrees, $32$ where only the second exact search
-  does, $p = 0.35$, \cref{prop:sign-test}). For the search's decisions, the
-  model is as good as the rules; the divergence of the simulated futures
-  matters less than the search's own random numbers, with which two exact
-  searches disagree on a third of their overrides.
+  does, $p = 0.35$, \cref{prop:sign-test}): its agreement is within about
+  $2$ points of a second exact search's ($95\%$ interval $-2.3$ to $+0.7$
+  points). For the search's decisions at $100$ simulations, no cost of the
+  model can be detected; the divergence of the simulated futures matters
+  less than the search's own random numbers, with which two exact searches
+  disagree on a third of the positions where the first overrides the agent.
 \end{pacman}
 
-The $5.5$ points between the two searches in won games are then most
-likely chance, and the fair search's gain over the agent lies, as far as
-can be told, between the two measured gains.
+The $5.5$ points between the two searches in won games are consistent with
+chance, and the decisions point the same way; the fair search's gain over
+the agent probably lies between the two measured gains.
 
 More simulations do not remove that noise. With $400$ simulations instead of
-$100$ (on $302$ of the positions), the exact search overrides the agent more
-often ($12.5\%$ of the positions instead of $9.5\%$) and two searches repeat
-an override more often ($74\%$ instead of $64\%$), but they agree on fewer
-positions overall ($92.8\%$ instead of $94.9\%$): many positions are close
-calls between two moves of nearly the same value, decided by the random
-simulations however many there are, and they matter little. With less
-noise, the learnt model's small errors begin to show ($10$ positions where
-only it agrees with the exact search, $21$ where only a second exact search
-does, $p = 0.07$).
+$100$ (on $302$ of the positions: the $89$ overrides and $213$ of the
+others, reweighted), the exact search overrides the agent more often
+($12\%$ of the positions instead of $9\%$). On the $89$ positions where it
+overrides with $100$ simulations, two searches with $400$ choose the same
+move in $77.5\%$ of them, against $64.0\%$ with $100$ ($17$ positions
+against $5$, $p = 0.02$). Overall they do not agree more ($92.9\%$ against
+$95.1\%$ on these positions, a difference within the noise): many positions
+are close calls (where two exact searches disagree, the second move
+received a median $75\%$ of the visits of the first, against $3\%$ where
+they agree), decided by the random simulations however many there are;
+they probably matter little. With $400$ simulations, the learnt model
+agrees a little less often than a second exact search ($10$ positions
+against $21$, $p = 0.07$, less after reweighting): a hint that its errors
+may show once the search is less noisy, not an established difference.
 
 \begin{remark}{Lesson: judge a model by its planner}{}
   The one-step likelihood cannot say whether a model's errors matter, and
   won games need hundreds of games to say it. Comparing the planner's
   decisions with the model and with the true rules, against the agreement
-  of the planner with itself, settles it on a thousand positions. A first
+  of the planner with itself, gives a much sharper answer on a thousand
+  positions. A first
   version of this section explained the $5.5$-point gap by the model's
   errors: a difference that the test does not establish should not be
   explained.
@@ -903,11 +934,12 @@ does, $p = 0.07$).
     expert iteration transfers part of this gain to the network alone.
   \item On game \code{v2}, where the ghosts are chance rather than an
     opponent, an open-loop MCTS guided by the agent and knowing the ghosts'
-    rules wins $82\%$ of the games that the agent alone wins $68\%$ of; with
+    rules wins $78$ to $82\%$ of the games (on $310$ and $100$ games) that
+    the agent alone wins $68\%$ of; with
     the ghosts' behaviour estimated from their moves, the same search did
     no better than the agent on $60$ games. With a model of the ghosts
     learnt from watched games, a fair search won $72.9\%$ of $310$ games,
     against $68.1\%$ for the agent and $78.4\%$ with the rules (not
     significantly different from either); on $990$ positions, it chose the
-    exact search's move as often as a second exact search did.
+    exact search's move about as often as a second exact search did.
 \end{itemize}
