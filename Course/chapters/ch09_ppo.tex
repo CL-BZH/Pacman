@@ -394,9 +394,10 @@ temperature does the same for the entropy rather than the KL
   being below the KL of a whole iteration, that is far below a usual
   target: the updates were tiny, and the agent improved slowly (from $60.0\%$ to
   $64.5\%$ of the games won). A KL-adaptive learning rate would have raised
-  the rate as soon as the updates became that small. It is not implemented
-  in the repository yet; comparing it with the linear schedule is a natural
-  experiment.
+  the rate as soon as the updates became that small. It is implemented in
+  the repository (\code{kl\_target} of the A2C agent's training,
+  \code{KL\_TARGET} in the training notebooks); comparing it with the linear
+  schedule is a natural experiment.
 \end{pacman}
 
 \section{Results on Pacman}

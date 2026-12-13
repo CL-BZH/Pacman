@@ -488,6 +488,7 @@ class A2C_PacmanAgent(PacmanAgent):
                      death_start_prob=0., death_start_moves=(5, 20), death_start_buffer=2000,
                      death_start_reuse=4, heat_shaping=0., heat_stage=20, heat_games=5000,
                      heat_warmup=2000, heat_state_file=None,
+                     kl_target=None, kl_lr_bounds=(2.5e-5, 1e-3), kl_smoothing=1., start_lr=None,
                      log_interval=500, save_interval=1_000_000, save_dir="./Tmp",
                      start_step=0, max_seconds=None, history=None):
         '''
@@ -521,6 +522,13 @@ class A2C_PacmanAgent(PacmanAgent):
                 units, before reward_scale), Phi(s) = -k sum_c d(c) over the cells holding a
                 cookie, Phi = 0 at the end of a game (an aborted game keeps its Phi(s')). The
                 statistics are saved in pacman_a2c_heat.npz and reloaded from heat_state_file.
+            kl_target: if set, a KL-adaptive learning rate replaces the schedule of min_lr (course,
+                chapter 9, "KL-adaptive learning rate"): after each update, with d the KL between
+                the policies before and after it (the logged approx_kl; with kl_smoothing < 1,
+                an exponential average of weight kl_smoothing over the last updates), the
+                learning rate is divided by 1.5 if d > 2 kl_target, multiplied by 1.5
+                if d < kl_target / 2, and kept within kl_lr_bounds. It starts at initial_lr, or
+                at start_lr when a training is continued (the rate saved in the progress file).
             log_interval: print statistics every 'log_interval' finished games.
             save_interval: save the network every 'save_interval' steps (and, for a continuation,
                 Adam's state in pacman_a2c_optimizer.pth and the progress in
@@ -646,7 +654,11 @@ class A2C_PacmanAgent(PacmanAgent):
         step, logged = start_step, len(history)
         next_save = (start_step // save_interval + 1) * save_interval
         lr = self.lr
-        if min_lr is not None:
+        kl_avg = None
+        if kl_target is not None:
+            lr = start_lr if start_lr is not None else self.lr
+            self.A2C.set_lr(lr)
+        elif min_lr is not None:
             lr = self.lr + min(1., step / total_steps) * (min_lr - self.lr)
             self.A2C.set_lr(lr)
         start = time.time()
@@ -660,6 +672,7 @@ class A2C_PacmanAgent(PacmanAgent):
                 json.dump({"step": int(step), "total_steps": int(total_steps), "initial_lr": self.lr,
                            "gamma": gamma, "heat_shaping": heat_shaping,
                            "distance_planes": self.distance_planes,
+                           "kl_target": kl_target, "lr": lr,
                            "min_lr": min_lr, "curriculum_fraction": curriculum_fraction,
                            "curriculum_start": curriculum_start}, f)
             if heat_shaping > 0:
@@ -765,7 +778,15 @@ class A2C_PacmanAgent(PacmanAgent):
             update_stats.append(self.A2C.update(buf_states.reshape(T * n_envs, *self.input_shape),
                                                 buf_actions.reshape(-1), buf_log_probs.reshape(-1),
                                                 advantages.reshape(-1), returns.reshape(-1)))
-            if min_lr is not None:
+            if kl_target is not None:
+                d = update_stats[-1]["approx_kl"]
+                kl_avg = d if kl_avg is None else (1 - kl_smoothing) * kl_avg + kl_smoothing * d
+                if kl_avg > 2 * kl_target:
+                    lr = max(lr / 1.5, kl_lr_bounds[0])
+                elif kl_avg < kl_target / 2:
+                    lr = min(lr * 1.5, kl_lr_bounds[1])
+                self.A2C.set_lr(lr)
+            elif min_lr is not None:
                 lr = self.lr + min(1., step / total_steps) * (min_lr - self.lr)
                 self.A2C.set_lr(lr)
 

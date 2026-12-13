@@ -61,11 +61,15 @@ python pacman_play.py -n 200 --show-losses            # replay up to 5 of the lo
 The game configuration (board, ghosts, rewards) is the one defined in `pacman_training.py`,
 so that the agent plays the game it was trained on.
 
-With one game (`-n 1`, the default), the game is displayed as in the example below.
+With one game (`-n 1`, the default), the game is displayed as in the example below: a game of
+`v2` won by the agent of run 6 (`python pacman_play.py -g v2 -c Trainings/A2C/PPO_v2/pacman_a2c_100M.pth
+--seed 4001`; the GIF was made with `Tools/make_demo.py`, which records a game as the display draws
+it). The ghosts' house is in purple; the ghosts come out of it, and go back to it when eaten.
 
-![video](./Media/pacman-resize.gif)
+![video](./Media/pacman_v2.gif)
 
-(***In the "Media" directory you will find the same with music...***)
+(A game of the original game `v1` is in `Media/pacman-resize.gif`, and with music in
+`Media/pacman.gif`.)
 
 With more games, they are played without display and statistics are provided at the end.
 
@@ -291,11 +295,6 @@ started, and came back only to about 58%. On the same 1000 games, the fine-tuned
 so run 3 remains the current checkpoint.
 
 ![dqn_training_run4](./Media/dqn_training_run4.png)
-
-With the ipython notebook `./Tools/plottings.ipynb` it is possible to visualize 
-the progress of the training. Below is an example of the plotting of the training
-evolution.
-![training_progress](./Media/training.png)
 
 ### Expert iteration: the search as teacher
 
