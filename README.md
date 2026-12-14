@@ -1037,6 +1037,30 @@ distances computed from random cells (the other planes unchanged), the final net
 better: computing them was not what held the network back. The limit lies elsewhere, perhaps in
 foreseeing where the ghosts will go, which the search with the ghosts' rules knows (78 to 82%).
 
+#### A KL-adaptive learning rate (run 16)
+
+Run 16 is run 12 with the learning rate set by the KL divergence between successive policies instead
+of the linear decay (`KL_TARGET = 0.005`, the course, chapter 9): after each update the rate is
+divided by 1.5 if the update's KL is above 0.01, multiplied by 1.5 below 0.0025, within 2.5e-5 and
+1e-3. The KL logged during the curriculum of the earlier runs was about 0.002 to 0.006, so the rule
+soon raises the rate towards its ceiling, four times the usual starting rate (in a short test here,
+it reached 1e-3 within a few hundred thousand steps). On the same 3000 games:
+
+| Same 3000 games | 57M | 60M (final) |
+|---|---|---|
+| run 12 (linear decay) | 64.9% | 63.8% |
+| run 16 (KL-adaptive, target 0.005) | 36.3% | 43.7% |
+
+A large loss (against run 12's final network: 473 games won only by run 16, 1076 only by run 12).
+The training curve shows how: the games started from the beginning were won 17% of the time after
+4 million steps, then only 4% after 8 million, and recovered slowly (25% over the last 5 million
+steps, against 51% for run 12). The larger steps disrupted the policy early, and it never caught
+up. A likely reason, not tested: the logged KL is an average over the minibatches of an update,
+smaller than the change of the policy over a whole update, so a target set from the logged values
+lets the rate grow too much. A
+target well below the logged values, or a ceiling at the usual 2.5e-4, would be the next settings
+to try; the linear decay is the safer choice here.
+
 #### Death starts (run 8)
 
 Late starts practise the end of the game; death starts practise the situations in which Pacman was
@@ -1304,8 +1328,9 @@ the fair search's targets on the agent's own positions (`Tools/teacher_data_kagg
 with the same fine-tuning without it </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target, lower it when well above) instead of the fixed linear decay (see the course,
-chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); a
-run with run 12's settings and `KL_TARGET = 0.005`, to compare with runs 12 and 13, is planned </li>
+chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with
+a target of 0.005 and a ceiling of 1e-3 it did much worse than the linear decay (run 16); a lower
+target or a ceiling at 2.5e-4 is untried </li>
 </ul>
 
 

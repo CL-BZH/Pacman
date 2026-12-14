@@ -396,8 +396,21 @@ temperature does the same for the entropy rather than the KL
   $64.5\%$ of the games won). A KL-adaptive learning rate would have raised
   the rate as soon as the updates became that small. It is implemented in
   the repository (\code{kl\_target} of the A2C agent's training,
-  \code{KL\_TARGET} in the training notebooks); comparing it with the linear
-  schedule is a natural experiment.
+  \code{KL\_TARGET} in the training notebooks).
+
+  Tried on game v2 (run~16, the settings of run~12 with $d^* = 0.005$, the
+  KL logged during the curriculum, and $\eta$ within $[2.5 \cdot 10^{-5},
+  10^{-3}]$), it did much worse: its last networks won $36.3\%$ and
+  $43.7\%$ of $3000$ games, against $64.9\%$ and $63.8\%$ for run~12. The
+  rule raises the rate towards its ceiling, four times the usual start (in
+  a short test, it reached it within a few hundred thousand steps); the
+  games started from the beginning were won $17\%$ of the time after $4$
+  million steps, then $4\%$ after $8$ million, and the training never caught
+  up. A likely reason, not tested: the logged KL is an average over the
+  minibatches of an update, smaller than the change of the policy over the
+  whole update, so a target taken from the logged values lets the rate grow
+  too much. A KL target is only as good as the measure it is compared
+  with.
 \end{pacman}
 
 \section{Results on Pacman}
