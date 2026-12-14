@@ -272,15 +272,19 @@ def plateau(out):
             ("run 13\nshaping ×3", [62.7, 61.8, 66.0, 63.7]),
             ("run 14\ndeeper net", [52.8, None, None, 55.1]),
             ("run 15\ndistances", [61.1, 62.3, 62.6, 61.0])]
+    swa = {3: 63.9, 4: 64.3, 6: 63.5}   # runs 12, 13, 15 (README, "Averaging the last checkpoints")
     fig, ax = plt.subplots(figsize=(8.0, 3.4))
     ax.axhspan(60, 64, color="#eeeeee", zorder=0)
-    ax.text(len(runs) - 0.45, 64.2, "60–64%", ha="right", va="bottom", fontsize=8, color=MUTED)
+    ax.text(-0.45, 64.2, "60–64%", ha="left", va="bottom", fontsize=8, color=MUTED)
     for k, (name, vals) in enumerate(runs):
         v = [x for x in vals if x is not None]
         ax.plot([k] * len(v), v, "o", ms=6, color="#4c78a8", mec="white", mew=1, zorder=3,
                 label="checkpoints at 57M to 60M steps" if k == 0 else None)
         m = np.mean(v)
         ax.plot([k - 0.25, k + 0.25], [m, m], color=INK, lw=2, zorder=4, label="mean" if k == 0 else None)
+        if k in swa:   # the network whose weights are the average of the 4 checkpoints
+            ax.plot(k + 0.32, swa[k], "D", ms=6, color="#f58518", mec="white", mew=1, zorder=5,
+                    label="average of the 4 checkpoints' weights" if k == 3 else None)
     ax.set_xticks(range(len(runs)), [r[0] for r in runs])
     ax.set_ylabel("games won (%), same 3000 games")
     ax.set_ylim(50, 70)

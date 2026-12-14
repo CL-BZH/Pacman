@@ -680,8 +680,8 @@ stopped one step too early.
   \code{Tools/average\_checkpoints.py}), does not depend on that choice; the
   four last checkpoints of a run are close in weight space (the $57$M and
   final ones differ by about $5\%$ of the weights' norm). On the same
-  $3000$ games, the averages of runs~12, 13 and~15 won $63.9\%$, $64.3\%$
-  and $63.5\%$, against means of $63.0\%$, $63.5\%$ and $61.7\%$ for their
+  $3000$ games (\cref{fig:v2-plateau}), the averages of runs~12, 13
+  and~15 won $63.9\%$, $64.3\%$ and $63.5\%$, against means of $63.0\%$, $63.5\%$ and $61.7\%$ for their
   checkpoints: above the mean in the three runs ($+1.1$ points on average),
   though no run's difference is significant on its own ($95\%$ intervals
   of about $\pm 1.8$ points, and the three runs use the same games). The
@@ -898,7 +898,9 @@ the ghosts' rules or with a model of them learnt by watching, went beyond it.
   \includegraphics[width=0.9\textwidth]{../Media/v2_plateau.png}
   \caption{Runs 9 to 15 on the same $3000$ games: each dot is one of the last
     checkpoints ($57$M to $60$M steps; only $57$M and $60$M for run~14), the
-    black bar their mean; the grey band is $60$ to $64\%$.}
+    black bar their mean, the orange diamond (runs~12, 13 and~15) the
+    network whose weights are the average of the four
+    (\cref{pac:swa}); the grey band is $60$ to $64\%$.}
   \label{fig:v2-plateau}
 \end{figure}
 
