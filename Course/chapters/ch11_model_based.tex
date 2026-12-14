@@ -672,7 +672,10 @@ visit distribution says more: it tells how good the other moves are, not
 only which one is best.
 On \code{v2}, four iterations brought the agent alone from $65.9\%$ to
 $67.3\%$ of the games, a gain within the noise: the network learns only a
-small part of what the search adds (\cref{ch:v2-project}).
+small part of what the search adds (\cref{ch:v2-project}). Keeping the PPO
+training and adding the same cross-entropy to its loss, with the fair
+search below as teacher, did better: $4$ points over the same training
+without it (\cref{sec:v2-teacher-ppo}).
 
 \subsection{A fair search}
 
@@ -983,4 +986,8 @@ was close calls.
     against $68.1\%$ for the agent and $78.4\%$ with the rules (not
     significantly different from either); on $990$ positions, it chose the
     exact search's move about as often as a second exact search did.
+  \item Taught to the network, the search lifts the agent alone: expert
+    iteration gained little on \code{v2}; the search's choices added to the
+    PPO loss, which keeps learning from the game's rewards, gained $4$
+    points against the same training without them.
 \end{itemize}

@@ -359,7 +359,8 @@ did not give one here), more data per iteration, a larger network; or keeping
 the PPO training on the game's rewards with a penalty for straying from the
 search's
 choices, as the KL penalty of RLHF keeps a policy close to a reference
-(\cref{eq:rlhf-objective}), instead of pure imitation.
+(\cref{eq:rlhf-objective}), instead of pure imitation. The last of these
+was tried at the end, and gained $4$ points (\cref{sec:v2-teacher-ppo}).
 
 \section{Training longer}
 
@@ -855,11 +856,101 @@ during the game.
   training tried so far changed the strategy itself.
 \end{pacman}
 
+\section{The search as teacher, inside PPO}
+\label{sec:v2-teacher-ppo}
+
+Expert iteration replaces the PPO training by imitation. The other way,
+as the KL penalty of RLHF keeps a policy close to a reference model
+(\cref{eq:rlhf-objective}), keeps PPO on the game's rewards and adds a term
+that pulls the policy towards the search's choices. The teacher is the fair
+search: the MCTS with the learnt ghost model
+(\cref{sec:ghost-world-model}), $100$ simulations, horizon $10$. Run~6
+played $400$ games alone (\code{Tools/teacher\_data.py}), and at a quarter
+of the positions where the
+search would be used (a ghost near, more than one move), the search's visit
+distribution over the moves was kept: $20\,404$ positions of $399$ games, on
+$1663$ of which ($8.2\%$) the search's most visited move differs from the
+agent's. Write $s_i$ for such a position, $\boldsymbol{\pi}_i$ for the
+search's visit distribution on it, $\mathbf{p}_\theta(s_i)$ for the
+policy's distribution over the moves, and $w_i$ for a weight, $5$ where the
+search overrides the agent and $1$ elsewhere. To the PPO loss of each
+minibatch ($L^{\mathrm{CLIP}}$ with the value and entropy terms,
+\cref{eq:ppo-clip}) the training adds, for a set $B$ of $256$ teacher
+positions drawn at random,
+\begin{equation}
+  \label{eq:teacher-loss}
+  c\, \frac{\sum_{i \in B} w_i\, H\big(\boldsymbol{\pi}_i,
+  \mathbf{p}_\theta(s_i)\big)}{\sum_{i \in B} w_i},
+  \qquad
+  H(\boldsymbol{\pi}, \mathbf{p}) = -\sum_a \pi(a) \log p(a)
+  = H(\boldsymbol{\pi}) + \mathrm{KL}(\boldsymbol{\pi} \,\|\, \mathbf{p}),
+\end{equation}
+with $c = 1$. The entropy $H(\boldsymbol{\pi})$ of a target does not
+depend on $\theta$, so the term pulls the policy towards the search's
+distribution by the KL divergence, as the cross-entropy of expert
+iteration does; here it is added to PPO's loss instead of replacing it.
+
+\begin{pacman}{The search as teacher inside PPO}{teacher-ppo}
+  Run~17 continues run~6 ($100$M steps) for $15$M steps with the term
+  \eqref{eq:teacher-loss}, at run~6's final learning rate ($2.5 \times
+  10^{-5}$). Run~18 is the control: the same continuation without the term.
+  On the same $3000$ games:
+  \begin{center}
+    \begin{tabular}{@{}lc@{}}
+      \toprule
+      Same $3000$ games & Won \\
+      \midrule
+      run~6 ($100$M steps) & $64.9\%$ \\
+      run~18: $+15$M steps, no teacher & $64.9\%$ \\
+      run~17: $+15$M steps with the teacher, at $13$M, $14$M, $15$M
+        & $68.2\%$, $68.0\%$, $69.1\%$ \\
+      the expert iteration agent (\cref{pac:expert-v2}) & $67.2\%$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  Run~17's final network wins $707$ games that run~6 loses and loses $583$
+  that it wins ($p = 0.0006$, \cref{prop:sign-test}), and $732$ against
+  $607$ with run~18 ($p = 0.0007$); its $13$M and $14$M checkpoints are
+  also above run~6 ($p = 0.008$ and $0.013$). Without the teacher, the
+  $15$M steps changed nothing ($687$ against $688$). Against the expert
+  iteration agent, $682$ against $625$ ($p = 0.12$): not significant.
+\end{pacman}
+
+The control isolates the teacher: the same continuation without it gained
+nothing (\cref{rem:lesson-control}), so the $3$ to $4$ points come from
+the search's choices. Run~17 is also above the best checkpoint of all the
+runs without a teacher, chosen after the fact (run~13 at $59$M, $66.0\%$:
+$711$ against $619$, $p = 0.013$), and above the plateau of
+\cref{fig:v2-plateau}. Whether it is better than the expert iteration agent
+this measure cannot say; the two did not start from the same agent (run~5
+for expert iteration) nor learn from the same teacher (the search with the
+ghosts' rules for expert iteration, the fair one here).
+
+On the teacher's positions, the weighted KL divergence from the search's
+distribution to the policy fell from $0.34$ nat (run~6) to $0.010$. The
+policy's most likely move is the search's most visited one on $98.8\%$ of
+the positions ($91.1\%$ for run~6) and on $93\%$ of those where the search
+overrides the agent ($1.6\%$ for run~6), against about $65\%$ of its
+teacher's corrections for expert iteration. The network learnt the
+$20\,404$ positions almost by heart, drawn again and again for $15$M steps;
+the gain on new games shows that part of what it learnt carried over to
+other positions. More positions, iterating (new targets on run~17's own
+games), another coefficient $c$ and a second run were not tried.
+
+The training curve pointed the other way. In training, where the moves are
+sampled, run~17 won $49.5\%$ of the games started from the beginning,
+against $57.1\%$ for run~18 (about $48\,000$ games each), and ate fewer
+ghosts ($1.6$ against $2.0$ per game); the evaluation plays the most likely
+move while a ghost is in the game. Why the sampled play got worse while the
+greedy play got better was not tested; the curve alone would have rejected
+the network that scored highest on its own (\cref{rem:lesson-curve}).
+
 \section{The methods}
 
 The agents of this chapter, each evaluated on $3000$ games that played no
 part in its choice (the agents with the search on fewer games, as noted;
-for runs 9 to 15, the mean of the last four checkpoints):
+for runs 9 to 15, the mean of the last four checkpoints; for run 17, its
+last three):
 \begin{center}
   \begin{tabular}{@{}lc@{}}
     \toprule
@@ -875,6 +966,7 @@ for runs 9 to 15, the mean of the last four checkpoints):
     runs 7 to 13 and 15: frames, death starts, $\gamma$, shaping, inputs
       & $60$--$64\%$ \\
     run 14: a deeper and wider network & $53$--$55\%$ \\
+    run 17: run 6 $+15$M, PPO with the fair search as teacher & $68$--$69\%$ \\
     \midrule
     agent with the MCTS (slow, knows the ghosts' rules) & $78$--$82\%$ \\
     agent with the MCTS, ghosts estimated (fair, $60$ games) & no gain \\
@@ -892,6 +984,10 @@ brought about $6$ points; most of the rest came from longer training at a
 small learning rate (runs 4 to 6). After that, every change of the training
 stopped at the same level (\cref{fig:v2-plateau}), and only a search, with
 the ghosts' rules or with a model of them learnt by watching, went beyond it.
+The agent alone went above it when the search taught it: a little by expert
+iteration, and $4$ points, against a control, when the search's choices were
+added to the PPO training rather than replacing it
+(\cref{sec:v2-teacher-ppo}).
 
 \begin{figure}[ht]
   \centering
@@ -900,7 +996,11 @@ the ghosts' rules or with a model of them learnt by watching, went beyond it.
     checkpoints ($57$M to $60$M steps; only $57$M and $60$M for run~14), the
     black bar their mean, the orange diamond (runs~12, 13 and~15) the
     network whose weights are the average of the four
-    (\cref{pac:swa}); the grey band is $60$ to $64\%$.}
+    (\cref{pac:swa}); the grey band is $60$ to $64\%$. Right: run~6
+    continued for $15$M steps without a teacher (run~18, final network) and
+    with the search as teacher (run~17, at $13$M, $14$M and $15$M,
+    \cref{pac:teacher-ppo}); the dashed line is the expert iteration
+    agent.}
   \label{fig:v2-plateau}
 \end{figure}
 
@@ -913,7 +1013,8 @@ The methods, in the order they were needed:
     games that played no part in its choice (\cref{pac:lucky-games}).
   \item \textbf{Measure the agent, not the training}: the curve of the
     sampled policy can rise or stay flat whatever the agent does; a falling
-    entropy alone lifts it.
+    entropy alone lifts it, and the curve of the network that scored highest
+    on its own fell.
   \item \textbf{Diagnose before curing}: when, where and how the games are
     lost (\cref{sec:v2-losses}).
   \item \textbf{Prefer neutral cures}: practise where the agent fails
@@ -929,7 +1030,8 @@ The methods, in the order they were needed:
     and its targets only as far as they are consistent.
   \item \textbf{Recognise a plateau}: when several different routes stop
     at the same level (\cref{fig:v2-plateau}), look at the agent's design,
-    not at more training.
+    not at more training; what first moved the agent alone clearly was the
+    search's choices, added to the PPO training.
   \item \textbf{Measure fairly}: credit a search only with what a fair
     player could know; with the ghosts' rules estimated within a game, the
     search's gain disappeared; with a model learnt from watched games, its

@@ -20,6 +20,7 @@ exact numbers and the tests):
 | first PPO agent (curriculum, 30M steps) | 50% |
 | better diagnosis and rewards, late starts, longer training (runs 3 to 6) | 54% to 66% |
 | every other change of the training (runs 7 to 15: frames, death starts, γ, reward shaping, a larger network, distance inputs) | 53% to 64% |
+| the agent taught by the search: expert iteration, or PPO pulled towards the fair search's choices (run 17) | 67% to 69% |
 | the agent with a search that knows the ghosts' rules (MCTS) | 78% to 82% |
 | the agent with a fair search: a ghost model learned from watched games | 73% |
 
@@ -27,10 +28,14 @@ exact numbers and the tests):
 
 What came out of it:
 * **Training stops at a plateau.** From 50% to 65%, the progress came from understanding the losses
-  and from training longer; after that, every route stopped at the same level (the figure above,
-  and "Do all the agents play alike?": they all learned the same strategy).
+  and from training longer; after that, every way of training without the search stopped at the
+  same level (the figure above, left; and "Do all the agents play alike?": they all learned the
+  same strategy).
 * **A search goes beyond it.** Simulating the ghosts before a dangerous move adds 10 points or more.
-  Distilling the search into the network (expert iteration) recovers only a tenth of that gain.
+  Taught to the network, it lifts the agent alone by 1 to 4 points: pure imitation (expert
+  iteration) gained a little, and keeping the PPO training with a term that pulls the policy
+  towards the fair search's choices gained 4 points over the same training without it (run 17,
+  the figure above, right).
 * **A fair search needs a good model, judged by the planner.** A ghost model estimated within one
   game gave no gain; a model learned from 1000 watched games predicts the ghosts almost as well as
   their code, and the search's decisions with it match those made with the rules within the
@@ -626,7 +631,7 @@ particular configuration; a network has to turn that into a reflex, from targets
 themselves noisy (with 100 simulations, the search does not always choose the same move in the
 same position). A stronger and more consistent teacher, more data, or a larger network could
 transfer more; so could keeping the PPO training with a penalty for straying from the search's
-choices (see the TODO list).
+choices, which later lifted run 6 by 4 points ("The search as teacher inside PPO", run 17).
 
 A test separates noisy targets from a network too small. On 300 dangerous positions, the search was
 run twice (different random numbers) with 100 and with 400 simulations. Two searches chose the same
@@ -1081,6 +1086,70 @@ and the three averages are close to each other (63.5% to 64.3%, against 61.0% to
 checkpoints). It costs nothing, and is a better way to pick a run's final network than any one
 checkpoint. It does not move the plateau.
 
+#### The search as teacher inside PPO (runs 17 and 18)
+
+Expert iteration replaces PPO by imitation. The other way, as the KL penalty of RLHF keeps a
+policy close to a reference model (course, chapter 15), keeps PPO on the game's rewards and adds a
+term that pulls the policy towards the search's choices. The teacher is the fair search (MCTS with
+the ghost model learned from watched games, 100 simulations, horizon 10). `Tools/teacher_data.py`
+let run 6 play 400 games alone (seeds 70001 to 70400; `Tools/teacher_data_kaggle.ipynb`, on
+Kaggle's CPU) and, at a quarter of the positions where the search would be used (a ghost near,
+more than one move), kept the search's visit distribution over the moves: 20,404 positions of 399
+games, on 1663 of which (8.2%) the search's most visited move differs from the agent's. In the
+training (`TEACHER_DATA`, `TEACHER_COEF = 1` in the notebooks), each PPO minibatch adds the
+cross-entropy between 256 of these distributions, drawn at random, and the policy, with weight 5
+where the search overrides the agent. Up to a constant (the targets' entropy), it is the KL
+divergence from the search's distribution to the policy, the loss of expert iteration; here it is
+added to PPO's loss instead of replacing it.
+
+Run 17 continues run 6 (100M steps) for 15M steps with this term, at run 6's final learning rate
+(2.5e-5), 2 frames, no heat shaping. Run 18 is the control: the same continuation without the
+term. On the same 3000 games:
+
+| Same 3000 games | Won |
+|---|---|
+| run 6 (100M steps) | 64.9% |
+| run 18: run 6 + 15M steps, no teacher | 64.9% |
+| run 17: run 6 + 15M steps with the search as teacher, at 13M, 14M and 15M | 68.2%, 68.0%, 69.1% |
+| the expert iteration agent (`PPO_v2`, the default of `--game v2`) | 67.2% |
+
+| Paired comparison (same 3000 games) | Wins of each | Sign test |
+|---|---|---|
+| run 17 (15M) against run 6 | 707 / 583 | p = 0.0006 |
+| run 17 (15M) against run 18 | 732 / 607 | p = 0.0007 |
+| run 17 at 13M and 14M against run 6 | 693 / 596, 697 / 606 | p = 0.008, 0.013 |
+| run 17 (15M) against the expert iteration agent | 682 / 625 | p = 0.12 |
+| the expert iteration agent against run 6 | 696 / 629 | p = 0.07 |
+
+The control rules out more PPO steps as the cause: without the teacher, the 15M steps changed
+nothing (run 18 and run 6 win the same share; 687 and 688 games are won by only one of them). With it,
+the three last checkpoints are all about 3 to 4 points above their start, a clear gain. Run 17 is
+also above every network trained without a teacher, including the best of all the checkpoints
+measured, chosen after the fact (run 13 at 59M, 66.0%: 711 / 619, p = 0.013). Against the expert
+iteration agent the difference (+1.9 points) is not significant: both ways of teaching the search
+end at about the same level, and this measure cannot rank them. The two did not start from the same
+agent (run 5 for expert iteration), and their teachers differ (the exact search for expert iteration,
+the fair one here).
+
+What the network learnt: on the teacher's positions, the weighted KL divergence from the search's
+distribution to the policy fell from 0.34 nat (run 6) to 0.010. The policy's most likely move is
+the search's most visited one on 98.8% of the positions (91.1% for run 6), and on 93% of the
+positions where the search overrides the agent (1.6% for run 6; expert iteration reproduced about
+65% of its teacher's corrections). The network learnt the 20,404 positions almost by heart, drawn
+again and again for 15M steps; the gain on new games shows that part of it carried over to other
+positions. How much more new positions would give, or whether the coefficient matters, was not
+tested; one run is not a repeated result (lesson 12), but the three checkpoints agree.
+
+The training curve pointed the other way. In training, where the moves are sampled, run 17 won
+49.5% of the games started from the beginning (49,571 games), against 57.1% for run 18 (47,571
+games), and ate fewer ghosts (1.6 against 2.0 per game); the evaluation plays the most likely move
+while a ghost is in the game. Why the sampled play got worse while the greedy play got better was
+not tested (lesson 3).
+
+The network is saved as `Trainings/A2C/PPO_v2/pacman_a2c_teacher.pth`:
+
+    python pacman_play.py -g v2 -c Trainings/A2C/PPO_v2/pacman_a2c_teacher.pth -n 1000
+
 #### Death starts (run 8)
 
 Late starts practise the end of the game; death starts practise the situations in which Pacman was
@@ -1169,6 +1238,8 @@ tells the story in detail.
 3. **The training curve is not the agent.** It shows the games played with sampled actions. Run 2
    rose in training and not in evaluation; run 5 stayed flat in training while its best action kept
    improving (60.0% to 64.5%); at the end of run 6, a falling entropy alone kept lifting the curve.
+   Run 17 went the other way: its training games got worse than its control's (49.5% against
+   57.1%) while its evaluation rose by 4 points.
 4. **Look at how the agent loses before changing anything.** Counting the losses by stage of the
    game, then by distance to the ghosts, then drawing where the last cookies are, turned "the agent
    is weak" into "the agent leaves the top corners for the end and is caught at their entrances",
@@ -1190,7 +1261,9 @@ tells the story in detail.
    (3 of 20 games against 14): the value of a move did not include its own reward, so walking into a
    ghost looked best.
 9. **Recognise a plateau.** When several independent routes (more training, a teacher, a longer
-   schedule) stop at the same level, look at the agent's design rather than at more training.
+   schedule) stop at the same level, look at the agent's design rather than at more training. What
+   first moved the agent alone clearly was the search's choices, kept as a second target inside the
+   PPO training rather than replacing it (run 17: +4 points against the same training without it).
 10. **Check a faster version against the slow one.** The waves made the search twice as fast, and
     were not compared with one simulation at a time on enough games before being used; when a
     control with the same code disagreed with an earlier result, it was the code that had changed,
@@ -1343,12 +1416,11 @@ with the Huber loss, and updates the target network with $`\theta' \leftarrow \t
 
 ## TODO
 <ul>
-<li> The MCTS as expert inside PPO (as in RLHF): train with PPO on the game's rewards, with a KL
-penalty that keeps the policy close to the MCTS's visit distributions, instead of pure imitation;
-compare with expert iteration (also for the course). Implemented: `Tools/teacher_data.py` collects
-the fair search's targets on the agent's own positions (`Tools/teacher_data_kaggle.ipynb`, CPU), and
-`TEACHER_DATA` / `TEACHER_COEF` in the training notebooks add the penalty; to be run and compared
-with the same fine-tuning without it </li>
+<li> The search as teacher inside PPO, further (run 17 gained 4 points with one set of 20,404
+positions of run 6's games and a coefficient of 1): iterate (collect new targets on run 17's own
+games, then train again, as expert iteration does), collect more positions, try a smaller
+coefficient, keep a tenth of the teacher's games aside to see when the network starts to learn the
+positions by heart, and repeat the run </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target, lower it when well above) instead of the fixed linear decay (see the course,
 chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with
