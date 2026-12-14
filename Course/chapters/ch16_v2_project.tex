@@ -673,6 +673,23 @@ stopped one step too early.
   \label{fig:v2-planes}
 \end{figure}
 
+\begin{pacman}{Averaging the last checkpoints}{swa}
+  The last checkpoints of a run differ by up to $4$ points, so which one is
+  kept is partly luck. Their average, the weights averaged one by one
+  (stochastic weight averaging, Izmailov et al., 2018;
+  \code{Tools/average\_checkpoints.py}), does not depend on that choice; the
+  four last checkpoints of a run are close in weight space (the $57$M and
+  final ones differ by about $5\%$ of the weights' norm). On the same
+  $3000$ games, the averages of runs~12, 13 and~15 won $63.9\%$, $64.3\%$
+  and $63.5\%$, against means of $63.0\%$, $63.5\%$ and $61.7\%$ for their
+  checkpoints: above the mean in the three runs ($+1.1$ points on average),
+  though no run's difference is significant on its own ($95\%$ intervals
+  of about $\pm 1.8$ points, and the three runs use the same games). The
+  averages are close to each other ($63.5$ to $64.3\%$, against $61.0$ to
+  $66.0\%$ for single checkpoints): a free and steadier way to pick a run's
+  final network, which does not move the plateau.
+\end{pacman}
+
 \begin{remark}{Lesson: a final checkpoint is a sample}{lesson-checkpoint}
   A paired test on $3000$ games is exact for the two networks compared, not
   for the settings that produced them: two checkpoints of one run differed

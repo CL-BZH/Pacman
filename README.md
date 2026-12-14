@@ -1061,6 +1061,26 @@ lets the rate grow too much. A
 target well below the logged values, or a ceiling at the usual 2.5e-4, would be the next settings
 to try; the linear decay is the safer choice here.
 
+#### Averaging the last checkpoints
+
+The last checkpoints of a run differ by up to 4 points, so which one is kept is partly luck. Their
+average, the weights averaged one by one (stochastic weight averaging; `Tools/average_checkpoints.py`),
+is a single network that does not depend on that choice. The four last checkpoints of a run are close
+in weight space (the 57M and final ones differ by about 5% of the weights' norm). On the same 3000
+games:
+
+| Run | Average of the 4 last checkpoints | The 4 checkpoints | Their mean | Difference (95% interval) |
+|---|---|---|---|---|
+| 12 | 63.9% | 64.9%, 61.6%, 61.8%, 63.8% | 63.0% | +0.9 (−0.9 to +2.8) |
+| 13 | 64.3% | 62.7%, 61.8%, 66.0%, 63.7% | 63.5% | +0.7 (−1.1 to +2.6) |
+| 15 | 63.5% | 61.1%, 62.3%, 62.6%, 61.0% | 61.7% | +1.8 (−0.1 to +3.6) |
+
+The average is above the mean of its checkpoints in the three runs (+1.1 points on average; no run's
+difference is significant on its own, and the three use the same games), never far from the best one,
+and the three averages are close to each other (63.5% to 64.3%, against 61.0% to 66.0% for single
+checkpoints). It costs nothing, and is a better way to pick a run's final network than any one
+checkpoint. It does not move the plateau.
+
 #### Death starts (run 8)
 
 Late starts practise the end of the game; death starts practise the situations in which Pacman was
@@ -1259,6 +1279,9 @@ and A2C (`ActorCriticCNN`), and for the selection of the device (GPU or CPU).
 (`pacman_play.py --mcts 100 --mcts-ghosts learned --mcts-model Trainings/ghost_model_v2.npz`); it is
 fitted by `Tools/ghost_model_train.py`; `Tools/planner_agreement.py` compares the search's decisions
 with a model and with the true rules.
+
+`Tools/average_checkpoints.py` averages the weights of several checkpoints of a run ("Averaging the
+last checkpoints").
 
 `Tools/ceiling.py` replays positions shortly before the agent's losses with players of increasing
 strength ("Were the agent's losses already lost?").
