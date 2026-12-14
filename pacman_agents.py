@@ -531,7 +531,7 @@ class A2C_PacmanAgent(PacmanAgent):
                 if d < kl_target / 2, and kept within kl_lr_bounds. It starts at initial_lr, or
                 at start_lr when a training is continued (the rate saved in the progress file).
             teacher_data: if set, a file of Tools/teacher_data.py (or a list of files, or a pattern
-                such as "/kaggle/input/*/teacher_*.npz") (a search's targets on positions
+                such as "/kaggle/input/**/teacher_*.npz", ** matching any number of folders) (a search's targets on positions
                 of the agent's games, with the same input planes as this agent): at each PPO
                 minibatch, teacher_coef times the cross-entropy between teacher_batch of these
                 targets and the policy is added to the loss (weight teacher_changed_weight where
@@ -664,7 +664,10 @@ class A2C_PacmanAgent(PacmanAgent):
         if teacher_data is not None:
             import glob as _glob
             names = teacher_data if isinstance(teacher_data, (list, tuple)) else [teacher_data]
-            files = sorted(f for n in names for f in (_glob.glob(n) or [n]))
+            files = sorted({f for n in names for f in _glob.glob(n, recursive=True)})
+            if not files:
+                found = _glob.glob("/kaggle/input/**/*.npz", recursive=True) + _glob.glob("**/teacher*.npz", recursive=True)
+                raise FileNotFoundError(f"no file matches {teacher_data}; .npz files found: {found[:20]}")
             parts = [np.load(f) for f in files]
             t = {k: np.concatenate([q[k] for q in parts]) for k in ("states", "targets", "changed")}
             if tuple(t["states"].shape[1:]) != tuple(self.input_shape):
