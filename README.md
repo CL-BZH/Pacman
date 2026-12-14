@@ -1153,7 +1153,7 @@ The network is saved as `Trainings/A2C/PPO_v2/pacman_a2c_teacher.pth`:
 A second round repeats the loop from this network, the same way (100 simulations, a quarter of the
 search positions): `ROUND = 2` in `Tools/teacher_data_kaggle.ipynb` labels 400 new games of it
 (seeds 70401 to 70800, `teacher_r2_<PART>.npz`), and the training continues it for 15M steps with the
-old and the new targets. A tenth of the new games is kept out of the training (`TEACHER_HOLDOUT`,
+old and the new targets (the first round's are in `Trainings/A2C/PPO_v2/teacher_round1`). A tenth of the new games is kept out of the training (`TEACHER_HOLDOUT`,
 `TEACHER_HOLDOUT_FILES`; the configuration is in the comment of the training notebook): each log
 line then gives the KL and the agreement with the search on these unseen positions, to see how much
 of the teaching carries over and when the network starts to learn the positions by heart.
