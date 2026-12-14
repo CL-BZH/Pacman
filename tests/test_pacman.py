@@ -116,8 +116,8 @@ def test_mcts_short_search(v2):
         assert set(stats) <= set(range(len(agent.actions)))
 
 
-def test_ppo_options(tmp_path):
-    '''A few PPO updates with the KL-adaptive learning rate and the teacher term.'''
+def test_ppo_options(tmp_path, capsys):
+    '''A few PPO updates with the KL-adaptive learning rate and the teacher term (with held-out games).'''
     from pacman_agents import A2C_PacmanAgent
     from pacman_training import GAMES
     from pacman_env import PacmanEnvironment
@@ -127,10 +127,21 @@ def test_ppo_options(tmp_path):
     n = 40
     data = tmp_path / "teacher.npz"
     targets = np.random.dirichlet(np.ones(agent.n_actions), n).astype(np.float32)
+    changed = np.arange(n) % 5 == 0
     np.savez(data, states=np.random.rand(n, *agent.input_shape).astype(np.float16),
-             targets=targets, changed=np.random.rand(n) < 0.2)
+             targets=targets, changed=changed, game=np.arange(n) // 4)   # 10 games
     agent.run_episodes(total_steps=1024, n_steps=128, kl_target=0.005, teacher_data=str(data),
-                       log_interval=10**6, save_interval=512, save_dir=str(tmp_path))
+                       teacher_holdout=0.2, log_interval=10**6, save_interval=512,
+                       save_dir=str(tmp_path))
+    out = capsys.readouterr().out
+    assert "held out: 8 positions of 2 games" in out
     progress = json.load(open(tmp_path / "pacman_a2c_progress.json"))
     assert progress["kl_target"] == 0.005 and 2.5e-5 <= progress["lr"] <= 1e-3
-    assert progress["teacher_data"] == str(data)
+    assert progress["teacher_data"] == str(data) and progress["teacher_holdout"] == 0.2
+    # The held-out statistics of a log line
+    import torch
+    from pacman_agents import held_out_stats
+    held = (torch.as_tensor(np.random.rand(n, *agent.input_shape).astype(np.float16)),
+            torch.as_tensor(targets), torch.ones(n), torch.as_tensor(changed))
+    line = held_out_stats(agent.A2C.a2c_net.cpu(), held)
+    assert line.startswith(" | held-out kl ") and "agree" in line and "overrides" in line

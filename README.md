@@ -1150,6 +1150,14 @@ The network is saved as `Trainings/A2C/PPO_v2/pacman_a2c_teacher.pth`:
 
     python pacman_play.py -g v2 -c Trainings/A2C/PPO_v2/pacman_a2c_teacher.pth -n 1000
 
+A second round repeats the loop from this network, the same way (100 simulations, a quarter of the
+search positions): `ROUND = 2` in `Tools/teacher_data_kaggle.ipynb` labels 400 new games of it
+(seeds 70401 to 70800, `teacher_r2_<PART>.npz`), and the training continues it for 15M steps with the
+old and the new targets. A tenth of the new games is kept out of the training (`TEACHER_HOLDOUT`,
+`TEACHER_HOLDOUT_FILES`; the configuration is in the comment of the training notebook): each log
+line then gives the KL and the agreement with the search on these unseen positions, to see how much
+of the teaching carries over and when the network starts to learn the positions by heart.
+
 #### Death starts (run 8)
 
 Late starts practise the end of the game; death starts practise the situations in which Pacman was
@@ -1417,10 +1425,9 @@ with the Huber loss, and updates the target network with $`\theta' \leftarrow \t
 ## TODO
 <ul>
 <li> The search as teacher inside PPO, further (run 17 gained 4 points with one set of 20,404
-positions of run 6's games and a coefficient of 1): iterate (collect new targets on run 17's own
-games, then train again, as expert iteration does), collect more positions, try a smaller
-coefficient, keep a tenth of the teacher's games aside to see when the network starts to learn the
-positions by heart, and repeat the run </li>
+positions of run 6's games and a coefficient of 1): a second round, on run 17's own games, with a
+tenth of them held out, is prepared (see the end of "The search as teacher inside PPO"); then,
+depending on it, more rounds, a smaller coefficient, 400 simulations, and a repeated run </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target, lower it when well above) instead of the fixed linear decay (see the course,
 chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with

@@ -74,7 +74,8 @@ def distance_image(env):
     planes += [np.minimum(d / DISTANCE_SCALE, 1.) for d in ghost_d]
     planes.append(((pac < nearest) & np.isfinite(pac)).astype(np.float32))
     return np.stack(planes, axis=-1)[1:-1, 1:-1].astype(np.float32)
-import torch 
+import torch
+import torch.nn.functional as F
 from typing import List
 import pandas as pd
 import pathlib
@@ -93,6 +94,24 @@ def ghost_stats(games, env) -> str:
     lost = [g["cookies_left"] for g in games if g["lost"]]
     return (f"ghosts eaten {np.mean([g['ghosts_eaten'] for g in games]):.2f}, "
             f"cookies left when lost {np.mean(lost) if lost else 0:5.1f}")
+
+def held_out_stats(net, held, batch=2048) -> str:
+    '''
+    The teacher's held-out positions (run_episodes(teacher_holdout=...)): the weighted KL from the
+    search's distribution to the policy, and how often the policy's most likely move is the
+    search's most visited one (on all the positions, and on those where the search overrides
+    the agent).
+    '''
+    states, targets, weights, changed = held
+    with torch.no_grad():
+        logits = torch.cat([net(states[i:i + batch].float())[0] for i in range(0, len(states), batch)])
+    log_p = F.log_softmax(logits, dim=1)
+    kl = (targets * (torch.log(targets.clamp_min(1e-12)) - log_p)).sum(dim=1)
+    agree = (logits.argmax(dim=1) == targets.argmax(dim=1)).float()
+    over = f"{100 * agree[changed].mean().item():.1f}%" if changed.any() else "-"
+    return (f" | held-out kl {(kl * weights).sum().item() / weights.sum().item():.3f}, "
+            f"agree {100 * agree.mean().item():.1f}% (overrides {over})")
+
 
 class PacmanAgent(ABC):
     '''
@@ -490,7 +509,7 @@ class A2C_PacmanAgent(PacmanAgent):
                      heat_warmup=2000, heat_state_file=None,
                      kl_target=None, kl_lr_bounds=(2.5e-5, 1e-3), kl_smoothing=1., start_lr=None,
                      teacher_data=None, teacher_coef=1., teacher_batch=256, teacher_changed_weight=5.,
-                     log_interval=500, save_interval=1_000_000, save_dir="./Tmp",
+                     teacher_holdout=0., teacher_holdout_files=None, log_interval=500, save_interval=1_000_000, save_dir="./Tmp",
                      start_step=0, max_seconds=None, history=None):
         '''
         Train the agent.
@@ -536,6 +555,17 @@ class A2C_PacmanAgent(PacmanAgent):
                 minibatch, teacher_coef times the cross-entropy between teacher_batch of these
                 targets and the policy is added to the loss (weight teacher_changed_weight where
                 the search overrides the agent's move): PPO with a KL penalty towards the search.
+            teacher_holdout: share of the teacher's games (all their positions) kept out of the
+                training (chosen at random with a fixed seed, so the same when a training is
+                continued). At each log line, the weighted KL from the search's distribution to
+                the policy on these positions ("held-out kl"), and how often the policy's most
+                likely move is the search's most visited one, on all of them and on those where
+                the search overrides the agent ("agree", "overrides"): how much of the teaching
+                carries over to positions the network was not trained on.
+            teacher_holdout_files: if set (a file, a list or a pattern, as teacher_data), the
+                held-out games are drawn only from these files: when the network was already
+                trained on the other files (an earlier round of teaching), only the new games
+                are unseen positions.
             log_interval: print statistics every 'log_interval' finished games.
             save_interval: save the network every 'save_interval' steps (and, for a continuation,
                 Adam's state in pacman_a2c_optimizer.pth and the progress in
@@ -660,7 +690,7 @@ class A2C_PacmanAgent(PacmanAgent):
         update_stats = []
         step, logged = start_step, len(history)
         next_save = (start_step // save_interval + 1) * save_interval
-        teacher = None
+        teacher = teacher_held = None
         if teacher_data is not None:
             import glob as _glob
             names = teacher_data if isinstance(teacher_data, (list, tuple)) else [teacher_data]
@@ -673,15 +703,38 @@ class A2C_PacmanAgent(PacmanAgent):
             if tuple(t["states"].shape[1:]) != tuple(self.input_shape):
                 raise ValueError(f"{teacher_data}: states of shape {t['states'].shape[1:]}, "
                                  f"the network takes {self.input_shape}")
+            # The game of each position (files of Tools/teacher_data.py merge; otherwise one per file)
+            games = np.concatenate([q["game"] if "game" in q.files else np.full(len(q["targets"]), -1 - i)
+                                    for i, q in enumerate(parts)])
+            ids = np.unique(games)
+            pool = ids
+            if teacher_holdout_files is not None:
+                hn = teacher_holdout_files if isinstance(teacher_holdout_files, (list, tuple)) \
+                    else [teacher_holdout_files]
+                hfiles = {f for n in hn for f in _glob.glob(n, recursive=True)}
+                if not hfiles & set(files):
+                    raise FileNotFoundError(f"no teacher file matches {teacher_holdout_files}")
+                pool = np.unique(np.concatenate([g for f, g in zip(files, np.split(games, np.cumsum(
+                    [len(q["targets"]) for q in parts])[:-1])) if f in hfiles]))
+            n_out = int(round(teacher_holdout * len(pool)))
+            out_ids = np.random.default_rng(0).choice(pool, n_out, replace=False) if n_out else []
+            held = np.isin(games, out_ids)
             dev = self.A2C.device
-            teacher = (torch.as_tensor(t["states"], device=dev),
-                       torch.as_tensor(t["targets"], device=dev, dtype=torch.float32),
-                       torch.as_tensor(np.where(t["changed"], teacher_changed_weight, 1.),
-                                       device=dev, dtype=torch.float32),
+            weights = np.where(t["changed"], teacher_changed_weight, 1.)
+            teacher = (torch.as_tensor(t["states"][~held], device=dev),
+                       torch.as_tensor(t["targets"][~held], device=dev, dtype=torch.float32),
+                       torch.as_tensor(weights[~held], device=dev, dtype=torch.float32),
                        teacher_coef, teacher_batch)
-            print(f"Teacher: {len(t['targets'])} positions from {len(files)} file(s) "
-                  f"({int(t['changed'].sum())} where the search overrides the agent), "
-                  f"coefficient {teacher_coef}", flush=True)
+            if held.any():
+                teacher_held = (torch.as_tensor(t["states"][held], device=dev),
+                                torch.as_tensor(t["targets"][held], device=dev, dtype=torch.float32),
+                                torch.as_tensor(weights[held], device=dev, dtype=torch.float32),
+                                torch.as_tensor(t["changed"][held], device=dev))
+            print(f"Teacher: {int((~held).sum())} positions from {len(ids) - n_out} games in "
+                  f"{len(files)} file(s) ({int(t['changed'][~held].sum())} where the search "
+                  f"overrides the agent), coefficient {teacher_coef}"
+                  + (f"; held out: {int(held.sum())} positions of {n_out} games "
+                     f"({int(t['changed'][held].sum())} overrides)" if held.any() else ""), flush=True)
         lr = self.lr
         kl_avg = None
         if kl_target is not None:
@@ -702,7 +755,8 @@ class A2C_PacmanAgent(PacmanAgent):
                            "gamma": gamma, "heat_shaping": heat_shaping,
                            "distance_planes": self.distance_planes,
                            "kl_target": kl_target, "lr": lr, "teacher_data": teacher_data,
-                           "teacher_coef": teacher_coef,
+                           "teacher_coef": teacher_coef, "teacher_holdout": teacher_holdout,
+                           "teacher_holdout_files": teacher_holdout_files,
                            "min_lr": min_lr, "curriculum_fraction": curriculum_fraction,
                            "curriculum_start": curriculum_start}, f)
             if heat_shaping > 0:
@@ -849,7 +903,9 @@ class A2C_PacmanAgent(PacmanAgent):
                       f"{ghost_stats(recent, self.pacman_envs[0])} | len {avg('length'):5.1f} | "
                       f"entropy {u['entropy']:.3f}, v_loss {u['value_loss']:.3f}, kl {u['approx_kl']:.4f}, "
                       + (f"teacher kl {u['teacher_kl']:.3f}, " if "teacher_kl" in u else "") +
-                      f"clip {u['clip_frac']:.2f} | lr {lr:.2e} | {sps:.0f} steps/s", flush=True)
+                      f"clip {u['clip_frac']:.2f} | lr {lr:.2e} | {sps:.0f} steps/s"
+                      + (held_out_stats(self.A2C.a2c_net, teacher_held) if teacher_held else ""),
+                      flush=True)
 
             # Checkpoints
             if step >= next_save:
