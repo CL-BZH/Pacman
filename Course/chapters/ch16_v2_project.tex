@@ -934,8 +934,8 @@ overrides the agent ($1.6\%$ for run~6), against about $65\%$ of its
 teacher's corrections for expert iteration. The network learnt the
 $20\,404$ positions almost by heart, drawn again and again for $15$M steps;
 the gain on new games shows that part of what it learnt carried over to
-other positions. More positions, iterating (new targets on run~17's own
-games), another coefficient $c$ and a second run were not tried.
+other positions. Another coefficient $c$ and a second run were not tried;
+iterating is the next box.
 
 The training curve pointed the other way. In training, where the moves are
 sampled, run~17 won $49.5\%$ of the games started from the beginning,
@@ -945,12 +945,70 @@ move while a ghost is in the game. Why the sampled play got worse while the
 greedy play got better was not tested; the curve alone would have rejected
 the network that scored highest on its own (\cref{rem:lesson-curve}).
 
+As expert iteration does, the loop can be repeated: run~17 plays new games,
+the search labels them, and the training continues with the new targets.
+To see what carries over, part of the new games is kept out of the
+training. On a held-out position $s_i$, the \emph{agreement} is the event
+that the policy's most likely move is the search's most visited one,
+$\arg\max_a p_\theta(a \mid s_i) = \arg\max_a \pi_i(a)$; the held-out
+KL is the weighted mean of \eqref{eq:teacher-loss} without its constant
+$H(\boldsymbol{\pi}_i)$.
+
+\begin{pacman}{A second round of the teacher}{teacher-round2}
+  Run~17 played $400$ new games; the search labelled $19\,495$ positions of
+  $399$ of them, $1260$ ($6.5\%$) where its most visited move differs from
+  run~17's. Run~19 continues run~17 for $15$M steps with the targets of both
+  rounds, $40$ of the new games ($1991$ positions, $149$ overrides) held
+  out. On the same $3000$ games:
+  \begin{center}
+    \begin{tabular}{@{}lcccc@{}}
+      \toprule
+      Same $3000$ games & $13$M & $14$M & $15$M & mean \\
+      \midrule
+      run~17 (first round) & $68.2\%$ & $68.0\%$ & $69.1\%$ & $68.4\%$ \\
+      run~19 (second round) & $69.6\%$ & $67.8\%$ & $67.7\%$ & $68.4\%$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  Final networks: $588$ games won only by run~19, $629$ only by run~17
+  ($p = 0.25$). On the held-out positions:
+  \begin{center}
+    \begin{tabular}{@{}lccc@{}}
+      \toprule
+      Network & KL (nat) & agreement & on the overrides \\
+      \midrule
+      run~6 & $0.41$ & $87.3\%$ & $23.5\%$ \\
+      run~17 (first round) & $0.16$ & $92.8\%$ & $4.0\%$ \\
+      run~19 (second round) & $0.15$ & $92.3\%$ & $28.9\%$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  On the second round's positions it trained on, run~19 reaches a KL of
+  $0.012$ nat and an agreement of $98.5\%$ ($89.8\%$ on the overrides).
+\end{pacman}
+
+The second round gained nothing: the means of the last three checkpoints
+are equal, and the final networks differ within the noise. The held-out
+positions say why. The first round carried over: on positions new to both,
+run~17 is much closer to the search than run~6 (KL $0.16$ against
+$0.41$). The second round did not: on the unseen positions the KL and the
+agreement stay where run~17 left them, and run~19 reproduces $29\%$ of the
+search's corrections there, against $90\%$ on the positions it trained on,
+which it learnt by heart. (Run~17 agrees with the search on $4\%$ of the
+overrides, positions where by definition it chose another move, because
+its move was sampled when no ghost was in the game, or by ties.) A likely
+reason, not tested: what generalises from these targets was learnt in the
+first round, and the corrections that remain are particular to their
+positions; part of them is also the noise of a $100$-simulation search,
+whose overrides a second search repeats only about two times in three
+(\cref{pac:planner-agreement}).
+
 \section{The methods}
 
 The agents of this chapter, each evaluated on $3000$ games that played no
 part in its choice (the agents with the search on fewer games, as noted;
-for runs 9 to 15, the mean of the last four checkpoints; for run 17, its
-last three):
+for runs 9 to 15, the mean of the last four checkpoints; for runs 17 and 19,
+their last three):
 \begin{center}
   \begin{tabular}{@{}lc@{}}
     \toprule
@@ -967,6 +1025,7 @@ last three):
       & $60$--$64\%$ \\
     run 14: a deeper and wider network & $53$--$55\%$ \\
     run 17: run 6 $+15$M, PPO with the fair search as teacher & $68$--$69\%$ \\
+    run 19: run 17 $+15$M, a second round of the teacher & $68$--$70\%$ \\
     \midrule
     agent with the MCTS (slow, knows the ghosts' rules) & $78$--$82\%$ \\
     agent with the MCTS, ghosts estimated (fair, $60$ games) & no gain \\
@@ -987,7 +1046,7 @@ the ghosts' rules or with a model of them learnt by watching, went beyond it.
 The agent alone went above it when the search taught it: a little by expert
 iteration, and $4$ points, against a control, when the search's choices were
 added to the PPO training rather than replacing it
-(\cref{sec:v2-teacher-ppo}).
+(\cref{sec:v2-teacher-ppo}); a second round of it added nothing.
 
 \begin{figure}[ht]
   \centering
@@ -999,8 +1058,9 @@ added to the PPO training rather than replacing it
     (\cref{pac:swa}); the grey band is $60$ to $64\%$. Right: run~6
     continued for $15$M steps without a teacher (run~18, final network) and
     with the search as teacher (run~17, at $13$M, $14$M and $15$M,
-    \cref{pac:teacher-ppo}); the dashed line is the expert iteration
-    agent.}
+    \cref{pac:teacher-ppo}), and run~17 continued with a second round of
+    the teacher (run~19, \cref{pac:teacher-round2}); the dashed line is the
+    expert iteration agent.}
   \label{fig:v2-plateau}
 \end{figure}
 

@@ -265,7 +265,8 @@ def agreement(out):
 
 def plateau(out):
     '''The last four checkpoints of runs 9 to 15 on the same 3000 games (README tables), and the
-    fine-tuning of run 6 with the search as teacher (run 17) and without it (run 18).'''
+    fine-tuning of run 6 with the search as teacher (run 17) and without it (run 18), and the
+    second round of the teacher (run 19, run 17 + 15M steps).'''
     runs = [("run 9\n1 frame", [60.4, 60.8, 62.9, 65.8]),
             ("run 10\nγ = 0.995", [57.4, 61.7, 60.8, 59.2]),
             ("run 11\n= run 9", [58.4, 62.6, 60.5, 61.4]),
@@ -275,8 +276,9 @@ def plateau(out):
             ("run 15\ndistances", [61.1, 62.3, 62.6, 61.0])]
     swa = {3: 63.9, 4: 64.3, 6: 63.5}   # runs 12, 13, 15 (README, "Averaging the last checkpoints")
     # Run 6 fine-tuned for 15M steps (README, "The search as teacher inside PPO"): 13M, 14M, 15M
-    tuned = [("run 18\nno teacher", [64.9]), ("run 17\nsearch as\nteacher", [68.2, 68.0, 69.1])]
-    fig, ax = plt.subplots(figsize=(9.0, 3.4))
+    tuned = [("run 18\nno teacher", [64.9]), ("run 17\nsearch as\nteacher", [68.2, 68.0, 69.1]),
+             ("run 19\nsecond\nround", [69.6, 67.8, 67.7])]   # run 17 + 15M steps, new targets
+    fig, ax = plt.subplots(figsize=(9.6, 3.4))
     ax.axhspan(60, 64, color="#eeeeee", zorder=0)
     ax.text(-0.45, 64.2, "60–64%", ha="left", va="bottom", fontsize=8, color=MUTED)
     for k, (name, vals) in enumerate(runs):
@@ -292,14 +294,14 @@ def plateau(out):
     ax.axvline(x0 - 0.5, color=MUTED, lw=0.8, ls=":")
     for j, (name, vals) in enumerate(tuned):
         ax.plot([x0 + j] * len(vals), vals, "s", ms=6, color="#54a24b", mec="white", mew=1, zorder=3,
-                label="run 6 + 15M steps (run 17: 13M to 15M; run 18: 15M)" if j == 1 else None)
+                label="+15M steps (runs 17 and 19: 13M to 15M; run 18: 15M)" if j == 1 else None)
         m = np.mean(vals)
         ax.plot([x0 + j - 0.25, x0 + j + 0.25], [m, m], color=INK, lw=2, zorder=4)
     # The expert-iteration agent (the default of game v2), on the same games
     ax.axhline(67.2, color="#54a24b", lw=1, ls="--", zorder=1)
     ax.text(x0 - 0.45, 67.4, "expert iteration agent, 67.2%", ha="right", va="bottom", fontsize=8,
             color=MUTED)
-    ax.set_xticks(list(range(len(runs))) + [x0, x0 + 1],
+    ax.set_xticks(list(range(len(runs))) + [x0 + j for j in range(len(tuned))],
                   [r[0] for r in runs] + [t[0] for t in tuned])
     ax.set_ylabel("games won (%), same 3000 games")
     ax.set_ylim(50, 72)

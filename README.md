@@ -35,7 +35,7 @@ What came out of it:
   Taught to the network, it lifts the agent alone by 1 to 4 points: pure imitation (expert
   iteration) gained a little, and keeping the PPO training with a term that pulls the policy
   towards the fair search's choices gained 4 points over the same training without it (run 17,
-  the figure above, right).
+  the figure above, right); a second round of it gained nothing more (run 19).
 * **A fair search needs a good model, judged by the planner.** A ghost model estimated within one
   game gave no gain; a model learned from 1000 watched games predicts the ghosts almost as well as
   their code, and the search's decisions with it match those made with the rules within the
@@ -1150,13 +1150,48 @@ The network is saved as `Trainings/A2C/PPO_v2/pacman_a2c_teacher.pth`:
 
     python pacman_play.py -g v2 -c Trainings/A2C/PPO_v2/pacman_a2c_teacher.pth -n 1000
 
-A second round repeats the loop from this network, the same way (100 simulations, a quarter of the
-search positions): `ROUND = 2` in `Tools/teacher_data_kaggle.ipynb` labels 400 new games of it
-(seeds 70401 to 70800, `teacher_r2_<PART>.npz`), and the training continues it for 15M steps with the
-old and the new targets (the first round's are in `Trainings/A2C/PPO_v2/teacher_round1`). A tenth of the new games is kept out of the training (`TEACHER_HOLDOUT`,
-`TEACHER_HOLDOUT_FILES`; the configuration is in the comment of the training notebook): each log
-line then gives the KL and the agreement with the search on these unseen positions, to see how much
-of the teaching carries over and when the network starts to learn the positions by heart.
+**A second round (run 19).** The loop was repeated once from this network, the same way (100
+simulations, a quarter of the search positions): `ROUND = 2` in `Tools/teacher_data_kaggle.ipynb`
+let it play 400 new games (seeds 70401 to 70800) and labelled 19,495 positions of 399 of them, on
+1260 of which (6.5%, against 8.2% for run 6) the search's most visited move differs from the
+network's. Run 19 continues run 17 for 15M steps with the first and the second round's targets
+(`Trainings/A2C/PPO_v2/teacher_round1` and `teacher_round2`), a tenth of the new games (40 games,
+1991 positions, 149 overrides) kept out of the training (`TEACHER_HOLDOUT`, `TEACHER_HOLDOUT_FILES`;
+the configuration is in the comment of the training notebook). On the same 3000 games:
+
+| Same 3000 games | 13M | 14M | 15M | Mean |
+|---|---|---|---|---|
+| run 17 (first round) | 68.2% | 68.0% | 69.1% | 68.4% |
+| run 19 (second round) | 69.6% | 67.8% | 67.7% | 68.4% |
+
+The second round gained nothing: the means of the three last checkpoints are equal, and the final
+networks differ within the noise (run 19 against run 17: 588 / 629, p = 0.25). Run 19 stays above
+run 6 at each checkpoint (p = 0.0001, 0.017, 0.022). Its 13M checkpoint is also above the expert
+iteration agent (690 / 617, p = 0.046), but it is the best of three checkpoints, chosen after the
+fact, and its two others are not (p = 0.6 and 0.68).
+
+The held-out games show what the second round taught. On their positions, which the network never
+trained on, with the KL weighted as in the training:
+
+| Network | Held-out positions: KL, agreement (overrides) | Trained positions of the second round |
+|---|---|---|
+| run 6 | 0.41 nat, 87.3% (23.5%) | 0.38 nat, 87.5% |
+| run 17 (first round) | 0.16 nat, 92.8% (4.0%) | 0.14 nat, 93.7% |
+| run 19 (second round), 15M | 0.15 nat, 92.3% (28.9%) | 0.012 nat, 98.5% (89.8%) |
+
+The agreement is how often the network's most likely move is the search's most visited one; the
+overrides are the positions where the search differs from run 17, which played these games (run 17
+picks the search's move on a few of them because its move was sampled when no ghost was in the
+game, or by ties). The first round carried over: on positions new to both, run 17 is much closer
+to the search than run 6 (KL 0.16 against 0.41). The second round did not: on the unseen positions
+the KL and the agreement stay where run 17 left them, and the network reproduces 29% of the
+search's corrections there, against 90% on the positions it trained on, which it learnt by heart.
+A likely reason, not tested: what generalises from these targets was learnt in the first round,
+and the corrections that remain are particular to their positions; part of them is also noise of a
+100-simulation search (a second search repeats only about two thirds of such overrides, "A ghost
+model learned from watched games"). In its training games, run 19 won 51.0% of the games started
+from the beginning (run 17: 49.5%, run 18 without a teacher: 57.1%). The network of run 19 is not
+kept.
 
 #### Death starts (run 8)
 
@@ -1425,9 +1460,9 @@ with the Huber loss, and updates the target network with $`\theta' \leftarrow \t
 ## TODO
 <ul>
 <li> The search as teacher inside PPO, further (run 17 gained 4 points with one set of 20,404
-positions of run 6's games and a coefficient of 1): a second round, on run 17's own games, with a
-tenth of them held out, is prepared (see the end of "The search as teacher inside PPO"); then,
-depending on it, more rounds, a smaller coefficient, 400 simulations, and a repeated run </li>
+positions of run 6's games and a coefficient of 1; a second round on run 17's games gained
+nothing, run 19): a stronger teacher (400 simulations, whose corrections a second search repeats
+more often), a smaller coefficient, and a repeated run </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target, lower it when well above) instead of the fixed linear decay (see the course,
 chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with
