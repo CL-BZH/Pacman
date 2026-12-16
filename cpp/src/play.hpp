@@ -3,6 +3,8 @@
 // request for the network; when every game waits, the positions of all the requests are
 // evaluated in one batch, and each game goes on with its answer.
 #pragma once
+#include <array>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -24,6 +26,8 @@ struct GameStart {
 
 // What play_game returns (Python computes the cause of a loss from power_before).
 struct GameRecord {
+    bool started = false;             // (a game not started before the deadline: false)
+    bool finished = false;            // (a game stopped by the deadline: false)
     bool dead = false;
     bool aborted = false;
     bool died_on_pacman_move = false;
@@ -35,6 +39,12 @@ struct GameRecord {
     std::vector<int> actions;         // the moves played
     long searches = 0;                // searches made, and moves changed by the search
     long changed = 0;
+    // With PlayConfig.label: the positions labelled by the search, one after the other: the
+    // agent's state, the search's visit distribution over the actions, and whether the search's
+    // most visited move leads to another cell than the agent's.
+    std::vector<float> label_states;
+    std::vector<float> label_targets;
+    std::vector<std::uint8_t> label_changed;
 };
 
 struct PlayConfig {
@@ -45,10 +55,16 @@ struct PlayConfig {
     int chunk = 0;               // positions per network call, padded (0: one call per batch)
     int lanes = 1;               // games at once (in all the threads together)
     int threads = 1;             // CPU threads, each with its share of the games and lanes
+    bool label = false;          // the agent plays its own moves; the search labels the positions
+                                 // where it would be used (Tools/teacher_data.py)
+    double max_seconds = 0;      // > 0: no game is started after this time, and the games in
+                                 // progress are stopped (their records kept, unfinished)
+    double progress_seconds = 0; // > 0: print the progress (to stderr) this often
 };
 
-// One game (play_game_steps): the agent's moves, changed by the search near the ghosts.
-Steps<GameRecord> play_game(Game game, Search* search, PlayConfig config);
+// One game (play_game_steps): the agent's moves, changed by the search near the ghosts (or only
+// labelled by it, with config.label). The record is written in *rec as the game goes.
+Steps<bool> play_game(Game game, Search* search, PlayConfig config, GameRecord* rec);
 
 // The network's outputs for n states: (logits [n, actions], values [n]) on the CPU, the calls
 // of exactly 'chunk' states if chunk > 0 (as pacman_batch.Evaluator).

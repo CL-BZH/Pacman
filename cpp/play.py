@@ -20,7 +20,7 @@ from cpp import bridge
 class CppPlayer:
     def __init__(self, agent, ghost_model=None, ghost_model_file=None, sims=100, horizon=10,
                  batch=1, lanes=32, chunk=None, device="cpu", stochastic=True, max_moves=800,
-                 threads=1):
+                 threads=1, label=False, max_seconds=0, progress_seconds=0):
         '''
         agent: the A2C agent (its network and its environment).
         ghost_model: None (the agent alone), "exact" or "learned" (ghost_model_file: its .npz).
@@ -28,6 +28,11 @@ class CppPlayer:
         network call (padded; None: one call per batch of requests). device: of the network.
         threads: CPU threads; each plays its share of the games with lanes / threads lanes and
         makes its own network calls (with a chunk, the games do not depend on it).
+        label: the agent plays its own moves and the search labels the positions where it would
+        be used (the records get label_states, label_targets, label_changed; Tools/teacher_data.py).
+        max_seconds: > 0, no game is started after this time and the games in progress stop
+        (their records have finished False; the games not started are left out).
+        progress_seconds: > 0, the engine prints the games finished and the searches this often.
         stochastic: the moves sampled when no ghost is in the game (pacman_play's default).
         '''
         self.pc = load()
@@ -50,6 +55,8 @@ class CppPlayer:
         c.n_frames, c.stochastic, c.max_moves = agent.n_frames, stochastic, max_moves
         c.reward_scale = float(agent.A2C.reward_scale)
         c.chunk, c.lanes, c.threads = chunk or 0, lanes, threads
+        c.label, c.max_seconds = label, float(max_seconds)
+        c.progress_seconds = float(progress_seconds)
         self.config = c
         self.stats = {"calls": 0, "positions": 0, "net_seconds": 0., "seconds": 0.}
 
@@ -84,10 +91,17 @@ class CppPlayer:
             for i in games:
                 r = recs[k]
                 k += 1
+                if not r["started"]:
+                    continue
                 cause = loss_cause(r["power_before"], r["died_on_pacman_move"]) if r["dead"] else None
                 out.append({"game": i + 1, "seed": base_seed + i, "lost": r["dead"],
                             "aborted": r["aborted"], "ghosts": r["n_ghosts_in_game"],
                             "power_cookies": r["n_eaten_power_cookies"], "cause": cause,
                             "moves": r["moves"], "actions": r["actions"],
-                            "searches": r["searches"], "changed": r["changed"]})
+                            "searches": r["searches"], "changed": r["changed"],
+                            "finished": r["finished"]})
+                if self.config.label:
+                    out[-1].update(states=r["label_states"], targets=r["label_targets"],
+                                   label_changed=r["label_changed"], won=bool(r["finished"] and not r["dead"]
+                                                                              and not r["aborted"]))
         return out

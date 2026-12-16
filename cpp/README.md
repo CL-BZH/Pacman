@@ -40,7 +40,10 @@ The parts:
 
   With the same `chunk` as `pacman_batch.Evaluator`, the games are those of the Python code, bit
   for bit. `threads=T` shares the games between T CPU threads (the same games). `Tools/mcts_eval.py
-  --engine cpp [--threads 4]` plays the evaluations with it.
+  --engine cpp [--threads 4]` plays the evaluations with it. With `label=True` the agent plays its
+  own moves and the search only labels the positions (`Tools/teacher_data.py collect --engine cpp`,
+  the targets of the search as teacher; the same positions and targets as the Python code); with
+  `max_seconds` the games stop cleanly at a deadline, keeping what they did.
 
 Not ported: the estimated ghost model of the search (`--mcts-ghosts estimated`) and the DQN agent's
 RGB images.

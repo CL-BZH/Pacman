@@ -11,6 +11,12 @@ the search's choices while it keeps learning by PPO (run_episodes(teacher_data=.
         run and its visit distribution over the agent's actions is kept, with the observation the
         network sees and whether the search's move differs from the agent's. One file per game in
         OUTDIR (resumable: the games already there are not played again).
+        With --engine cpp, the games are played by the C++ engine (cpp/), many at once (--lanes,
+        --threads; the network on --device): the same positions and targets as the Python code
+        when one game is played at a time (checked on 3 games, 484 positions, bit for bit), about
+        40 times faster on a GPU. --max-hours stops cleanly: no game is started after it, and the
+        games in progress are saved as far as they went ("finished": False in their file).
+        Only --fraction 1 (every search position labelled).
     merge OUTDIR OUT.npz
         All the games in one file: states (float16), targets, changed, game.
 
@@ -70,6 +76,38 @@ def play(task):
     return game, len(states), int(np.sum(changed))
 
 
+def collect_cpp(a, games):
+    '''The games played by the C++ engine (see the module description).'''
+    import torch
+    import pacman_play as pp
+    from cpp.play import CppPlayer
+    if a.fraction != 1:
+        sys.exit("--engine cpp labels every search position: use --fraction 1")
+    torch.set_num_threads(1)
+    sys.argv = ["pacman_play.py", "-g", "v2", "-a", "a2c", "-f", str(a.frames)]
+    env, agent, _, _ = pp.make_player(pp.parse_args(), a.checkpoint, quiet=True)
+    device = ("cuda" if torch.cuda.is_available() else "cpu") if a.device == "auto" else a.device
+    player = CppPlayer(agent, ghost_model=a.ghosts,
+                       ghost_model_file=os.path.abspath(a.ghost_model) if a.ghosts == "learned" else None,
+                       sims=a.sims, horizon=a.horizon, lanes=a.lanes, threads=a.threads,
+                       device=device, label=True, max_seconds=a.max_hours * 3600,
+                       progress_seconds=600)
+    print(f"C++ engine: {a.lanes} games at once in {a.threads} threads, network on {device}, "
+          f"stop after {a.max_hours} h", flush=True)
+    t = time.time()
+    recs = player.play([[g] for g in games], 0)
+    n = c = 0
+    for r in recs:
+        np.savez_compressed(os.path.join(a.outdir, f"game_{r['seed']}.npz"),
+                            states=r["states"].astype(np.float16).reshape(len(r["targets"]), *agent.input_shape),
+                            targets=r["targets"].astype(np.float32), changed=r["label_changed"].astype(bool),
+                            won=r["won"], finished=r["finished"])
+        n += len(r["targets"])
+        c += int(r["label_changed"].sum())
+    print(f"{len(recs)} games ({sum(r['finished'] for r in recs)} finished), {n} positions, {c} where "
+          f"the search overrides the agent, in {(time.time() - t) / 3600:.2f} h", flush=True)
+
+
 def collect(a):
     os.makedirs(a.outdir, exist_ok=True)
     done = {int(os.path.basename(f)[5:-4]) for f in glob.glob(os.path.join(a.outdir, "game_*.npz"))}
@@ -77,6 +115,8 @@ def collect(a):
     print(f"{len(games)} games to play ({len(done)} done)", flush=True)
     with open(os.path.join(a.outdir, "settings.json"), "w") as f:
         json.dump({k: v for k, v in vars(a).items() if k != "cmd"}, f)
+    if a.engine == "cpp":
+        return collect_cpp(a, games)
     ctx = multiprocessing.get_context("spawn")
     t = time.time()
     with ctx.Pool(a.workers, initializer=init,
@@ -112,6 +152,11 @@ if __name__ == "__main__":
     c.add_argument("--ghosts", choices=["exact", "estimated", "learned"], default="learned")
     c.add_argument("--ghost-model", default=os.path.join(REPO, "Trainings/ghost_model_v2.npz"))
     c.add_argument("--workers", type=int, default=os.cpu_count())
+    c.add_argument("--engine", choices=["python", "cpp"], default="python")
+    c.add_argument("--lanes", type=int, default=128, help="cpp: games at once")
+    c.add_argument("--threads", type=int, default=2, help="cpp: CPU threads")
+    c.add_argument("--device", default="auto", help="cpp: the network's device")
+    c.add_argument("--max-hours", type=float, default=0, help="cpp: stop after this time (0: never)")
     m = sub.add_parser("merge")
     m.add_argument("outdir")
     m.add_argument("out")

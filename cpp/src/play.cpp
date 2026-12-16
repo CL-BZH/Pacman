@@ -1,44 +1,67 @@
 #include "play.hpp"
 
 #include <ATen/CPUGeneratorImpl.h>
+#include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <exception>
 #include <thread>
 
 namespace pacman {
 
-Steps<GameRecord> play_game(Game game, Search* search, PlayConfig config) {
-    GameRecord rec;
+Steps<bool> play_game(Game game, Search* search, PlayConfig config, GameRecord* rec) {
+    rec->started = true;
     const long s0 = search ? search->n_searches : 0, c0 = search ? search->n_changed : 0;
     Frames frames(config.n_frames, observation(game));
     while (!game.end) {
         int action;
         if (game.n_ghosts_in_game() > 0) {
             action = (co_await Ask{1, frames.state(), true, false}).move;
-            if (search) action = co_await search->select_action(game, frames, action);
+            if (search && config.label) {
+                // The agent's move is played; the search only labels the position
+                if (!game.ghosts.empty() && search->ghost_near(game) && Search::moves(game).size() > 1) {
+                    std::vector<float> state = frames.state();
+                    const std::vector<MoveStats> stats = co_await search->search(game, frames);
+                    std::array<float, kActions> target{};
+                    float total = 0.f;
+                    for (const MoveStats& m : stats) target[m.move] = static_cast<float>(m.visits);
+                    for (float x : target) total += x;          // (integers: exact in any order)
+                    for (float& x : target) x /= total;
+                    const MoveStats* best = &stats[0];
+                    for (const MoveStats& m : stats)
+                        if (m.visits > best->visits || (m.visits == best->visits && m.q > best->q)) best = &m;
+                    rec->label_states.insert(rec->label_states.end(), state.begin(), state.end());
+                    rec->label_targets.insert(rec->label_targets.end(), target.begin(), target.end());
+                    rec->label_changed.push_back(game.target(best->move) == game.target(action) ? 0 : 1);
+                }
+            } else if (search) {
+                action = co_await search->select_action(game, frames, action);
+            }
         } else {
             action = (co_await Ask{1, frames.state(), true, config.stochastic}).move;
         }
-        rec.power_before.push_back(game.power_credit);
-        rec.actions.push_back(action);
+        rec->power_before.push_back(game.power_credit);
+        rec->actions.push_back(action);
         game.step(action);
         frames.push(observation(game));
-        if (static_cast<int>(rec.actions.size()) > config.max_moves) {
-            rec.aborted = true;
+        rec->moves = game.n_steps;
+        if (search) {
+            rec->searches = search->n_searches - s0;
+            rec->changed = search->n_changed - c0;
+        }
+        if (static_cast<int>(rec->actions.size()) > config.max_moves) {
+            rec->aborted = true;
             break;
         }
     }
-    rec.dead = game.dead;
-    rec.died_on_pacman_move = game.died_on_pacman_move;
-    rec.n_ghosts_in_game = game.n_ghosts_in_game();
-    rec.n_eaten_power_cookies = game.n_eaten_power_cookies;
-    rec.moves = game.n_steps;
-    rec.cumulated_reward = game.cumulated_reward;
-    if (search) {
-        rec.searches = search->n_searches - s0;
-        rec.changed = search->n_changed - c0;
-    }
-    co_return rec;
+    rec->dead = game.dead;
+    rec->died_on_pacman_move = game.died_on_pacman_move;
+    rec->n_ghosts_in_game = game.n_ghosts_in_game();
+    rec->n_eaten_power_cookies = game.n_eaten_power_cookies;
+    rec->moves = game.n_steps;
+    rec->cumulated_reward = game.cumulated_reward;
+    rec->finished = true;
+    co_return true;
 }
 
 std::pair<torch::Tensor, torch::Tensor> evaluate(const Network& net, const std::vector<float>& states,
@@ -137,23 +160,33 @@ namespace {
 
 struct Lane {
     Search search;
-    Steps<GameRecord> steps;
+    Steps<bool> steps;
     int game = -1;
     at::Generator gen;
 };
 
-}  // namespace
+using Clock = std::chrono::steady_clock;
 
-namespace {
+// Progress of play_games (PlayConfig.progress_seconds): the games finished and the searches made
+// in all the threads, printed by the first thread.
+struct Progress {
+    std::atomic<long> games{0};
+    std::atomic<long> searches{0};
+    Clock::time_point t0;
+    double every = 0;
+};
 
-// The games of one thread, played config.lanes at a time.
-std::vector<GameRecord> play_lanes(const Network& net, std::vector<GameStart> games, PlayConfig config,
-                                   std::optional<SearchConfig> search,
-                                   std::shared_ptr<const GhostModel> model, PlayStats* stats) {
+// The games of one thread, played config.lanes at a time, each writing its record in *outs[i].
+// After the deadline, no game is started and the games in progress are left where they are
+// (their records hold what they did so far; finished stays false).
+void play_lanes(const Network& net, std::vector<GameStart> games, std::vector<GameRecord*> outs,
+                PlayConfig config, std::optional<SearchConfig> search,
+                std::shared_ptr<const GhostModel> model, PlayStats* stats,
+                std::optional<Clock::time_point> deadline, Progress* progress, bool reporter) {
     const int n_games = static_cast<int>(games.size());
-    std::vector<GameRecord> records(n_games);
-    if (n_games == 0) return records;
+    if (n_games == 0) return;
     const std::vector<int64_t> shape = state_shape(games[0].game, config.n_frames);
+    auto late = [&] { return deadline && Clock::now() >= *deadline; };
 
     std::vector<Lane> lanes;
     for (int k = 0; k < std::max(1, config.lanes); ++k)
@@ -163,23 +196,34 @@ std::vector<GameRecord> play_lanes(const Network& net, std::vector<GameStart> ga
 
     // Start the lane's next game (or none), run it until its first request
     auto start = [&](Lane& lane) {
-        while (next < n_games) {
+        while (next < n_games && !late()) {
             lane.game = next++;
             GameStart& gs = games[lane.game];
             lane.gen = at::make_generator<at::CPUGeneratorImpl>();
             if (gs.torch_state.defined()) lane.gen.set_state(gs.torch_state);
-            lane.steps = play_game(std::move(gs.game), search ? &lane.search : nullptr, config);
+            lane.steps = play_game(std::move(gs.game), search ? &lane.search : nullptr, config,
+                                   outs[lane.game]);
             lane.steps.advance();
             if (!lane.steps.done()) return true;
-            records[lane.game] = lane.steps.take();
+            lane.steps.take();
         }
         lane.game = -1;
         return false;
     };
     for (Lane& lane : lanes)
         if (start(lane)) running.push_back(&lane);
+    auto next_report = Clock::now() + std::chrono::duration_cast<Clock::duration>(
+                                          std::chrono::duration<double>(progress->every));
 
-    while (!running.empty()) {
+    while (!running.empty() && !late()) {
+        if (reporter && progress->every > 0 && Clock::now() >= next_report) {
+            const double m = std::chrono::duration<double>(Clock::now() - progress->t0).count() / 60;
+            std::fprintf(stderr, "[%.0f min] %ld games finished, %ld searches\n", m,
+                         progress->games.load(), progress->searches.load());
+            std::fflush(stderr);
+            next_report += std::chrono::duration_cast<Clock::duration>(
+                std::chrono::duration<double>(progress->every));
+        }
         std::vector<StepsFrame*> asks;
         std::vector<at::Generator*> gens;
         for (Lane* lane : running) {
@@ -189,16 +233,18 @@ std::vector<GameRecord> play_lanes(const Network& net, std::vector<GameStart> ga
         answer_all(net, asks, gens, shape, config.chunk, config.reward_scale, stats);
         std::vector<Lane*> still;
         for (Lane* lane : running) {
+            const long before = outs[lane->game]->searches;
             lane->steps.advance();
+            progress->searches += outs[lane->game]->searches - before;
             if (lane->steps.done()) {
-                records[lane->game] = lane->steps.take();
+                lane->steps.take();
+                ++progress->games;
                 if (!start(*lane)) continue;
             }
             still.push_back(lane);
         }
         running = std::move(still);
     }
-    return records;
 }
 
 }  // namespace
@@ -206,30 +252,43 @@ std::vector<GameRecord> play_lanes(const Network& net, std::vector<GameStart> ga
 std::vector<GameRecord> play_games(const Network& net, std::vector<GameStart> games, PlayConfig config,
                                    std::optional<SearchConfig> search,
                                    std::shared_ptr<const GhostModel> model, PlayStats* stats) {
-    const auto t0 = std::chrono::steady_clock::now();
+    const auto t0 = Clock::now();
+    std::optional<Clock::time_point> deadline;
+    if (config.max_seconds > 0)
+        deadline = t0 + std::chrono::duration_cast<Clock::duration>(
+                            std::chrono::duration<double>(config.max_seconds));
     const int n_games = static_cast<int>(games.size());
     const int T = std::max(1, std::min(config.threads, n_games));
     std::vector<GameRecord> records(n_games);
     if (n_games == 0) return records;
+    Progress progress;
+    progress.t0 = t0;
+    progress.every = config.progress_seconds;
     if (T == 1) {
-        records = play_lanes(net, std::move(games), config, search, model, stats);
+        std::vector<GameRecord*> outs;
+        for (auto& r : records) outs.push_back(&r);
+        play_lanes(net, std::move(games), outs, config, search, model, stats, deadline, &progress, true);
     } else {
         // The ghosts' chase table is filled once before the threads share it (it is filled
         // lazily otherwise: correct, but each thread would compute the same paths)
         games[0].game.board().fill_chase_table();
         // Thread t plays the games t, t + T, t + 2T, ... with its share of the lanes
         std::vector<std::vector<GameStart>> parts(T);
-        for (int i = 0; i < n_games; ++i) parts[i % T].push_back(std::move(games[i]));
+        std::vector<std::vector<GameRecord*>> outs(T);
+        for (int i = 0; i < n_games; ++i) {
+            parts[i % T].push_back(std::move(games[i]));
+            outs[i % T].push_back(&records[i]);
+        }
         PlayConfig c = config;
         c.lanes = std::max(1, (config.lanes + T - 1) / T);
-        std::vector<std::vector<GameRecord>> out(T);
         std::vector<PlayStats> st(T);
         std::vector<std::exception_ptr> errors(T);
         std::vector<std::thread> threads;
         for (int t = 0; t < T; ++t)
             threads.emplace_back([&, t] {
                 try {
-                    out[t] = play_lanes(net, std::move(parts[t]), c, search, model, &st[t]);
+                    play_lanes(net, std::move(parts[t]), outs[t], c, search, model, &st[t], deadline,
+                               &progress, t == 0);
                 } catch (...) {
                     errors[t] = std::current_exception();
                 }
@@ -237,16 +296,14 @@ std::vector<GameRecord> play_games(const Network& net, std::vector<GameStart> ga
         for (auto& th : threads) th.join();
         for (int t = 0; t < T; ++t)
             if (errors[t]) std::rethrow_exception(errors[t]);
-        for (int t = 0; t < T; ++t) {
-            for (std::size_t k = 0; k < out[t].size(); ++k) records[t + k * T] = std::move(out[t][k]);
-            if (stats) {
+        if (stats)
+            for (int t = 0; t < T; ++t) {
                 stats->calls += st[t].calls;
                 stats->positions += st[t].positions;
                 stats->net_seconds += st[t].net_seconds;
             }
-        }
     }
-    if (stats) stats->seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    if (stats) stats->seconds += std::chrono::duration<double>(Clock::now() - t0).count();
     return records;
 }
 

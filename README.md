@@ -1585,7 +1585,9 @@ with the Huber loss, and updates the target network with $`\theta' \leftarrow \t
 <li> The search as teacher inside PPO, further (run 17 gained 4 points with one set of 20,404
 positions of run 6's games and a coefficient of 1; a second round on run 17's games gained
 nothing, run 19): a stronger teacher (400 simulations, whose corrections a second search repeats
-more often), a smaller coefficient, and a repeated run </li>
+more often), a smaller coefficient, and a repeated run. In progress: a third round of targets
+with the fair teacher made stronger, 400 simulations at every search position of run 6's games,
+collected by the C++ engine on a GPU (`ROUND = 3` in `Tools/teacher_data_kaggle.ipynb`) </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target, lower it when well above) instead of the fixed linear decay (see the course,
 chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with

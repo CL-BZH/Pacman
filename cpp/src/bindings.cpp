@@ -211,7 +211,10 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         .def_readwrite("reward_scale", &PlayConfig::reward_scale)
         .def_readwrite("chunk", &PlayConfig::chunk)
         .def_readwrite("lanes", &PlayConfig::lanes)
-        .def_readwrite("threads", &PlayConfig::threads);
+        .def_readwrite("threads", &PlayConfig::threads)
+        .def_readwrite("label", &PlayConfig::label)
+        .def_readwrite("max_seconds", &PlayConfig::max_seconds)
+        .def_readwrite("progress_seconds", &PlayConfig::progress_seconds);
 
     // One search from 'game' (frames: the agent's last images, the oldest first); returns
     // {move: (visits, Q, prior)} as MCTS.search, and the search's counters.
@@ -259,6 +262,17 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
             d["moves"] = r.moves; d["cumulated_reward"] = r.cumulated_reward;
             d["power_before"] = r.power_before; d["actions"] = r.actions;
             d["searches"] = r.searches; d["changed"] = r.changed;
+            d["started"] = r.started; d["finished"] = r.finished;
+            if (cfg.label) {
+                const py::ssize_t n = static_cast<py::ssize_t>(r.label_changed.size());
+                py::array_t<float> states({n, static_cast<py::ssize_t>(n ? r.label_states.size() / n : 0)});
+                std::copy(r.label_states.begin(), r.label_states.end(), states.mutable_data());
+                py::array_t<float> targets({n, static_cast<py::ssize_t>(kActions)});
+                std::copy(r.label_targets.begin(), r.label_targets.end(), targets.mutable_data());
+                py::array_t<bool> changed(n);
+                for (py::ssize_t k = 0; k < n; ++k) changed.mutable_data()[k] = r.label_changed[k] != 0;
+                d["label_states"] = states; d["label_targets"] = targets; d["label_changed"] = changed;
+            }
             out.append(d);
         }
         py::dict stats;
