@@ -513,30 +513,30 @@ the Python code and the engine in the same session
     \toprule
     & games at once & per search & network & rest \\
     \midrule
-    Python, CPU & $1$ & $1.46$ s & & \\
-    Python, GPU & $32$ & $0.67$ s & $0.070$ s & $0.60$ s \\
-    C++, GPU & $1$ & $0.49$ s & $0.47$ s & $0.024$ s \\
-    C++, GPU & $32$ & $0.056$ s & $0.042$ s & $0.015$ s \\
-    C++, GPU & $64$ & $0.050$ s & $0.035$ s & $0.015$ s \\
-    C++, GPU & $128$ & $0.047$ s & $0.032$ s & $0.015$ s \\
-    C++, GPU & $256$ & $0.047$ s & $0.031$ s & $0.016$ s \\
-    C++, CPU & $64$ & $0.60$ s & $0.57$ s & $0.022$ s \\
+    Python, CPU & $1$ & $1.39$ s & & \\
+    Python, GPU & $32$ & $0.63$ s & $0.068$ s & $0.56$ s \\
+    C++, GPU & $1$ & $0.55$ s & $0.53$ s & $0.023$ s \\
+    C++, GPU & $32$ & $0.057$ s & $0.043$ s & $0.014$ s \\
+    C++, GPU & $64$ & $0.049$ s & $0.036$ s & $0.014$ s \\
+    C++, GPU & $128$ & $0.046$ s & $0.032$ s & $0.014$ s \\
+    C++, GPU & $256$ & $0.045$ s & $0.031$ s & $0.014$ s \\
+    C++, CPU & $64$ & $0.70$ s & $0.68$ s & $0.020$ s \\
     \bottomrule
   \end{tabular}
   \caption{Seconds per search on Kaggle ($100$ simulations, horizon $10$,
     the learnt ghost model; a T4 GPU and $4$ CPU cores), the Python code and
-    the engine in the same session.}
+    the engine in the same session, one thread.}
   \label{tab:search-speed-gpu}
 \end{table}
 
-With $128$ games at once, a search takes $0.047$ s: $1.46 / 0.047 \approx
-31$ times less than the Python code with one game, and $0.67 / 0.047 \approx
+With $256$ games at once, a search takes $0.045$ s: $1.39 / 0.045 \approx
+31$ times less than the Python code with one game, and $0.63 / 0.045 \approx
 14$ times less than the Python code with $32$ games at once on the same GPU,
-whose time was almost all in Python ($0.60$ of $0.67$ s). Beyond $128$ games
-the time no longer falls: the calls are already large ($70$ positions on
-average), and the rest, $0.015$ s per search, is now a third of the time.
-That rest is the work of one CPU core, while the Kaggle machine has four
-(\cref{sec:threads}).
+whose time was almost all in Python ($0.56$ of $0.63$ s). Beyond $128$ games
+the time hardly falls: the calls are already large ($65$ positions on
+average and more), and the rest, $0.014$ s per search, is now a third of the
+time. That rest is the work of one CPU core, while the Kaggle machine has
+four (\cref{sec:threads}).
 
 \section{Several threads}
 \label{sec:threads}
@@ -582,7 +582,37 @@ The check: $16$ games with the learnt model ($10$ simulations, $3096$
 searches) and $16$ games of the agent alone, played with $1$ and with $2$
 threads ($8$ lanes, calls of $8$ positions), are the same games; and
 \code{tests/test\_cpp.py} plays the games of its search test in two
-threads. On the two cores of the computer used for this course, with $16$
-games at once and the network on the CPU, a search went from $0.64$ s with
-one thread to $0.41$ s with two. The times on Kaggle, with the GPU and four
-cores, are measured by \code{Tools/cpp\_speed\_kaggle.ipynb}.
+threads; on Kaggle (numpy 2.1) as on the computer used for this course
+(numpy 2.5), all the tests pass. \Cref{tab:threads} gives the times on
+Kaggle.
+
+\begin{table}[ht]
+  \centering
+  \small
+  \begin{tabular}{@{}lrrrr@{}}
+    \toprule
+    & games at once & $1$ thread & $2$ threads & $4$ threads \\
+    \midrule
+    GPU & $64$ & $0.049$ s & $0.045$ s & $0.059$ s \\
+    GPU & $128$ & $0.046$ s & $0.037$ s & $0.046$ s \\
+    GPU & $256$ & $0.045$ s & $0.035$ s & $0.038$ s \\
+    CPU only & $64$ & $0.70$ s & & $0.27$ s \\
+    \bottomrule
+  \end{tabular}
+  \caption{Seconds per search on Kaggle (T4 GPU, $4$ CPU cores; the learnt
+    ghost model) with the games shared between threads.}
+  \label{tab:threads}
+\end{table}
+
+On the CPU alone, four threads make a search $0.70 / 0.27 \approx 2.6$
+times faster: each core evaluates its own batches. With the GPU, two
+threads take about a fifth off ($0.045 \to 0.035$ s with $256$ games), and
+four do worse than two. Each thread has only $L/T$ lanes, so its calls are
+smaller ($35$ positions per call with $256$ games and $4$ threads, against
+$66$ with $2$), and the calls of all the threads go to the GPU one after the
+other, on the same stream: with four threads there are twice as many calls,
+each costing nearly as much as a large one. This is a likely reading of the
+numbers, not a measurement of the GPU's queue. The best setting measured is
+$256$ games in $2$ threads, $0.035$ s per search: $1.39 / 0.035 \approx 40$
+times less than the Python code with one game, and $0.63 / 0.035 \approx 18$
+times less than with $32$ games on the GPU.
