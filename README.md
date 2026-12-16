@@ -1450,6 +1450,9 @@ and A2C (`ActorCriticCNN`), and for the selection of the device (GPU or CPU).
 `pacman_batch.py` plays many games at once and evaluates their positions together ("Making the
 search faster"); `Tools/batch_speed.py` (and `Tools/batch_speed_kaggle.ipynb`) measures its speed.
 
+`cpp/` is the C++ engine being ported from the Python code, checked bit for bit against it
+(`tests/test_cpp.py`); `CourseCpp/pacman_cpp.pdf` is the course that follows the port.
+
 `ghost_model.py` contains a model of the ghosts learnt from watched games, for a fair search
 (`pacman_play.py --mcts 100 --mcts-ghosts learned --mcts-model Trainings/ghost_model_v2.npz`); it is
 fitted by `Tools/ghost_model_train.py`; `Tools/planner_agreement.py` compares the search's decisions

@@ -1,0 +1,235 @@
+\chapter{The board}
+\label{ch:board}
+
+The board is the first part of the engine because every other part reads it:
+which cells are free, how far apart two cells are, and which way a chasing
+ghost goes. This chapter ports it, with two tables indexed by pairs of cells
+and an exact copy of the ghosts' A* search (\code{cpp/src/board.hpp},
+\code{board.cpp}).
+
+\section{Cells and tables of pairs of cells}
+\label{sec:tables}
+
+The board of game \code{v2} is a grid of $R = 17$ rows and $C = 19$ columns.
+A cell is a pair $(r, c)$ with $0 \le r < R$ and $0 \le c < C$; its value is
+$0$ for a free cell, $1$ for a wall and $2$ for the ghost house. Of the
+$R C = 323$ cells, $163$ are free.
+
+Two quantities depend on a pair of cells: the maze distance between them,
+and the first step of a ghost chasing Pacman from one to the other. The
+Python code keeps them in dictionaries indexed by pairs of tuples; the
+engine keeps each in an array with one entry per pair of cells, free or
+not, read with the four coordinates.
+
+\begin{definition}{The table of pairs of cells}{pair-table}
+  A \emph{table of pairs of cells} is an array $A$ of $(R C)^2$ entries; the
+  entry of the pair of cells $(r_1, c_1)$ and $(r_2, c_2)$ is
+  \[
+    A\big[\iota(r_1, c_1, r_2, c_2)\big], \qquad
+    \iota(r_1, c_1, r_2, c_2) = \big((r_1 C + c_1) R + r_2\big) C + c_2 .
+  \]
+\end{definition}
+
+The index $\iota$ is how C++ stores the four-dimensional array
+\code{A[R][C][R][C]}: the last coordinate varies fastest. The engine
+computes it in an accessor, since $R$ and $C$ are known only when the board
+is created:
+\begin{lstlisting}
+std::uint8_t dist(int r1, int c1, int r2, int c2) const {
+    return dist_[index(r1, c1, r2, c2)];
+}
+std::size_t index(int r1, int c1, int r2, int c2) const {
+    return ((static_cast<std::size_t>(r1) * columns_ + c1) * rows_ + r2)
+           * columns_ + c2;
+}
+\end{lstlisting}
+
+\begin{proposition}{The index is one-to-one}{index}
+  The map $\iota$ is a bijection from
+  $\{0, \dots, R - 1\} \times \{0, \dots, C - 1\} \times
+  \{0, \dots, R - 1\} \times \{0, \dots, C - 1\}$
+  onto $\{0, \dots, R^2 C^2 - 1\}$.
+\end{proposition}
+
+\begin{proof}
+  Write $a = r_1 C + c_1$ and $b = r_2 C + c_2$, so that
+  $\iota = (a R + r_2) C + c_2 = a R C + b$. Since $0 \le c_1 \le C - 1$,
+  the integer $a$ satisfies $r_1 C \le a \le r_1 C + C - 1$, so $r_1$ is the
+  quotient and $c_1$ the remainder of the division of $a$ by $C$: the map
+  $(r_1, c_1) \mapsto a$ is one-to-one, and its values fill
+  $\{0, \dots, R C - 1\}$ (the largest is $(R - 1) C + C - 1 = R C - 1$).
+  The same holds for $(r_2, c_2) \mapsto b$. Since $0 \le b \le R C - 1$,
+  the integer $\iota = a (R C) + b$ has quotient $a$ and remainder $b$ in
+  the division by $R C$, so $\iota$ determines $a$ and $b$, hence the four
+  coordinates. Its values go from $0$ to
+  $(R C - 1) R C + R C - 1 = R^2 C^2 - 1$, and there are $R^2 C^2$ of them,
+  as many as the quadruples.
+\end{proof}
+
+\begin{pacman}{The size of the tables}{table-size}
+  For game \code{v2}, $(R C)^2 = 323^2 = 104\,329$ entries. One byte per
+  entry is enough (\cref{sec:distances,sec:chase}), so a table takes about
+  $100$ KB, which fits in the processor's second-level cache. Only
+  $163^2 = 26\,569$ entries are pairs of free cells: numbering the free cells
+  from $0$ to $162$ would make the tables four times smaller, at the price of
+  converting each cell to its number before every lookup. At this size the
+  simpler form wins.
+\end{pacman}
+
+\section{Maze distances}
+\label{sec:distances}
+
+\begin{definition}{Maze distance}{maze-distance}
+  The \emph{maze distance} $d(x, y)$ between two free cells $x$ and $y$ is
+  the smallest number of moves from $x$ to $y$, a move going from a free cell
+  to one of its at most four free neighbours (the cells above, below, left
+  and right of it).
+\end{definition}
+
+The engine fills the distance table as the Python code does (the method
+\code{maze\_distances} of \code{PacmanEnvironment}): one breadth-first search
+from each free cell $x$. The search starts with the frontier $\{x\}$ at
+distance $0$; at step $k \ge 1$, every free neighbour not yet reached of a
+cell of the frontier gets the distance $k$ and goes into the next frontier. A
+cell is reached for the first time at the step equal to its distance from $x$,
+which is the classical property of breadth-first search. The other entries (a
+wall or the house as one of the two cells) hold $255$, a value no distance
+reaches: the longest distance between two free cells of the board is $30$.
+
+\section{The chasing ghosts' A* search}
+\label{sec:astar}
+
+The two most aggressive ghosts of \code{v2}, when they chase, take the first
+step of a shortest path to Pacman, computed by an A* search
+(\code{PacmanGhost.\_find\_path\_to} in \code{ghost\_agents.py}). Most pairs
+of cells are joined by several shortest paths, and which one A* returns
+depends on details of its implementation. A table of distances alone does
+not say which one: the engine ports the A* search itself, step for step.
+
+\begin{algobox}{The ghosts' A* search (from cell $s$ to cell $t$)}
+\begin{algorithmic}[1]
+  \State If $t$ is a wall, or $t = s$: return the empty path.
+  \State $f(s) \gets 0$, $g(s) \gets 0$, $\mathrm{parent}(s) \gets s$;
+    $f$ and $g$ are $+\infty$ elsewhere.
+  \State Put $(0, s)$ in the open list, a heap ordered by $(f, r, c)$.
+  \While{the open list is not empty}
+    \State Take the smallest $(f, r, c)$ out of the open list;
+      mark $x = (r, c)$ visited.
+    \For{each neighbour $y$ of $x$, in the order E, N, W, S}
+      \If{$y$ is free and not visited}
+        \If{$y = t$}
+          \State $\mathrm{parent}(t) \gets x$; return the path
+            $s, \dots, \mathrm{parent}(t), t$.
+        \EndIf
+        \State $g' \gets g(x) + 1$, $h' \gets \lVert y - t \rVert_2$,
+          $f' \gets g' + h'$.
+        \If{$f(y) = +\infty$ or $f' < f(y)$}
+          \State Put $(f', y)$ in the open list; $f(y) \gets f'$,
+            $g(y) \gets g'$, $\mathrm{parent}(y) \gets x$.
+        \EndIf
+      \EndIf
+    \EndFor
+  \EndWhile
+  \State Return the empty path.
+\end{algorithmic}
+\end{algobox}
+
+Three details decide between shortest paths, and the port keeps all three:
+\begin{itemize}[nosep]
+  \item the heap compares the triples $(f, r, c)$, as Python compares
+    tuples: equal values of $f$ are broken by the row, then the column;
+  \item the neighbours are looked at in the order east, north, west,
+    south: the order of the dictionary \code{dir} of the environment;
+  \item a neighbour already in the open list is updated only if its new $f$
+    is \emph{strictly} smaller.
+\end{itemize}
+The heuristic $h' = \lVert y - t \rVert_2 = \sqrt{\Delta r^2 + \Delta c^2}$
+is the straight-line distance. The squares of the integers $\Delta r$ and
+$\Delta c$ and their sum are exact in floating point, and the square root is
+correctly rounded, so $h'$ and $f'$ have the same bits in both programs
+(\cref{rem:why-exact}). Pairs of the heap with equal triples are the same
+cell with the same $f$, so whichever copy a heap gives first, the search
+goes on in the same way: the order of the heap's own implementation (Python's
+\code{heapq} or C++'s \code{std::priority\_queue}) does not matter.
+
+\begin{figure}[ht]
+  \centering
+  \input{figures/board_paths.tex}
+  \caption{Two chases in the top six rows of the board of \code{v2} (walls
+    in black). From the ghost at $g_1 = (1, 1)$ to Pacman at $p_1 = (3, 4)$,
+    and from $g_2 = (1, 17)$ to $p_2 = (4, 14)$: the path returned by A* in
+    blue, another shortest path in dashed red.}
+  \label{fig:board-paths}
+\end{figure}
+
+\begin{pacman}{Two ties, two outcomes}{astar-ties}
+  In \cref{fig:board-paths}, a ghost at $g_1 = (1, 1)$ chases Pacman at
+  $p_1 = (3, 4)$; the maze distance is $5$, through the east neighbour
+  $(1, 2)$ or through the south neighbour $(2, 1)$. A* puts both in the open
+  list with $g = 1$ and
+  \begin{align*}
+    f(1, 2) &= 1 + \sqrt{2^2 + 2^2} = 1 + 2.828\ldots = 3.828\ldots,\\
+    f(2, 1) &= 1 + \sqrt{1^2 + 3^2} = 1 + 3.162\ldots = 4.162\ldots,
+  \end{align*}
+  so it goes on from $(1, 2)$, the cell closer to Pacman in straight line,
+  and the ghost goes east.
+
+  The second ghost, at $g_2 = (1, 17)$, chases Pacman at $p_2 = (4, 14)$,
+  at maze distance $6$. Its two neighbours $(1, 16)$ and $(2, 17)$ are both
+  at straight-line distance $\sqrt{13} = 3.605\ldots$ of $p_2$, so both get
+  $f = 4.605\ldots$, and the heap takes $(1, 16)$ first (row $1 < 2$). Yet
+  the path returned goes south. The two branches advance until both reach
+  $(3, 14)$, the cell above Pacman: the southern branch first, through
+  $(3, 15)$, with $f = 5 + 1 = 6$; then the northern branch, through
+  $(2, 14)$, also with $f = 6$, which is not strictly smaller, so the
+  parent of $(3, 14)$ stays $(3, 15)$. When $(3, 14)$ is taken out of the
+  heap, its south neighbour is $p_2$, and the path is traced back through
+  $(3, 15)$, $(3, 16)$, $(3, 17)$, $(2, 17)$. A rule such as ``the first
+  neighbour, in the order E, N, W, S, that is one step closer to Pacman''
+  would have sent the ghost west: only a copy of A* reproduces the game.
+\end{pacman}
+
+\section{The first step of a chase, in a table}
+\label{sec:chase}
+
+The game asks only for the first step of the path, and asks it again and
+again for the same pairs of cells: the Python code keeps every path in a
+dictionary after its first computation. The engine keeps the first step in a
+table of pairs of cells (\cref{def:pair-table}), one byte per entry: $0$ if
+the pair was never asked, $1$ to $4$ for a step to the east, north, west or
+south, $5$ for staying (an empty path, or a path of one cell). The table is
+filled when a pair is first asked:
+
+\begin{lstlisting}
+Cell Board::chase_step(Cell from, Cell to) const {
+    std::uint8_t& code = chase_[index(from.r, from.c, to.r, to.c)];
+    if (code == 0) {
+        const std::vector<Cell> path = astar_path(from, to);
+        code = 5;
+        if (path.size() > 1)
+            for (int k = 0; k < 4; ++k)
+                if (path[1].r - from.r == kDirections[k].r &&
+                    path[1].c - from.c == kDirections[k].c)
+                    code = static_cast<std::uint8_t>(1 + k);
+    }
+    if (code == 5) return from;
+    const Cell& m = kDirections[code - 1];
+    return Cell{from.r + m.r, from.c + m.c};
+}
+\end{lstlisting}
+
+The method is \code{const} (it does not change the board as seen from
+outside) but fills the table, which is therefore declared \code{mutable}.
+When several threads play at once (a later chapter), two of them may fill
+the same entry; they write the same value, but the C++ memory model still
+calls it a data race, so the table will then be filled once for all pairs
+before the threads start.
+
+\section{The check}
+\label{sec:board-check}
+
+\code{tests/test\_cpp.py} compares, for every pair of free cells, the
+distance of the engine with \code{maze\_distances}, and, for every free
+cell and every free or house cell as target, the whole A* path and the first
+step with \code{PacmanGhost.\_find\_path\_to}. All $26\,569$ distances and
+all $163 \times (163 + 3) = 27\,058$ paths agree.

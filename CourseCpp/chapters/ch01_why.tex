@@ -1,0 +1,187 @@
+\chapter{Why a C++ engine}
+\label{ch:why}
+
+The player of the repository that wins the most games of game \code{v2} is
+not a network alone: it is the network with a Monte Carlo tree search (MCTS)
+that simulates the next moves before each dangerous move (first course,
+chapter 11). It wins about $73\%$ of the games with a model of the ghosts
+learnt by watching them, against about $68\%$ for the network alone. Its
+weakness is its speed. This chapter measures where its time goes, shows with
+Amdahl's law why speeding up one part is not enough, and sets out the plan of
+the port.
+
+\section{Where the time goes}
+\label{sec:profile}
+
+\begin{definition}{A search}{search}
+  A \emph{search} is one call of the MCTS from the current position of a
+  game: $100$ simulations, each made of a descent in the tree of Pacman's
+  moves, then of at most $10$ moves played by the network (the
+  \emph{horizon}), the network's estimate of the value of the position
+  reached, and the update of the statistics of the moves on the path. The
+  search is made only when a ghost is within $6$ cells of Pacman
+  ($\abs{\Delta r} + \abs{\Delta c} \le 6$, where $\Delta r$ and $\Delta c$ are
+  the differences of rows and columns) and Pacman has more than one move.
+\end{definition}
+
+A simulation needs the network once at its new node and once per move of its
+horizon: up to $11$ evaluations, about $940$ per search on average in the
+games measured. Each evaluation is one call of the network with one
+position. \Cref{fig:profile} shows how the time of a search divides, measured
+on a CPU core with the Python code.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=5cm]
+    \fill[defblue!60] (0,0) rectangle (1.39,0.6);
+    \fill[propamber!70] (1.39,0) rectangle (1.98,0.6);
+    \draw (0,0) rectangle (1.98,0.6);
+    \node[white, font=\small] at (0.695,0.3) {network: $1.39$ s};
+    \node[font=\small] at (1.685,0.3) {rest: $0.59$ s};
+    \foreach \t in {0,0.5,1,1.5,2} {
+      \draw (\t,0) -- (\t,-0.08) node[below, font=\scriptsize] {$\t$};
+    }
+    \node[below, font=\small] at (1,-0.45) {seconds per search};
+  \end{tikzpicture}
+  \caption{One search of the Python code ($100$ simulations, horizon $10$,
+    the learnt ghost model), on one CPU core: $1.98$ s, of which $1.39$ s in
+    the network ($940$ calls of one position) and $0.59$ s in the rest (the
+    simulation of the game in Python and the bookkeeping of the search).}
+  \label{fig:profile}
+\end{figure}
+
+A game of \code{v2} lasts about $270$ moves and searches at several hundred
+of them, so one game takes about $20$ minutes on a core. The evaluations of
+the first course used $310$ games per player: about a day on the $4$ cores
+of a Kaggle session.
+
+\section{Amdahl's law}
+\label{sec:amdahl}
+
+The first idea was to keep Python and to make the network calls cheaper: a
+call of one position costs about as much as a call of several, so playing
+many games at once and evaluating their positions together removes most of
+the network's time (\code{pacman\_batch.py}, README section ``Making the
+search faster''). Amdahl's law says how much that can give.
+
+\begin{proposition}{Amdahl's law}{amdahl}
+  Let a program take a time $T$, of which a part $fT$, with
+  $0 \le f \le 1$, is made $s > 0$ times faster and the rest is unchanged.
+  The program then takes $T' = (1 - f)T + fT/s$, and its speed-up is
+  \[
+    S = \frac{T}{T'} = \frac{1}{(1 - f) + f/s}
+      \;\le\; \frac{1}{1 - f} \quad \text{if } f < 1 .
+  \]
+\end{proposition}
+
+\begin{proof}
+  The part $fT$ now takes $fT/s$ and the rest still takes $(1 - f)T$, so
+  $T' = (1 - f)T + fT/s$; dividing $T$ by $T'$ and simplifying by $T > 0$
+  gives $S = 1 / ((1 - f) + f/s)$. Since $f/s > 0$ when $f > 0$, the
+  denominator is larger than $1 - f$, so $S < 1/(1 - f)$; when $f = 0$,
+  $S = 1 = 1/(1 - f)$.
+\end{proof}
+
+\begin{intuition}
+  However fast the improved part becomes, the program cannot go faster than
+  the time of the part left alone.
+\end{intuition}
+
+\begin{pacman}{The limit of batching}{amdahl-pacman}
+  In \cref{fig:profile}, the network takes $f = 1.39 / 1.98 = 0.70$ of the
+  time (to two digits). Even if its calls cost nothing ($s \to \infty$), the
+  speed-up is at most $1 / (1 - 0.70) = 1/0.30 \approx 3.3$. On Kaggle, with
+  the network on a T4 GPU and $32$ games at once, a search went from $1.84$ s
+  to $0.73$ s, a speed-up of $1.84 / 0.73 \approx 2.5$: the network took only
+  $0.07$ s, and the rest, $0.66$ s, was the Python part, which Kaggle's
+  processor runs about twice as slowly as the one of \cref{fig:profile}.
+\end{pacman}
+
+So the rest has to go too. It is the simulation of the game (the moves of
+the ghosts, the images given to the network) and the bookkeeping of the
+tree, all Python code executed about a hundred thousand times per search.
+In C++ the same work is compiled to machine code, with no interpreter
+between the operations, and the many games can run in several threads at
+once, which Python's global interpreter lock prevents.
+
+\section{The plan}
+\label{sec:plan}
+
+\Cref{fig:architecture} shows what moves to C++. The engine plays whole
+games: the rules, the ghosts, the images, the search, and the network through
+LibTorch, the C++ library that PyTorch itself is built on (Chen and Gupta,
+\emph{Deep Learning with C++}, chapters 4 and 10). Python keeps what is done
+once per game or outside the games: the training, the start of each game
+(the board and Pacman's start cell are drawn there), and the evaluations
+that read the results.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[box/.style={draw, rounded corners, align=center,
+      font=\small, minimum height=0.9cm, inner sep=4pt}, >=Stealth]
+    \node[box, fill=remgrey!10, minimum width=3.4cm] (py)
+      {Python\\ start of the games,\\ training, results};
+    \node[box, fill=defblue!8, right=1.6cm of py, minimum width=5.2cm] (eng)
+      {C++ engine (\code{cpp/})\\ rules, ghosts, images,\\ search, many games
+       in threads};
+    \node[box, fill=pacgreen!10, below=1cm of eng, minimum width=5.2cm] (lt)
+      {LibTorch: the network\\ (CPU or GPU), batches of positions};
+    \draw[->] (py.north east) ++(0,-0.2) -- node[above, font=\scriptsize]
+      {start states} ([yshift=-0.2cm]eng.north west);
+    \draw[<-] (py.south east) ++(0,0.2) -- node[below, font=\scriptsize]
+      {games played} ([yshift=0.2cm]eng.south west);
+    \draw[->] ([xshift=-0.8cm]eng.south) -- node[left, font=\scriptsize]
+      {positions} ([xshift=-0.8cm]lt.north);
+    \draw[<-] ([xshift=0.8cm]eng.south) -- node[right, font=\scriptsize]
+      {policies, values} ([xshift=0.8cm]lt.north);
+  \end{tikzpicture}
+  \caption{The parts of the port: Python starts the games and reads their
+    results; the C++ engine plays them, asking LibTorch for the network's
+    outputs on batches of positions.}
+  \label{fig:architecture}
+\end{figure}
+
+The port goes part by part, in the order in which each part needs the
+previous ones: the module that Python imports (\cref{ch:module}), the board
+(\cref{ch:board}), the random numbers (\cref{ch:random}), then the rules of
+the game, the images, the ghost models, the network, the search and the many
+games at once. Each part is checked before the next one is written.
+
+\section{Checking bit for bit}
+\label{sec:exact}
+
+\begin{definition}{Bit-exact agreement}{bit-exact}
+  Two programs \emph{agree bit for bit} on a computation if, given the same
+  inputs, they produce the same outputs, every floating-point number having
+  the same $64$ (or $32$) bits, and the same random draws, in the same order.
+\end{definition}
+
+The Python code is the reference: each part of the engine must agree bit for
+bit with the Python code it replaces. Then a game started from the same state
+with the same random generator is the same game in both programs, move for
+move, which a test can check on thousands of games. A weaker check, such as
+``the same win rate on $3000$ games'', would leave a bug that changes one game
+in a hundred invisible behind the noise of the measure: at a win rate of
+$68\%$, the standard error on $3000$ games is
+$\sqrt{0.68 \times 0.32 / 3000} \approx 0.0085$, almost one point.
+
+\begin{remark}{Why bit-exact agreement is possible}{why-exact}
+  The basic floating-point operations ($+$, $-$, $\times$, $/$ and the square
+  root) are correctly rounded by the IEEE 754 standard, which both Python
+  and C++ follow: the same operation on the same numbers gives the same
+  bits. Three things can still break the agreement, and the port avoids
+  each of them:
+  \begin{itemize}[nosep]
+    \item \emph{the order of the operations}: floating-point addition is not
+      associative ($(a + b) + c$ may differ from $a + (b + c)$), so a sum is
+      computed in the order of the Python code, including numpy's own
+      orders (for example its pairwise summation of long arrays);
+    \item \emph{contractions}: a compiler may replace $a \times b + c$ by one
+      fused multiply-add, rounded once instead of twice; the engine is
+      compiled with \code{-ffp-contract=off}, which forbids it;
+    \item \emph{library functions} ($\exp$, $\log$): they are not required
+      to be correctly rounded, so both programs must use the same library;
+      numpy and the engine both call the C library of the system (glibc on
+      Linux), so they agree on the same machine.
+  \end{itemize}
+\end{remark}

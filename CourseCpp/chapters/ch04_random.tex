@@ -1,0 +1,228 @@
+\chapter{Random numbers, bit for bit}
+\label{ch:random}
+
+The ghosts of Pacman move at random, and the search gives each of its
+simulations its own random numbers. For a game to be the same game in Python
+and in C++ (\cref{sec:exact}), the engine must draw the same numbers as the
+Python code, in the same order. This chapter ports the generator that the
+game uses, numpy's \emph{legacy} generator (the functions
+\code{np.random.random}, \code{randint}, \code{binomial},
+\code{multinomial}, \code{seed}), bit for bit (\code{cpp/src/random.hpp}).
+
+\section{Which numbers the game draws}
+\label{sec:draws}
+
+During a game of \code{v2}, every random number comes from numpy's global
+generator:
+\begin{itemize}[nosep]
+  \item each ghost decides whether it chases with
+    \code{np.random.binomial(1, a)}, $a$ being its aggressiveness ($0$ while
+    Pacman has power), then, if it moves at random, picks its cell with
+    \code{np.random.multinomial(1, p)};
+  \item a ghost in the house leaves it if \code{np.random.random()} is below
+    $0.1$;
+  \item the search draws one seed per simulation with
+    \code{np.random.randint(0, 2**31 - 1, size=100)}, and each simulation
+    restarts the generator with \code{np.random.seed} on its seed;
+  \item the learnt ghost model picks a cell with \code{np.random.random()},
+    the estimated one with \code{random()} and \code{randint}.
+\end{itemize}
+Python's own generator (the module \code{random}) is used only when a game
+starts, to place the power cookies, and numpy's to choose Pacman's start
+cell. The start stays in Python: it gives the engine the board and numpy's
+state (\code{np.random.get\_state()}), and the engine goes on with the same
+stream of numbers. So only numpy's generator needs a port.
+
+\section{The Mersenne Twister}
+\label{sec:mt}
+
+numpy's legacy generator is the Mersenne Twister MT19937 of Matsumoto and
+Nishimura (1998), which produces $32$-bit integers.
+
+\begin{definition}{MT19937}{mt19937}
+  The \emph{state} is a sequence of $624$ words of $32$ bits and a position
+  $i \in \{0, \dots, 624\}$. When $i = 624$, the whole sequence is replaced:
+  for $k = 0, \dots, 623$, with indices taken modulo $624$ and the words
+  already replaced used as soon as they are,
+  \begin{align*}
+    y &= (x_k \wedge \mathtt{80000000}) \vee (x_{k+1} \wedge \mathtt{7fffffff}),
+    \\
+    x_k &\gets x_{k+397} \oplus (y \gg 1) \oplus
+      \begin{cases} \mathtt{9908b0df} & \text{if } y \text{ is odd,}\\
+                    0 & \text{otherwise,} \end{cases}
+  \end{align*}
+  and $i \gets 0$ (constants in hexadecimal; $\wedge$, $\vee$ and $\oplus$
+  are the bitwise and, or and exclusive or, $\gg$ and $\ll$ the shifts). An
+  output is then $x_i$, \emph{tempered}:
+  \begin{align*}
+    &y \gets x_i, &&y \gets y \oplus (y \gg 11),\\
+    &y \gets y \oplus ((y \ll 7) \wedge \mathtt{9d2c5680}),
+    &&y \gets y \oplus ((y \ll 15) \wedge \mathtt{efc60000}),\\
+    &y \gets y \oplus (y \gg 18),
+  \end{align*}
+  and $i \gets i + 1$.
+\end{definition}
+
+\code{np.random.seed(s)}, for an integer $s$ below $2^{32}$, sets
+$x_0 = s$, $x_k = 1812433253 \cdot (x_{k-1} \oplus (x_{k-1} \gg 30)) + k$
+modulo $2^{32}$ for $k = 1, \dots, 623$, and $i = 624$. The port is a few
+lines of C++; its state is the $624$ words and the position, exactly the
+second and third items of \code{np.random.get\_state()}, which the engine
+reads and gives back.
+
+\section{Floating-point numbers in $[0, 1)$}
+\label{sec:double}
+
+\code{np.random.random()} takes two outputs $u_1$ and $u_2$ and returns
+\[
+  U = \frac{a\, 2^{26} + b}{2^{53}}, \qquad a = u_1 \gg 5, \quad b = u_2 \gg 6 .
+\]
+
+\begin{proposition}{The values of random()}{random-double}
+  If $u_1$ and $u_2$ are independent and uniform on
+  $\{0, \dots, 2^{32} - 1\}$, then $U$ is uniform on the $2^{53}$ numbers
+  $k / 2^{53}$, $k = 0, \dots, 2^{53} - 1$, and the computation in double
+  precision is exact.
+\end{proposition}
+
+\begin{proof}
+  $a = u_1 \gg 5$ keeps the top $27$ bits of $u_1$, so it is uniform on
+  $\{0, \dots, 2^{27} - 1\}$; $b = u_2 \gg 6$ keeps the top $26$ bits of
+  $u_2$, so it is uniform on $\{0, \dots, 2^{26} - 1\}$, and $a$ and $b$ are
+  independent. The map $(a, b) \mapsto k = a\, 2^{26} + b$ is a bijection
+  from $\{0, \dots, 2^{27} - 1\} \times \{0, \dots, 2^{26} - 1\}$ onto
+  $\{0, \dots, 2^{53} - 1\}$ ($b$ is the remainder and $a$ the quotient of
+  $k$ by $2^{26}$), so $k$ is uniform. Every integer below $2^{53}$ is a
+  double, so $a\, 2^{26}$ (a product by a power of two) and its sum with
+  $b$ are exact; dividing by $2^{53}$ changes only the exponent, so it is
+  exact too.
+\end{proof}
+
+\section{Integers below a bound}
+\label{sec:randint}
+
+\code{np.random.randint(low, high)} draws an integer of
+$\{\mathrm{low}, \dots, \mathrm{high} - 1\}$. With $m = \mathrm{high} - 1 -
+\mathrm{low}$ (the largest offset) and $M = 2^j - 1$ the smallest number of
+that form with $M \ge m$, the legacy generator draws outputs $u$ until
+$v = u \wedge M \le m$, and returns $\mathrm{low} + v$. (When $m = 0$ there
+is only one possible value: it returns $\mathrm{low}$ without drawing.)
+
+\begin{proposition}{Masked rejection}{masked}
+  Let $m \ge 1$. If the outputs are independent and uniform on
+  $\{0, \dots, 2^{32} - 1\}$, the result is uniform on
+  $\{\mathrm{low}, \dots, \mathrm{high} - 1\}$, and the expected number of
+  outputs used is $(M + 1) / (m + 1) < 2$.
+\end{proposition}
+
+\begin{proof}
+  $v = u \wedge M$ keeps the $j$ lowest bits of $u$, so it is uniform on
+  $\{0, \dots, M\}$, and successive values are independent. The value
+  returned is the first $v$ with $v \le m$; for $0 \le t \le m$, it equals
+  $t$ with probability
+  $\sum_{n \ge 0} \big(1 - \tfrac{m+1}{M+1}\big)^n \tfrac{1}{M+1}
+  = \tfrac{1}{M + 1} \cdot \tfrac{M + 1}{m + 1} = \tfrac{1}{m + 1}$,
+  the same for every $t$. The number of outputs used is geometric with
+  success probability $(m + 1)/(M + 1)$, so its mean is $(M + 1)/(m + 1)$.
+  Since $M$ is the smallest number $2^j - 1$ with $M \ge m$, we have
+  $(M + 1)/2 - 1 < m$ (otherwise $2^{j-1} - 1 \ge m$ would be a smaller
+  one), so $M + 1 < 2(m + 1)$ and the mean is below $2$.
+\end{proof}
+
+\section{Binomial draws}
+\label{sec:binomial}
+
+\code{np.random.binomial(n, p)} uses, when $n \min(p, 1 - p) \le 30$, the
+\emph{inversion} algorithm (for $p > 1/2$, it draws with $q = 1 - p$ and
+returns $n$ minus the result):
+
+\begin{algobox}{Binomial by inversion (numpy's legacy generator)}
+\begin{algorithmic}[1]
+  \State $q \gets 1 - p$, $q_n \gets \exp(n \log q)$,
+    $B \gets \lfloor \min(n, np + 10\sqrt{npq + 1}) \rfloor$
+  \State $X \gets 0$, $P \gets q_n$, draw $U$ with \code{random()}
+  \While{$U > P$}
+    \State $X \gets X + 1$
+    \If{$X > B$}
+      \State $X \gets 0$, $P \gets q_n$, draw a new $U$
+    \Else
+      \State $U \gets U - P$,
+        $P \gets (n - X + 1)\, p\, P / (X q)$
+    \EndIf
+  \EndWhile
+  \State Return $X$.
+\end{algorithmic}
+\end{algobox}
+
+The value $P$ runs through the probabilities $\Prob(X = 0), \Prob(X = 1),
+\dots$ of the binomial law: $\Prob(X = 0) = q^n$, and
+$\Prob(X = k) / \Prob(X = k - 1) = (n - k + 1) p / (k q)$. The algorithm
+subtracts them from $U$ until $U$ falls within one of them. The port copies
+it operation for operation, $q^n$ included: it is computed as
+$\exp(n \log q)$, which is not always the same double as $q$ when $n = 1$,
+and the result must be the same double as numpy's.
+
+\begin{pacman}{The draw that is not skipped}{binomial-zero}
+  The first version of the port returned $0$ at once when $p = 0$, without
+  drawing, a shortcut that looks harmless: the result is $0$ anyway. The
+  test of the generator failed. numpy's legacy generator draws $U$ even when
+  $p = 0$ (then $q_n = \exp(\log 1) = 1$ and $U \le 1$ always gives $0$),
+  and when $p = 1$ (it draws with $q = 0$). In a game, the ghosts call
+  \code{binomial(1, a)} at every move, with $a = 0$ while Pacman has power:
+  with the shortcut, every number drawn after Pacman's first power cookie
+  would have been shifted by one, and the games would have parted from the
+  Python ones there. The engine therefore keeps the draw.
+\end{pacman}
+
+\section{Multinomial draws}
+\label{sec:multinomial}
+
+\code{np.random.multinomial(n, p)}, for probabilities $p_0, \dots,
+p_{d-1}$, draws the counts category after category: with
+$R_0 = 1$ and $R_{j+1} = R_j - p_j$ (the probability left for the categories
+from $j + 1$ on), the count of category $j < d - 1$ is a binomial draw of
+the trials left with probability $p_j / R_j$; the draws stop as soon as no
+trial is left, and the last category gets the trials left.
+
+\begin{proposition}{One trial}{multinomial-one}
+  For $n = 1$, with exact arithmetic, the multinomial draw returns
+  category $j$ (count $1$ in category $j$, $0$ elsewhere) with probability
+  $p_j$.
+\end{proposition}
+
+\begin{proof}
+  The trial is in category $j$ if the binomial draws of the categories
+  $0, \dots, j - 1$ give $0$ and that of category $j$ gives $1$ (for
+  $j = d - 1$, if the draws of the categories $0, \dots, d - 2$ all give
+  $0$). Given that the earlier draws gave $0$, the draw of category $i$ gives
+  $0$ with probability $1 - p_i / R_i = (R_i - p_i)/R_i = R_{i+1}/R_i$.
+  So, for $j < d - 1$,
+  \[
+    \Prob(\text{category } j)
+    = \frac{R_1}{R_0} \cdot \frac{R_2}{R_1} \cdots \frac{R_j}{R_{j-1}}
+      \cdot \frac{p_j}{R_j}
+    = \frac{R_j}{R_0} \cdot \frac{p_j}{R_j} = p_j,
+  \]
+  since $R_0 = 1$ and the product telescopes. For $j = d - 1$ the same
+  product without the last factor gives $R_{d-1} = 1 - p_0 - \dots - p_{d-2}
+  = p_{d-1}$.
+\end{proof}
+
+The number of draws depends on the outcome: a ghost that picks its first
+candidate cell uses one binomial draw, one that picks its last uses $d - 1$.
+And by \cref{pac:binomial-zero}, a category of probability $0$ still costs a
+draw. The port follows the same loop, so it uses exactly as many numbers.
+
+\section{The check}
+\label{sec:random-check}
+
+\code{tests/test\_cpp.py} seeds numpy and the engine with the same seeds
+($0$, $12\,345$ and $2^{32} - 1$), then draws $5000$ times from both, each
+time with a function chosen at random among \code{random()},
+\code{randint} with a bound up to $400$, three seeds of the search,
+\code{binomial(1, p)} with $p \in \{0, 0.5, 1, 0.74\}$ or uniform, and
+\code{multinomial(1, p)} with up to $5$ categories, some of probability $0$.
+Every draw is equal, and at the end the $624$ words and the position of the
+two generators are equal too. The binomial draws with $p = 0$ and $p = 1$,
+and the categories of probability $0$, are there because of
+\cref{pac:binomial-zero}.

@@ -1,0 +1,112 @@
+\chapter{A C++ module for Python}
+\label{ch:module}
+
+Before any game code, the engine needs a way to be called from Python: the
+tests compare its results with the Python code's, and Python starts the
+games. This chapter sets up that bridge: a C++ module that Python imports
+like any other, built by PyTorch's own tools.
+
+\section{The layout}
+\label{sec:layout}
+
+The engine lives in the folder \code{cpp/} of the repository:
+\begin{itemize}[nosep]
+  \item \code{cpp/src/*.hpp, *.cpp}: the engine, in namespace
+    \code{pacman} (one pair of files per part: \code{board}, \code{random},
+    and the next ones as they come);
+  \item \code{cpp/src/bindings.cpp}: what Python sees of it;
+  \item \code{cpp/build.py}: builds the module, or loads it if it is up to
+    date;
+  \item \code{tests/test\_cpp.py}: the comparisons with the Python code.
+\end{itemize}
+The header files hold the classes and the short functions; the
+\code{.cpp} files hold the long ones (the breadth-first search, the A*
+search), so that a change in them does not recompile every file that
+includes the header.
+
+\section{Building with torch.utils.cpp\_extension}
+\label{sec:build}
+
+The engine will call the network through LibTorch, the C++ library under
+PyTorch. The simplest way to build a module that uses it is PyTorch's own
+\code{torch.utils.cpp\_extension}: it compiles the sources with the same
+options and against the same LibTorch as the installed PyTorch, and it
+includes pybind11, the library that exposes C++ classes to Python. Chen and
+Gupta (\emph{Deep Learning with C++}, chapter 1) download LibTorch and build
+with CMake instead; inside a Python project, the extension avoids keeping a
+second copy of LibTorch in step with PyTorch.
+
+\begin{lstlisting}[language=Python]
+from torch.utils.cpp_extension import load as _load
+
+def load(verbose=False):
+    return _load(name="pacman_cpp",
+                 sources=[os.path.join(HERE, "src", s) for s in SOURCES],
+                 extra_cflags=["-O3", "-std=c++20", "-ffp-contract=off"],
+                 build_directory=_build_dir(), verbose=verbose)
+\end{lstlisting}
+
+\code{load} compiles the sources with ninja into \code{cpp/build/}, then
+imports the module. The next call compares the sources with the build and
+recompiles only what changed, so after the first build (about half a minute)
+the import is immediate. The three options:
+\begin{itemize}[nosep]
+  \item \code{-O3}: full optimisation;
+  \item \code{-std=c++20}: the headers of PyTorch (version 2.15) require
+    C++20; with \code{-std=c++17}, the build stops at
+    \code{\#error C++20 or later compatible compiler is required to use
+    PyTorch};
+  \item \code{-ffp-contract=off}: no fused multiply-add
+    (\cref{rem:why-exact}).
+\end{itemize}
+
+\section{What Python sees}
+\label{sec:bindings}
+
+pybind11 declares, for each C++ class, its constructor and the methods that
+Python may call; arguments and results are converted between the two
+languages. A cell is a pair of integers in both: a tuple \code{(row, column)}
+in Python, a \code{Cell} in C++, and two small functions convert one into the
+other.
+
+\begin{lstlisting}
+static py::tuple to_py(const Cell& x) { return py::make_tuple(x.r, x.c); }
+static Cell to_cell(const py::tuple& t) {
+    return Cell{t[0].cast<int>(), t[1].cast<int>()};
+}
+
+PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
+    py::class_<Board>(m, "Board")
+        .def(py::init<int, int, std::vector<int>>(),
+             py::arg("rows"), py::arg("columns"), py::arg("grid"))
+        .def("chase_step", [](const Board& b, py::tuple a, py::tuple z) {
+            return to_py(b.chase_step(to_cell(a), to_cell(z)));
+        });
+}
+\end{lstlisting}
+
+The binding is a thin layer: it converts and calls, and the engine itself
+does not know Python. This matters for speed later: a crossing between Python
+and C++ costs of the order of a microsecond (converting the arguments and
+the results), so the engine will be called once per game
+(or per batch of games), never once per move.
+
+\section{The tests}
+\label{sec:tests}
+
+\code{tests/test\_cpp.py} builds the module once for all its tests (a pytest
+\emph{fixture}) and skips them if it cannot be built, for example on a
+computer without a C++20 compiler:
+\begin{lstlisting}[language=Python]
+@pytest.fixture(scope="module")
+def pc():
+    try:
+        from cpp.build import load
+        return load()
+    except Exception as e:     # no compiler, no ninja...
+        pytest.skip(f"the C++ module cannot be built: {e}")
+\end{lstlisting}
+Each test then computes the same thing with the Python code and with the
+engine, and asserts that the results are equal, with \code{==}, not with a
+tolerance (\cref{def:bit-exact}). On Kaggle or Colab, the build needs only
+\code{pip install ninja}: the compiler and PyTorch are already there.

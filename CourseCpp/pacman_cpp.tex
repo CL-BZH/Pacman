@@ -1,0 +1,57 @@
+\documentclass[11pt, openany]{book}
+\usepackage{course}
+
+\title{\Huge A C++ Engine for Pacman\\[1ex]
+  \Large Porting the game and its search from Python to C++,\\
+  checked move by move against the original}
+\author{Course written for the repository
+  \href{https://github.com/CL-BZH/Pacman}{CL-BZH/Pacman}}
+\date{\today}
+
+\begin{document}
+
+\frontmatter
+\maketitle
+\tableofcontents
+
+\chapter*{How to read this course}
+\addcontentsline{toc}{chapter}{How to read this course}
+This course follows the port of the Pacman game of the repository
+\repo{CL-BZH/Pacman}, and of the tree search that plays it, from Python to
+C++. It is written as the port is made: each chapter describes one part of
+the engine once that part works and has been checked. Its companion is the
+course \emph{Reinforcement Learning with Pacman} (\code{Course/} in the
+repository), which explains what the game, the agent and the search do;
+this one explains how to make them fast without changing what they do.
+
+The method is the same in every chapter. The Python code is the reference:
+a part ported to C++ must give exactly the same results, bit for bit, as
+the Python code it replaces, and every chapter ends with the test that
+checks it (\code{tests/test\_cpp.py}). Exact agreement is possible because
+the game is deterministic once its random numbers are fixed, and it is
+useful because a game played by both programs from the same start must
+then be the same game: any difference, even in the last digit of a
+probability, is a bug to find.
+
+The C++ used is C++20, the version that the headers of PyTorch require.
+The book \emph{Deep Learning with C++} by Bill Chen and Vikash Gupta
+(Packt, 2026) is a companion for the parts on LibTorch (the C++ library of
+PyTorch) and CUDA; its chapters are cited where they help.
+
+The boxes follow the colour code of the first course:
+\begin{itemize}[nosep]
+  \item \textcolor{defblue}{\textbf{blue}}: definitions;
+  \item \textcolor{thmred}{\textbf{red}}: theorems, lemmas and corollaries;
+  \item \textcolor{propamber}{\textbf{amber}}: propositions;
+  \item \textcolor{pacgreen}{\textbf{green}}: examples on the Pacman game;
+  \item \textcolor{remgrey}{\textbf{grey}}: remarks;
+  \item \textcolor{algviolet}{\textbf{violet}}: algorithms.
+\end{itemize}
+
+\mainmatter
+\include{chapters/ch01_why}
+\include{chapters/ch02_module}
+\include{chapters/ch03_board}
+\include{chapters/ch04_random}
+
+\end{document}
