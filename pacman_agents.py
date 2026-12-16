@@ -7,6 +7,7 @@ Created on Sat Apr 27 20:38:31 2024
 """
 
 from pacman_env import PacmanEnvironment
+from pacman_maps import board_cache, board_key
 from algorithms import DQN, A2C
 import random
 import numpy as np
@@ -18,7 +19,7 @@ from datetime import timedelta
 from abc import ABC, abstractmethod
 
 # Distance planes (see distance_planes): maze distances from every free cell, per board
-_DISTANCES = {}
+_DISTANCES = board_cache()
 DISTANCE_SCALE = 30.  # distances are divided by this and clipped to 1
 
 
@@ -28,7 +29,7 @@ def maze_distances(board):
     every cell of the board}, by breadth-first search; walls and unreachable cells get infinity.
     Cached per board.
     '''
-    key = id(board)
+    key = board_key(board)
     if key not in _DISTANCES:
         free = set(board.rooms)
         table = {}

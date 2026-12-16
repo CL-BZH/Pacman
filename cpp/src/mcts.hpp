@@ -1,0 +1,96 @@
+// The Monte Carlo tree search of pacman_mcts.py (MCTS.search_steps, select_action_steps) as
+// coroutines (steps.hpp): the search stops at each evaluation it needs, so that a driver can
+// evaluate the positions of many searches together.
+//
+// It makes the same random draws and the same roundings as the Python search: the seeds of
+// the simulations are drawn from a copy of the real game's generator (the Python search draws
+// them from numpy's global generator, then restores it), each simulation is a copy of the real
+// game seeded with its own seed, and the statistics are computed with the types the Python
+// code gives them (pyfloat.hpp: the network's outputs are float32, the rewards Python floats).
+#pragma once
+#include <deque>
+#include <memory>
+#include <vector>
+
+#include "game.hpp"
+#include "ghost_model.hpp"
+#include "pyfloat.hpp"
+#include "steps.hpp"
+
+namespace pacman {
+
+struct SearchConfig {
+    int n_simulations = 100;
+    int horizon = 10;           // moves of the agent after a new node, then its value
+    int radius = 6;             // search only when a ghost is at most this far (|di| + |dj|)
+    int batch = 1;              // simulations per wave
+    double c_puct = 1.5;
+    double value_scale = 35.;
+    double virtual_loss = 10.;
+    double gamma = 0.99;        // the agent's discount
+};
+
+// The image the agent sees (agent.observation_of): feature_image, (planes, rows-2, columns-2).
+std::vector<float> observation(const Game& game);
+
+// The agent's frame stack (agent.frame_stacks[0]): its last n images, the oldest first.
+class Frames {
+public:
+    Frames() = default;
+    Frames(int n, const std::vector<float>& first) : n_(n), images_(n, first) {}
+    void push(std::vector<float> image) {
+        if (static_cast<int>(images_.size()) == n_) images_.pop_front();
+        images_.push_back(std::move(image));
+    }
+    // The state (the images one after the other: np.concatenate(stack, axis=0)) at the end of 'out'.
+    void append_to(std::vector<float>& out) const {
+        for (const auto& im : images_) out.insert(out.end(), im.begin(), im.end());
+    }
+    std::vector<float> state() const {
+        std::vector<float> s;
+        append_to(s);
+        return s;
+    }
+
+private:
+    int n_ = 0;
+    std::deque<std::vector<float>> images_;
+};
+
+// A move of the root after a search: (visits, Q, prior), as the dict that search() returns.
+struct MoveStats {
+    int move = 0;
+    int visits = 0;
+    PyFloat q;
+    PyFloat prior;
+};
+
+class Search {
+public:
+    // model: the simulated ghosts' model (nullptr: the game's own rules, "exact").
+    Search(SearchConfig config, std::shared_ptr<const GhostModel> model)
+        : config_(config), model_(std::move(model)) {}
+
+    const SearchConfig& config() const { return config_; }
+
+    // The simulations from the real game; the statistics of the root's moves.
+    Steps<std::vector<MoveStats>> search(Game real, Frames frames);
+
+    // The move to play: the agent's move far from the ghosts, else the most visited one (the
+    // agent's move if it leads to the same cell).
+    Steps<int> select_action(Game real, Frames frames, int agent_action);
+
+    bool ghost_near(const Game& game) const;
+
+    // The moves (indices 0 to 4) that lead to different cells, the first of each cell.
+    static std::vector<int> moves(const Game& game);
+
+    long n_searches = 0;
+    long n_changed = 0;
+
+private:
+    SearchConfig config_;
+    std::shared_ptr<const GhostModel> model_;
+};
+
+}  // namespace pacman

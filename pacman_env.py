@@ -8,6 +8,7 @@ Created on Sat Apr 27 21:04:33 2024
 
 from pacman_conf import PacmanConf, Pos
 from ghost_agents import PacmanGhost, EdibleGhostBehaviors
+from pacman_maps import board_cache, board_key
 import random
 import numpy as np
 import copy
@@ -23,7 +24,7 @@ from typing import Optional, List
 
 
 # The wall plane of feature_image, by board (see PacmanEnvironment._feature_base)
-_FEATURE_BASES = {}
+_FEATURE_BASES = board_cache()
 
 
 class PacmanEnvironment:
@@ -608,7 +609,7 @@ class PacmanEnvironment:
         The planes of feature_image with only the walls drawn, and the index of each cell's first
         plane in the flattened image (cell -> index), computed once per board.
         '''
-        key = (id(self.map), self.n_ghosts)
+        key = (board_key(self.map), self.n_ghosts)
         out = _FEATURE_BASES.get(key)
         if out is None:
             rows, columns = self.map_actions.shape[0], self.map_actions.shape[1]

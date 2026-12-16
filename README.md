@@ -1319,8 +1319,34 @@ faster (an estimate of 5 times, made before this measurement, assumed Kaggle's C
 computer's: it runs the Python part about twice as slowly). What is left, about 0.66 s per search,
 is the simulation of the game and the search's bookkeeping in Python; a Kaggle GPU session has 4
 CPU cores, so 4 processes (`Tools/mcts_eval.py --workers 4 --lanes 8`) share the GPU. Going further
-means moving that part out of Python (the game and the search in C). On Kaggle's CPU alone,
-batching gains almost nothing: the network costs as much per position there in calls of 10.
+means moving that part out of Python. On Kaggle's CPU alone, batching gains almost nothing: the
+network costs as much per position there in calls of 10.
+
+**The C++ engine** (`cpp/`, course `CourseCpp/pacman_cpp.pdf`) does that: the game, the ghost
+models, the search and the many games at once in C++, the network through LibTorch. It plays the
+same games as the Python code, bit for bit with the same calls (`--chunk`): 40 searches with each
+ghost model, 12 games with the search and 80 games of the agent alone were compared, and
+`tests/test_cpp.py` repeats smaller checks. `Tools/mcts_eval.py --engine cpp` plays the evaluations
+with it (configurations agent, exact and learned). On this computer's CPU (one core, learned
+model, games of 30 moves; `Tools/cpp_speed.py`):
+
+| Seconds per search, one CPU core | Total | Network | The rest |
+|---|---|---|---|
+| Python, one game at a time | 1.98 | 1.39 | 0.59 |
+| C++, one game at a time | 1.13 | 1.10 | 0.031 |
+| C++, 16 games at once | 0.56 | 0.54 | 0.013 |
+| C++, 64 games at once | 0.51 | 0.49 | 0.016 |
+
+The rest is 37 times smaller; on a CPU only the network is left. On a GPU, where the network took
+0.07 s per search in calls of 32 games, a search should take about 0.1 s (to be measured:
+`Tools/cpp_speed_kaggle.ipynb`).
+
+Porting the checks to two games in one process found a bug in the Python caches computed once per
+board (the ghosts' moves, their shortest paths, the network's wall plane, the distances): they were
+keyed by `id()` of the board, and Python gives the id of a freed object to new ones, so a `v2`
+board created after a `v1` one was freed could get the `v1` entries (14 of 163 cells in a test).
+They are now keyed by `pacman_maps.board_key`, never reused. The trainings and evaluations play a
+single game per process and were not affected.
 
 #### What game v2 taught
 
@@ -1453,8 +1479,11 @@ and A2C (`ActorCriticCNN`), and for the selection of the device (GPU or CPU).
 `pacman_batch.py` plays many games at once and evaluates their positions together ("Making the
 search faster"); `Tools/batch_speed.py` (and `Tools/batch_speed_kaggle.ipynb`) measures its speed.
 
-`cpp/` is the C++ engine being ported from the Python code, checked bit for bit against it
-(`tests/test_cpp.py`); `CourseCpp/pacman_cpp.pdf` is the course that follows the port.
+`cpp/` is the C++ engine ported from the Python code (the game, the ghost models, the network
+through LibTorch, the search and many games at once), checked bit for bit against it
+(`tests/test_cpp.py`); `cpp/play.py` plays games with it, `Tools/cpp_speed.py` (and
+`Tools/cpp_speed_kaggle.ipynb`) measures its speed, and `CourseCpp/pacman_cpp.pdf` is the course
+that follows the port.
 
 `ghost_model.py` contains a model of the ghosts learnt from watched games, for a fair search
 (`pacman_play.py --mcts 100 --mcts-ghosts learned --mcts-model Trainings/ghost_model_v2.npz`); it is

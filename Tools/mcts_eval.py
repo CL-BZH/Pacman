@@ -12,11 +12,14 @@ With --lanes N, each worker plays N batches at once and evaluates their position
 (pacman_batch.py; on the GPU if there is one): the same games, much faster. The results are
 written when the N batches of a worker end. --chunk K gives every network call exactly K
 positions (the games then do not depend on how they are grouped; see pacman_batch.py).
+With --engine cpp, the games are played by the C++ engine (cpp/, built at the first run: a C++20
+compiler and ninja are needed): the same games as the Python code with the same --chunk, about
+20 times faster with a GPU (the configurations agent, exact and learned).
 
 Usage (from the repository's root):
     python3 Tools/mcts_eval.py CHECKPOINT [--games 100] [--seed 4001] [--sims 100]
                                [--horizon 10] [--batch 1] [--workers 4] [--frames 2]
-                               [--lanes 32] [--chunk K] [--device cpu|cuda]
+                               [--lanes 32] [--chunk K] [--device cpu|cuda] [--engine cpp]
                                [--configs agent,exact,estimated] [--out mcts_eval.jsonl]
                                [--ghost-model MODEL.npz] (for the config learned)
 Then:
@@ -71,7 +74,9 @@ _lanes = {}
 
 def play_lanes(task):
     '''Several batches of 10 games of one configuration at once (pacman_batch.py).'''
-    config, firsts, n, base, ckpt, sims, horizon, batch, n_lanes, chunk, device = task
+    config, firsts, n, base, ckpt, sims, horizon, batch, n_lanes, chunk, device, engine = task
+    if engine == "cpp":
+        return play_cpp(task)
     import torch, pacman_batch as pb
     from pacman_mcts import MCTS
     from pacman_training import GAMES
@@ -101,6 +106,38 @@ def play_lanes(task):
         if config != "agent":
             recs[0]["searches"], recs[0]["changed"] = searches, changed
         out.append(recs)
+    return out
+
+
+def play_cpp(task):
+    '''Several batches of 10 games of one configuration at once, played by the C++ engine.'''
+    config, firsts, n, base, ckpt, sims, horizon, batch, n_lanes, chunk, device, engine = task
+    import torch
+    from cpp.play import CppPlayer
+    pp, args, pl = player("agent", ckpt, sims, horizon, batch)
+    agent = pl[1]
+    if device == "auto":
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+    key = ("cpp", config)
+    if key not in _lanes:
+        model_file = os.environ.get("MCTS_EVAL_GHOST_MODEL") if config == "learned" else None
+        _lanes[key] = CppPlayer(agent, ghost_model=None if config == "agent" else config,
+                                ghost_model_file=model_file, sims=sims, horizon=horizon, batch=batch,
+                                lanes=n_lanes * 10, chunk=chunk, device=device, stochastic=pl[2])
+    jobs = [range(k, min(k + 10, n)) for k in firsts]
+    t = time.time()
+    recs = _lanes[key].play(jobs, base)
+    seconds = (time.time() - t) / len(recs)
+    out, i = [], 0
+    for k, games in zip(firsts, jobs):
+        part = recs[i:i + len(games)]
+        i += len(games)
+        rows = [{"config": config, "batch": k, "seed": int(r["seed"]),
+                 "won": bool(not r["lost"] and not r["aborted"]), "seconds": seconds} for r in part]
+        if config != "agent":
+            rows[0]["searches"] = sum(r["searches"] for r in part)
+            rows[0]["changed"] = sum(r["changed"] for r in part)
+        out.append(rows)
     return out
 
 
@@ -161,11 +198,17 @@ if __name__ == "__main__":
                    help="with --lanes: positions per network call (padded), so that the games do "
                         "not depend on how they are grouped")
     p.add_argument("--device", default="auto", help="with --lanes: cpu, cuda or auto")
+    p.add_argument("--engine", default="python", choices=["python", "cpp"],
+                   help="cpp: the games played by the C++ engine (with --lanes, default 4)")
     p.add_argument("--summary", action="store_true")
     a = p.parse_args()
     if a.summary:
         summary(a.out)
         sys.exit()
+    if a.engine == "cpp":
+        if "estimated" in a.configs.split(","):
+            sys.exit("The C++ engine has no estimated ghost model: use --configs agent,exact,learned")
+        a.lanes = a.lanes or 4
     os.environ["MCTS_EVAL_FRAMES"] = str(a.frames)   # (read by the worker processes)
     if a.ghost_model:
         os.environ["MCTS_EVAL_GHOST_MODEL"] = os.path.abspath(a.ghost_model)
@@ -195,7 +238,7 @@ if __name__ == "__main__":
             order += [ch for c in configs if c != "agent"
                       for ch in [x for x in rest if x[0] == c][i:i + 1]]
         tasks = [(c, ks, a.games, a.seed, a.checkpoint, a.sims, a.horizon, a.batch, a.lanes,
-                  a.chunk, a.device) for c, ks in order]
+                  a.chunk, a.device, a.engine) for c, ks in order]
     t0 = time.time()
     ctx = multiprocessing.get_context("spawn")
     with ctx.Pool(a.workers) as pool:

@@ -1,0 +1,506 @@
+\chapter{The search, many games at once}
+\label{ch:search}
+
+With the game, the ghost models and the network, the engine has every piece
+of the search. This chapter ports the search itself (the methods
+\code{search\_steps} and \code{select\_action\_steps} of the class
+\code{MCTS} in \code{pacman\_mcts.py}; \code{cpp/src/mcts.hpp},
+\code{mcts.cpp}), and the
+player that plays many games at once and evaluates their positions together
+(\code{pacman\_batch.py}; \code{cpp/src/play.hpp}, \code{play.cpp}). Two new
+difficulties appear. The search stops each time it needs the network, and
+C++ needs a way to stop a function in the middle and resume it later: the
+coroutines of C++20. And the search computes its statistics with numbers of
+two precisions, as numpy gives them, which the engine must reproduce.
+
+\section{The search to port}
+\label{sec:mcts}
+
+The tree of the search holds Pacman's moves only; the ghosts are chance,
+simulated by the game's rules or by a ghost model (first course, chapter
+11). A node is reached by a sequence of Pacman's moves from the real
+position; for the move $a$ that leads to a child of a node, the search keeps
+its number of visits $N(a)$, the sum $W(a)$ of the returns of the
+simulations that went through it, and its prior $P(a)$, the agent's
+probability of $a$ renormalised over the moves that lead to different cells.
+$N$ is the number of visits of the node itself, and $Q(a) = W(a)/N(a)$ (or
+$0$ when $N(a) = 0$) is the mean return of $a$.
+
+\begin{definition}{The PUCT score}{puct}
+  With the constants $c = 1.5$ (\code{c\_puct}) and $\sigma = 35$
+  (\code{value\_scale}, the size of the penalty for being caught, which makes
+  $Q/\sigma$ of order $1$), the \emph{score} of the move $a$ at a node is
+  \[
+    U(a) = \frac{Q(a)}{\sigma} + c \, P(a) \, \frac{\sqrt{N + 1}}{1 + N(a)}.
+  \]
+  The descent takes the move of highest score, the first one in the order
+  E, N, W, S, stay when several have the same score.
+\end{definition}
+
+\begin{algobox}{One search ($n = 100$ simulations, horizon $H = 10$)}
+\begin{algorithmic}[1]
+  \State Draw $n$ seeds $s_1, \dots, s_n$ from the real game's generator,
+    keeping its state.
+  \State Evaluate the real position; give the root its children.
+  \For{$k = 1, \dots, n$}
+    \State Copy the real game; seed the copy's generator with $s_k$.
+    \State Descend from the root by the highest score, playing the moves
+      in the copy; on each move taken, add $1$ to $N(a)$ and to the node's
+      $N$, and subtract the virtual loss $\lambda = 10$ from $W(a)$.
+    \State At the leaf (unless the game has ended): evaluate the position,
+      give the leaf its children if it has none, then play up to $H$ moves
+      of the agent (the most probable move), each followed by an
+      evaluation; the return $G$ is the discounted sum of the rewards, plus
+      $\gamma^H$ times the value of the last position if the game has not
+      ended.
+    \State Back up: from the leaf to the root, $G \gets r + \gamma G$ with the
+      reward $r$ of the move, and $W(a) \gets W(a) + G + \lambda$ for the move
+      $a$ that leads to each node.
+  \EndFor
+  \State Return $(N(a), Q(a), P(a))$ for the moves of the root.
+\end{algorithmic}
+\end{algobox}
+
+The virtual loss serves the variant that descends several simulations
+(a \emph{wave}) before evaluating them together: it makes the second
+simulation of a wave avoid the branch of the first. With the default waves
+of one simulation, it is added and removed within the same simulation: it
+does not change which moves the descent takes, but $(W - \lambda) + (G +
+\lambda)$ is not always rounded as $W + G$, so the engine applies it as the
+Python code does, to keep the same bits. The move played is the most
+visited one, ties broken by $Q$; if it leads to the cell of the agent's own
+move, the agent's move is kept.
+
+\section{Stopping in the middle: coroutines}
+\label{sec:coroutines}
+
+A search needs the network about $940$ times, one evaluation after the
+other: each depends on the moves chosen with the previous ones. To evaluate
+the positions of many games together, each game must stop at each of its
+requests, let the other games reach theirs, and resume with its answer. In
+Python, the search is a \emph{generator}: \code{yield} sends a request out
+and receives the answer, and \code{yield from} runs a generator inside
+another (the game runs the move's search, which runs the search).
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[box/.style={draw, rounded corners, align=center,
+      font=\scriptsize, minimum height=0.95cm, text width=2.4cm,
+      inner sep=2pt}, lab/.style={font=\scriptsize}, >=Stealth]
+    \node[box, fill=pacgreen!10] (g) at (0, 0)
+      {\code{play\_game}\\ (one game)};
+    \node[box, fill=defblue!8] (s) at (4.2, 0)
+      {\code{select\_action}\\ (one move)};
+    \node[box, fill=defblue!8] (m) at (8.4, 0)
+      {\code{search}\\ (one search)};
+    \draw[->] (g) -- node[lab, above=1pt] {awaits} (s);
+    \draw[->] (s) -- node[lab, above=1pt] {awaits} (m);
+    \node[box, fill=propamber!12, text width=10.6cm] (d) at (4.2, -2.6)
+      {driver: collects the requests of all the games, evaluates their
+       positions in one batch, writes each answer, resumes each game};
+    \draw[->] ([xshift=0.5cm]m.south) -- node[lab, right=1pt]
+      {request ($n$ positions)} ([xshift=0.5cm]m.south |- d.north);
+    \draw[<-] ([xshift=-0.5cm]m.south) -- node[lab, left=1pt]
+      {answer, resume} ([xshift=-0.5cm]m.south |- d.north);
+    \draw[<->, dashed] (g.south) -- node[lab, right=1pt]
+      {start; record at the end} (g.south |- d.north);
+  \end{tikzpicture}
+  \caption{A game as a chain of coroutines. The game awaits the choice of its
+    move, which awaits the search; the request for the network comes from
+    the innermost coroutine of the chain, and the driver resumes that one.
+    When a coroutine ends, its parent is resumed with its result.}
+  \label{fig:chain}
+\end{figure}
+
+\Cref{fig:chain} shows a game while it searches: a chain of three
+computations that stop and resume. Each records the one it awaits (its
+\emph{child}) and the one that awaits it (its \emph{parent}). To resume a
+game, the driver follows the children to the innermost computation, the one
+whose request is pending, and resumes it; when a computation ends, its
+parent is resumed and receives the result. In Python, the interpreter
+handles this chain of \code{yield from}; in C++, the engine walks it.
+
+C++20 has the same mechanism in its \emph{coroutines}: a function whose body
+contains \code{co\_await} or \code{co\_return} is compiled into an object
+that keeps its local variables between two calls (its \emph{frame}), and
+that can be suspended at each \code{co\_await} and resumed later. The
+language gives the mechanism, not the behaviour: the type that the
+coroutine returns says what \code{co\_await} does. The engine defines one
+such type, \code{Steps<T>} (\code{cpp/src/steps.hpp}), for a computation that
+stops at each request for the network and returns a \code{T} at its end:
+\begin{lstlisting}
+Steps<int> Search::select_action(Game real, Frames frames, int agent_action) {
+    if (real.ghosts.empty() || !ghost_near(real)) co_return agent_action;
+    ...
+    std::vector<MoveStats> stats = co_await search(real, frames);
+    ...
+}
+Steps<std::vector<MoveStats>> Search::search(Game real, Frames frames) {
+    ...
+    const Answer& a = co_await Ask{1, frames.state()};   // the root
+    ...
+}
+\end{lstlisting}
+\code{co\_await Ask\{n, states\}} is Python's \code{yield}: the coroutine
+stores its request (the $n$ positions, one after the other) and is
+suspended; it is resumed with the answer, the probabilities and values of
+the $n$ positions. \code{co\_await} applied to another \code{Steps} is
+\code{yield from}: the coroutine is suspended until the other one has run to
+its end, and receives its result.
+
+\begin{remark}{The arguments of a coroutine}{coroutine-args}
+  A coroutine is suspended and resumed long after its call has returned to
+  its caller, so its arguments must live as long as its frame. The frame
+  holds copies of the arguments passed by value, but only references to
+  those passed by reference: an object of the caller that dies before the
+  coroutine resumes leaves a dangling reference. The search therefore takes
+  the game and the agent's frames by value (a copy of a few hundred bytes,
+  nothing next to a search), and the \code{Steps} awaited by
+  \code{co\_await search(\dots)} is a temporary that the language keeps until
+  the end of the full expression, after the suspension.
+\end{remark}
+
+\section{The same random numbers}
+\label{sec:search-random}
+
+The Python search draws from numpy's global generator, which the real game
+also uses. It saves the generator's state, draws the $n$ seeds with
+\code{np.random.randint(0, 2**31 - 1, size=n)}, and gives each simulation
+its own stream: \code{np.random.seed}$(s_k)$ before the copy of the real
+game, and, in the waves, the state of each simulation saved after each of
+its moves and set again before the next. At the end it restores the saved
+state. In the engine, each game holds its own generator
+(\cref{ch:rules}), so the same streams come without saving anything.
+
+\begin{proposition}{The same draws}{search-draws}
+  For the same real game (state and generator), the engine's search and
+  the Python search draw the same seeds, give each simulation the same
+  stream of random numbers, and leave the real game's generator in the same
+  state.
+\end{proposition}
+
+\begin{proof}
+  \emph{The seeds.} Python draws them from the real game's generator in its
+  state at the start of the search; the engine draws them from a copy of
+  that generator, with the port of \code{randint} (\cref{prop:masked}):
+  the same $n$ draws of the same generator from the same state.
+  \emph{The streams.} In Python, simulation $k$ sets the global generator to
+  the state of \code{seed}$(s_k)$ before its copy of the game, and every
+  draw of its moves comes from that stream: between two of its moves, the
+  generator may serve the other simulations of the wave, but the state of
+  simulation $k$ is saved after each of its moves and set again before the
+  next. Its draws are therefore the stream of the generator seeded with
+  $s_k$, in order. In the engine, simulation $k$ is a copy of the real game
+  whose own generator is seeded with $s_k$ (\code{seed\_with}, numpy's
+  \code{init\_genrand}), and only its moves draw from it: the same stream.
+  \emph{The real generator.} Python restores the state saved at the start;
+  the engine never changes the real game's generator, since it drew the
+  seeds from a copy. Both leave it in its state at the start.
+\end{proof}
+
+\section{The same roundings}
+\label{sec:pyfloat}
+
+The search's statistics mix two precisions. The network's outputs are
+float32 numbers (single precision, $24$ bits of mantissa), the rewards and
+the constants are Python floats (double precision, $53$ bits). numpy (from
+version 2) treats a Python number in an operation with a numpy number as
+\emph{weak}: it takes the numpy number's type.
+
+\begin{definition}{numpy's rule for a Python float}{weak-scalar}
+  Let $x$ be a float32 number, $y$ a Python float, and $\circ$ one of $+$,
+  $-$, $\times$, $/$. numpy computes $x \circ y$ as the float32 number
+  $\mathrm{fl}_{32}\big(x \circ \mathrm{fl}_{32}(y)\big)$, where
+  $\mathrm{fl}_{32}(z)$ is $z$ rounded to the nearest float32 number: $y$ is
+  first rounded to float32, then the operation is made and rounded in
+  float32. A comparison of $x$ with $y$ compares $x$ with
+  $\mathrm{fl}_{32}(y)$. A Python integer $m$ is converted to float32 the
+  same way (exactly, if $\abs{m} < 2^{24}$). Two Python floats are combined
+  in double precision.
+\end{definition}
+
+\begin{pacman}{One value, two results}{two-precisions}
+  The search divides the network's value by the agent's reward scale
+  $0.1$. For the value $-0.37215$ (stored in float32), numpy computes in
+  float32, with $\mathrm{fl}_{32}(0.1) = 0.100000001490116$:
+  \[
+    \mathrm{fl}_{32}\big(-0.37215 / \mathrm{fl}_{32}(0.1)\big)
+    = -3.72149991989136,
+  \]
+  while the division in double precision gives $-3.72150003910065$. The
+  last digits differ, and a sum of such values decides, through the scores
+  of \cref{def:puct}, which move a descent takes. Likewise, in
+  float32, $1$ is equal to $1 + 10^{-10}$ (\code{np.float32(1) ==
+  1.0000000001} is \code{True}): the rounding of $1 + 10^{-10}$ to float32 is
+  $1$.
+\end{pacman}
+
+So the engine must know, for each number of the search, which type the
+Python code gives it. \Cref{tab:types} lists them. A sum $W(a)$ starts as
+the Python float $0.0$; the virtual loss keeps it a Python float; the first
+return that contains a network value makes it float32, and it stays float32.
+A return $G$ stays a Python float when the simulation's game ended before
+its horizon (only rewards), and is float32 otherwise.
+
+\begin{table}[ht]
+  \centering
+  \small
+  \begin{tabular}{@{}lll@{}}
+    \toprule
+    quantity & type & why \\
+    \midrule
+    probabilities, values & float32 & the network's outputs \\
+    prior $P(a)$ & float32 & a probability divided by a sum of them \\
+    rewards, $\gamma$, $\gamma^h$, $c$, $\sigma$, $\lambda$
+      & Python float & Python numbers \\
+    $W(a)$, return $G$ & either & float32 once a value enters \\
+    $\sqrt{N + 1}$ & Python float & \code{math.sqrt} of an integer \\
+    \bottomrule
+  \end{tabular}
+  \caption{The types of the search's numbers in the Python code.}
+  \label{tab:types}
+\end{table}
+
+The engine carries the type with the number: a \code{PyFloat}
+(\code{cpp/src/pyfloat.hpp}) holds a \code{double} and a flag that says
+whether it is a float32, and its operators apply \cref{def:weak-scalar}.
+\begin{lstlisting}
+struct PyFloat { double v; bool f32; };
+inline PyFloat operator*(PyFloat a, PyFloat b) {
+    if (a.f32 || b.f32)
+        return PyFloat::np32(static_cast<float>(a.v) * static_cast<float>(b.v));
+    return PyFloat::py(a.v * b.v);
+}
+\end{lstlisting}
+The score of \cref{def:puct} is then written as in Python, in the same order
+of operations: \code{q + py(c\_puct) * ch.P * py(sq) / py(1 + ch.N)}.
+
+\begin{proposition}{The operations of PyFloat are numpy's}{pyfloat}
+  If the operands of an operation have the values and the types that the
+  Python code gives them, the \code{PyFloat} operation gives the value and
+  the type of the Python result. Hence, by induction over the operations of
+  the search in their order, every number of the engine's search has the
+  bits and the type of the Python search's number.
+\end{proposition}
+
+\begin{proof}
+  If neither operand is a float32, both programs compute $a \circ b$ in
+  double precision, correctly rounded (\cref{rem:why-exact}): the same bits.
+  If one is a float32, numpy computes
+  $\mathrm{fl}_{32}(\mathrm{fl}_{32}(a) \circ \mathrm{fl}_{32}(b))$
+  (\cref{def:weak-scalar}; a float32 operand is unchanged by
+  $\mathrm{fl}_{32}$). The engine converts both doubles to \code{float}, which
+  rounds to the nearest float32 number, $\mathrm{fl}_{32}$, and makes the
+  operation on two \code{float}s; on x86-64, the compiler makes it with the
+  single-precision instructions (\code{FLT\_EVAL\_METHOD} $= 0$), correctly
+  rounded to float32: the same bits. The comparisons are the same argument
+  without rounding. The induction: the first numbers of the search (the
+  network's outputs, the rewards, the constants) have the same bits and
+  types in both programs (\cref{ch:rules,ch:network}), and each step makes
+  one operation on numbers that already agree.
+\end{proof}
+
+\section{The tree}
+\label{sec:tree}
+
+The Python nodes are objects, each with a dictionary of children. The
+engine stores the tree in one \code{std::vector<Node>}, the children of a
+node one after the other, in the order of the moves
+(\cref{fig:tree-vector}): a node records the index of its first child and
+their number, and the search refers to nodes by their indices.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[cell/.style={draw, minimum width=1.25cm,
+      minimum height=0.6cm, font=\scriptsize, inner sep=1pt}, >=Stealth]
+    \foreach \i/\t/\c in {0/root/remgrey, 1/E/defblue, 2/N/defblue,
+        3/W/defblue, 4/E/pacgreen, 5/N/pacgreen, 6/S/pacgreen,
+        7/stay/pacgreen} {
+      \node[cell, fill=\c!12] (v\i) at (\i*1.25, 0) {\t};
+      \node[font=\scriptsize, below=0.05cm of v\i] {$\i$};
+    }
+    \draw[->] (v0.north) to[out=60, in=120] (v1.north);
+    \node[font=\scriptsize, above=0.45cm of v0.north east] {first $= 1$,
+      count $= 3$};
+    \draw[->] (v2.north) to[out=50, in=130] (v4.north);
+    \node[font=\scriptsize, above=0.75cm of v3.north] {first $= 4$,
+      count $= 4$};
+  \end{tikzpicture}
+  \caption{A tree in a vector. The root (index $0$) has three moves that
+    lead to different cells (E, N and W; indices $1$ to $3$). The child N
+    (index $2$) was expanded by a later simulation: its four children
+    (indices $4$ to $7$) follow at the end of the vector.}
+  \label{fig:tree-vector}
+\end{figure}
+
+The vector is given its final capacity before the search starts, so that
+it never moves its nodes in memory while it grows.
+
+\begin{proposition}{The size of the tree}{tree-size}
+  A search of $n$ simulations creates at most $1 + 5(n + 1)$ nodes: $506$
+  for $n = 100$.
+\end{proposition}
+
+\begin{proof}
+  Nodes are created only when a node is expanded: the root at the start,
+  then at most one node per simulation (its leaf, when it has no children
+  yet). That is at most $n + 1$ expansions. An expansion creates one child
+  per move leading to a different cell, at most $5$ (four directions and
+  staying). With the root itself: at most $1 + 5(n + 1)$.
+\end{proof}
+
+\section{Many games at once}
+\label{sec:driver}
+
+A game is itself a coroutine, \code{play\_game}: before each move it asks
+the network for the agent's move (a \emph{policy} request), and, when a
+ghost is near, awaits the search's choice. The driver,
+\code{play\_games}, plays the games $L$ at a time, in $L$ \emph{lanes}.
+
+\begin{algobox}{The driver (\code{play\_games}, $L$ lanes)}
+\begin{algorithmic}[1]
+  \State Start a game in each lane, and run it to its first request.
+  \While{some lane has a game}
+    \State Put the positions of the pending requests of all the lanes, in
+      the order of the lanes, in one batch.
+    \State Evaluate the batch (in calls of exactly $K$ positions, the last
+      one padded with zeros, if $K$ is given).
+    \State Probabilities $\gets$ softmax of the logits; values $\gets$
+      value $/$ reward scale (in float32).
+    \For{each lane}
+      \State Write the answer of its request: for a policy request, the
+        move of highest logit, or a move drawn with the game's own torch
+        generator when the agent samples; otherwise the probabilities and
+        values of its positions.
+      \State Resume its game; if the game has ended, store its record and
+        start the lane's next game.
+    \EndFor
+  \EndWhile
+\end{algorithmic}
+\end{algobox}
+
+The agent's move is sampled from its policy (the default of
+\code{pacman\_play.py}) only when no ghost is in the game (all eaten and none
+waiting in the house), which never happens in \code{v2}, whose eaten ghosts
+go back to the house, and happens often in \code{v1}. Each game has
+its own torch generator, seeded as in \code{pacman\_batch.py}, and the draw
+is made as the class \code{Categorical} of \code{torch.distributions} makes
+it.
+
+The number $K$ of positions per call (\code{chunk}) is the condition of the
+check. By \cref{rem:same-batch}, the outputs of a position depend, in their
+last digits, on the size of the batch it is evaluated in. With calls of
+exactly $K$ positions, the size never changes; the outputs of a position
+were then observed not to depend on the other positions of its call (this is
+not guaranteed by PyTorch, and the checks below would detect it). The games
+of the engine and those of \code{pacman\_batch.py} with the same $K$ are
+then the same games, however many are played at once and in whatever order
+their positions are put in the batches. Without $K$, the games are as good,
+but not bit for bit those of Python.
+
+Python starts the games (\code{cpp/play.py}): it draws the start position
+from the agent's weights and seeds the game as \code{pacman\_batch.py} does,
+then hands the game to the engine with its generator's state, which plays it
+to its end. \code{Tools/mcts\_eval.py -{}-engine cpp} plays the evaluations of
+the first course this way.
+
+\section{The checks}
+\label{sec:search-check}
+
+\begin{itemize}[nosep]
+  \item \emph{Searches.} From $40$ positions of games played by the agent
+    (a ghost near, more than one move), the engine's search and
+    \code{MCTS.search} ($100$ simulations, horizon $10$, one evaluation per
+    request in both) gave the same visits, the same $Q$ and the same priors,
+    bit for bit; the same for $40$ positions with the learnt ghost model, and
+    for $15$ positions with waves of $16$ simulations.
+  \item \emph{Games with the search.} $6$ games with the exact ghosts and
+    $6$ with the learnt model ($10$ simulations, $3$ games at once, calls of
+    $4$ positions): the same games as \code{pacman\_batch.run\_jobs}, with
+    the same numbers of searches ($1352$ and $1014$) and of moves changed by
+    the search ($53$ and $56$).
+  \item \emph{Games of the agent alone.} $40$ games of \code{v2} and $40$ of
+    \code{v1} ($8$ at once, calls of $8$ positions), the latter with the
+    sampled moves: the same games.
+\end{itemize}
+\code{tests/test\_cpp.py} repeats smaller versions of these checks.
+
+\begin{remark}{A bug found in the Python code}{cache-bug}
+  The first run of the checks of \code{v1} and \code{v2} in one process
+  crashed. The Python code keeps several tables computed once per board (the
+  ghosts' moves from each cell, their shortest paths, the planes of the
+  walls) in dictionaries keyed by the board's \code{id}. Python gives the id
+  of a freed object to new objects: once a \code{v1} game was freed, a new
+  \code{v2} game got the id of its table of moves, and with it the \code{v1}
+  entries. In a test, $14$ of the $163$ free cells of \code{v2} then got the
+  ghosts' moves of the same cell of \code{v1}; the engine, given these moves
+  for its \code{v2} board, read outside it, while the Python game would have
+  used them without an error. The fix (\code{board\_key} in
+  \code{pacman\_maps.py}) gives each board a key that is never reused, and
+  removes a board's entries when the board is freed. The trainings and the
+  evaluations play one game, \code{v1} or \code{v2}, per process, so their
+  boards all have the same tables and their results were not affected.
+\end{remark}
+
+\section{The speed}
+\label{sec:search-speed}
+
+\Cref{tab:search-speed} and \cref{fig:search-speed} give the time of a
+search on one CPU core (one thread), with the learnt ghost model, in games
+of $30$ moves (\code{Tools/cpp\_speed.py}).
+
+\begin{table}[ht]
+  \centering
+  \small
+  \begin{tabular}{@{}lrrrr@{}}
+    \toprule
+    & games at once & per search & network & rest \\
+    \midrule
+    Python (\cref{fig:profile}) & $1$ & $1.98$ s & $1.39$ s & $0.59$ s \\
+    C++ & $1$ & $1.13$ s & $1.10$ s & $0.031$ s \\
+    C++ & $16$ & $0.56$ s & $0.54$ s & $0.013$ s \\
+    C++ & $64$ & $0.51$ s & $0.49$ s & $0.016$ s \\
+    \bottomrule
+  \end{tabular}
+  \caption{Seconds per search ($100$ simulations, horizon $10$, the learnt
+    ghost model) on one CPU core. ``Rest'' is everything but the network:
+    the simulation of the game, the images and the tree.}
+  \label{tab:search-speed}
+\end{table}
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=5cm, y=0.75cm]
+    \foreach \y/\lab/\n/\r in {3/{Python, 1 game}/1.39/0.59,
+        2/{C++, 1 game}/1.096/0.031, 1/{C++, 16 games}/0.542/0.013,
+        0/{C++, 64 games}/0.492/0.016} {
+      \fill[defblue!60] (0,\y) rectangle (\n,\y+0.6);
+      \fill[propamber!70] (\n,\y) rectangle (\n+\r,\y+0.6);
+      \draw (0,\y) rectangle (\n+\r,\y+0.6);
+      \node[left, font=\scriptsize] at (0,\y+0.3) {\lab};
+    }
+    \node[white, font=\scriptsize] at (0.695,3.3) {network $1.39$ s};
+    \node[font=\scriptsize] at (1.685,3.3) {rest $0.59$ s};
+    \node[font=\scriptsize, right] at (1.127,2.3) {rest $0.03$ s};
+    \foreach \t in {0,0.5,1,1.5,2} {
+      \draw (\t,-0.1) -- (\t,-0.25) node[below, font=\scriptsize] {$\t$};
+    }
+    \node[below, font=\small] at (1,-0.75) {seconds per search};
+  \end{tikzpicture}
+  \caption{The time of a search on one CPU core, the network in blue and the
+    rest in amber: in C++ the rest almost disappears (the amber of the three
+    C++ bars is $0.031$, $0.013$ and $0.016$ s wide), and what is left is the
+    network, which batching makes cheaper.}
+  \label{fig:search-speed}
+\end{figure}
+
+The rest went from $0.59$ s to $0.016$ s per search, $37$ times less: the
+simulation of the game and the bookkeeping of the tree, which were $30\%$ of
+a search in Python, are now $3\%$. On a CPU, the network is all that is
+left: $0.49$ s per search with $64$ games at once, a total speed-up of
+$1.98 / 0.51 \approx 3.9$, against $1.98 / 0.96 \approx 2.1$ for the Python
+code with $16$ games at once ($0.96$ s on the same core). On Kaggle, the
+Python code took $1.84$ s per search with one game, and the network on the
+GPU $0.07$ s per search with $32$ games at once (\cref{pac:amdahl-pacman}):
+with the rest in C++, a search should take about $0.1$ s, nearly $20$ times
+less. \code{Tools/cpp\_speed\_kaggle.ipynb} measures it.

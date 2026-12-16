@@ -7,7 +7,7 @@ Created on Sat Apr 27 20:53:00 2024
 """
 
 from pacman_conf import Pos
-from pacman_maps import PacmanMap
+from pacman_maps import PacmanMap, board_cache, board_key
 import math
 import numpy as np
 from typing import List
@@ -17,7 +17,7 @@ import heapq
 from enum import Enum
 
 # Shortest paths of the chasing ghosts, by (maze, start, destination) (see PacmanGhost._find_path_to)
-_PATH_CACHE = {}
+_PATH_CACHE = board_cache()
 
 class EdibleGhostBehaviors(Enum):
     FLEE_SLOW = 1
@@ -142,7 +142,7 @@ class PacmanGhost:
         # The shortest path depends only on the maze, the ghost's cell and Pacman's cell: it is
         # computed once for each (start, destination) pair (the searches, which simulate the
         # game many times, ask for the same paths again and again)
-        key = (id(self.map), tuple(int(c) for c in self.pos), tuple(int(c) for c in dest))
+        key = (board_key(self.map), tuple(int(c) for c in self.pos), tuple(int(c) for c in dest))
         path = _PATH_CACHE.get(key)
         if path is None:
             path = a_star_search(dest)
@@ -249,7 +249,7 @@ class PacmanGhost:
 
 
 # Candidate cells of the ghosts, by (board, cell): computed once (see PacmanGhost.move)
-_MOVES_CACHE = {}
+_MOVES_CACHE = board_cache()
 
 
 def _cell_moves(env, pos):
@@ -258,12 +258,13 @@ def _cell_moves(env, pos):
     original implementation (a set of the cells of env.map_actions, made into an array), with
     the displacement of each move and whether it is staying.
     '''
-    key = (id(env.map_actions), int(pos[0]), int(pos[1]))
+    key = (board_key(env.map), int(pos[0]), int(pos[1]))
     out = _MOVES_CACHE.get(key)
-    if out is None:
-        moves = np.asarray(list(set(map(tuple, env.map_actions[pos[0], pos[1]]))))
-        deltas = [(int(m[0]) - key[1], int(m[1]) - key[2]) for m in moves]
-        stays = [d == (0, 0) for d in deltas]
-        out = (moves, deltas, stays)
-        _MOVES_CACHE[key] = out
+    if out is not None:
+        return out
+    moves = np.asarray(list(set(map(tuple, env.map_actions[pos[0], pos[1]]))))
+    deltas = [(int(m[0]) - key[1], int(m[1]) - key[2]) for m in moves]
+    stays = [d == (0, 0) for d in deltas]
+    out = (moves, deltas, stays)
+    _MOVES_CACHE[key] = out
     return out

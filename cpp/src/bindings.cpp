@@ -6,7 +6,9 @@
 #include "board.hpp"
 #include "game.hpp"
 #include "ghost_model.hpp"
+#include "mcts.hpp"
 #include "net.hpp"
+#include "play.hpp"
 #include "random.hpp"
 
 namespace py = pybind11;
@@ -187,4 +189,78 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
             g.ghosts = ghosts_from_py(d["ghosts"]); g.dead_ghosts = ghosts_from_py(d["dead_ghosts"]);
             g.house_ghosts = ghosts_from_py(d["house_ghosts"]);
         });
+    py::class_<SearchConfig>(m, "SearchConfig")
+        .def(py::init<>())
+        .def_readwrite("n_simulations", &SearchConfig::n_simulations)
+        .def_readwrite("horizon", &SearchConfig::horizon)
+        .def_readwrite("radius", &SearchConfig::radius)
+        .def_readwrite("batch", &SearchConfig::batch)
+        .def_readwrite("c_puct", &SearchConfig::c_puct)
+        .def_readwrite("value_scale", &SearchConfig::value_scale)
+        .def_readwrite("virtual_loss", &SearchConfig::virtual_loss)
+        .def_readwrite("gamma", &SearchConfig::gamma);
+
+    py::class_<PlayConfig>(m, "PlayConfig")
+        .def(py::init<>())
+        .def_readwrite("n_frames", &PlayConfig::n_frames)
+        .def_readwrite("stochastic", &PlayConfig::stochastic)
+        .def_readwrite("max_moves", &PlayConfig::max_moves)
+        .def_readwrite("reward_scale", &PlayConfig::reward_scale)
+        .def_readwrite("chunk", &PlayConfig::chunk)
+        .def_readwrite("lanes", &PlayConfig::lanes);
+
+    // One search from 'game' (frames: the agent's last images, the oldest first); returns
+    // {move: (visits, Q, prior)} as MCTS.search, and the search's counters.
+    m.def("search", [](const Network& net, const Game& game, const std::vector<py::array_t<float>>& frames,
+                       const SearchConfig& cfg, std::shared_ptr<GhostModel> model, double reward_scale,
+                       int chunk) {
+        Frames fr(static_cast<int>(frames.size()), std::vector<float>(frames[0].data(), frames[0].data() + frames[0].size()));
+        for (std::size_t k = 1; k < frames.size(); ++k)
+            fr.push(std::vector<float>(frames[k].data(), frames[k].data() + frames[k].size()));
+        Search search(cfg, model);
+        std::vector<MoveStats> stats;
+        {
+            py::gil_scoped_release release;
+            stats = search_alone(net, search, game, fr, static_cast<int>(frames.size()), reward_scale, chunk);
+        }
+        py::dict out;
+        for (const MoveStats& st : stats)
+            out[py::int_(st.move)] = py::make_tuple(st.visits, st.q.v, st.prior.v);
+        return out;
+    }, py::arg("net"), py::arg("game"), py::arg("frames"), py::arg("config"), py::arg("model").none(true),
+       py::arg("reward_scale"), py::arg("chunk") = 0);
+
+    // Play the games (a list of (Game, torch generator state or None)), config.lanes at a time;
+    // search: a SearchConfig, or None for the agent alone. Returns (records, counters).
+    m.def("play_games", [](const Network& net, const py::list& starts, const PlayConfig& cfg,
+                           std::optional<SearchConfig> search, std::shared_ptr<GhostModel> model) {
+        std::vector<GameStart> games;
+        for (const auto& item : starts) {
+            const auto t = item.cast<py::tuple>();
+            GameStart gs{t[0].cast<Game>(), {}};
+            if (!t[1].is_none()) gs.torch_state = t[1].cast<torch::Tensor>();
+            games.push_back(std::move(gs));
+        }
+        std::vector<GameRecord> recs;
+        PlayStats st;
+        {
+            py::gil_scoped_release release;
+            recs = play_games(net, std::move(games), cfg, search, model, &st);
+        }
+        py::list out;
+        for (const GameRecord& r : recs) {
+            py::dict d;
+            d["dead"] = r.dead; d["aborted"] = r.aborted; d["died_on_pacman_move"] = r.died_on_pacman_move;
+            d["n_ghosts_in_game"] = r.n_ghosts_in_game; d["n_eaten_power_cookies"] = r.n_eaten_power_cookies;
+            d["moves"] = r.moves; d["cumulated_reward"] = r.cumulated_reward;
+            d["power_before"] = r.power_before; d["actions"] = r.actions;
+            d["searches"] = r.searches; d["changed"] = r.changed;
+            out.append(d);
+        }
+        py::dict stats;
+        stats["calls"] = st.calls; stats["positions"] = st.positions;
+        stats["net_seconds"] = st.net_seconds; stats["seconds"] = st.seconds;
+        return py::make_tuple(out, stats);
+    }, py::arg("net"), py::arg("starts"), py::arg("config"), py::arg("search").none(true),
+       py::arg("model").none(true));
 }

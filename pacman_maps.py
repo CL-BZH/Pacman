@@ -6,11 +6,44 @@ Created on Sat Apr 27 20:55:48 2024
 @author: chris
 """
 
+import itertools
+import weakref
 import numpy as np
 from matplotlib import pyplot as plt
 from matplotlib.colors import ListedColormap
 import matplotlib.patches as mpatches
 from typing import List
+
+# Keys of the caches computed once per board (the shortest paths, the ghosts' moves, the planes
+# of the images...). id() would not do: the id of a freed board can be given to a new board,
+# possibly of another game, which would then get the old board's entries. A board gets a token
+# that is never reused, and its entries are removed from the caches when it is freed.
+_board_tokens = itertools.count()
+_board_caches = []
+
+
+def board_cache():
+    '''A new cache whose keys are board_key(board) or tuples starting with it.'''
+    cache = {}
+    _board_caches.append(cache)
+    return cache
+
+
+def board_key(board):
+    '''The cache key of a board (a PacmanMap): the same for the same object, never reused.'''
+    entry = board.__dict__.get("_cache_key")
+    if entry is None or entry[1] != id(board):     # (a copy of a board gets its own key)
+        entry = (next(_board_tokens), id(board))
+        board._cache_key = entry
+        weakref.finalize(board, _forget_board, entry[0])
+    return entry[0]
+
+
+def _forget_board(token):
+    for cache in _board_caches:
+        for key in [k for k in cache if (k[0] if isinstance(k, tuple) else k) == token]:
+            del cache[key]
+
 
 class PacmanMap:
     '''

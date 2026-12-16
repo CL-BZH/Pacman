@@ -1,6 +1,6 @@
 # The C++ engine
 
-A port of the Pacman game (game v2) and of its Monte Carlo tree search from Python to C++, checked
+A port of the Pacman game (games v1 and v2) and of its Monte Carlo tree search from Python to C++, checked
 bit for bit against the Python code; explained step by step in the course
 [`../CourseCpp/pacman_cpp.pdf`](../CourseCpp/pacman_cpp.pdf).
 
@@ -10,7 +10,7 @@ are needed; the first build takes about half a minute):
     from cpp.build import load
     pacman_cpp = load()
 
-Done so far:
+The parts:
 * `src/board.hpp`, `board.cpp`: the board, the maze distances and the ghosts' A* search
   (`Board.dist`, `Board.astar_path`, `Board.chase_step`);
 * `src/random.hpp`: numpy's legacy random generator (`Random`: `seed`, `random`, `randint`,
@@ -22,6 +22,27 @@ Done so far:
 * `src/ghost_model.hpp`, `ghost_model.cpp`: the learnt ghost model (`GhostModel`, made by
   `bridge.make_ghost_model`; `Game.set_ghost_model` makes the ghosts of a game move by it);
 * `src/net.hpp`, `net.cpp`: the actor-critic network with LibTorch (`Network(state_dict, device)`,
-  `forward`), PyTorch's outputs bit for bit for the same batch.
+  `forward`), PyTorch's outputs bit for bit for the same batch;
+* `src/steps.hpp`: `Steps<T>`, a C++20 coroutine that stops at each request for the network (the
+  Python generators of `pacman_mcts.py` and `pacman_play.py`);
+* `src/pyfloat.hpp`: `PyFloat`, a number with numpy's type (Python float or float32), so that the
+  search rounds as the Python code does;
+* `src/mcts.hpp`, `mcts.cpp`: the search (`Search.search`, `select_action`; `search(...)` from
+  Python), the statistics of `MCTS.search` bit for bit;
+* `src/play.hpp`, `play.cpp`: whole games, many at once, their positions evaluated together
+  (`play_games`); `play.py` starts the games in Python as `pacman_batch.py` does and hands them to
+  the engine:
 
-Checks: `python3 -m pytest tests/test_cpp.py -q` (skipped if the module cannot be built).
+      from cpp.play import CppPlayer
+      player = CppPlayer(agent, ghost_model="learned", ghost_model_file="Trainings/ghost_model_v2.npz",
+                         lanes=64, chunk=None, device="cuda")
+      records = player.play([range(0, 10), range(10, 20)], base_seed=16001)
+
+  With the same `chunk` as `pacman_batch.Evaluator`, the games are those of the Python code, bit
+  for bit. `Tools/mcts_eval.py --engine cpp` plays the evaluations with it.
+
+Not ported: the estimated ghost model of the search (`--mcts-ghosts estimated`) and the DQN agent's
+RGB images.
+
+Checks: `python3 -m pytest tests/test_cpp.py -q` (skipped if the module cannot be built). Speed:
+`python3 Tools/cpp_speed.py` (`Tools/cpp_speed_kaggle.ipynb` on a Kaggle GPU).

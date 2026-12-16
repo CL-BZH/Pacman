@@ -1,0 +1,90 @@
+'''
+Games played by the C++ engine: the agent alone or with the search (MCTS), many games at once.
+Python starts each game (its seed, the start position chosen from the agent's weights, as
+pacman_batch.games_job does); the C++ engine plays it to its end.
+
+    from cpp.play import CppPlayer
+    player = CppPlayer(agent, ghost_model="exact", sims=100, lanes=32, chunk=32)
+    records = player.play([range(0, 10), range(10, 20)], base_seed=16001)
+
+The records are those of pacman_batch.games_job (lost, aborted, ghosts, power_cookies, cause,
+moves) with the moves played and the search's counters of each game.
+'''
+import numpy as np
+import torch
+
+from cpp.build import load
+from cpp import bridge
+
+
+class CppPlayer:
+    def __init__(self, agent, ghost_model=None, ghost_model_file=None, sims=100, horizon=10,
+                 batch=1, lanes=32, chunk=None, device="cpu", stochastic=True, max_moves=800):
+        '''
+        agent: the A2C agent (its network and its environment).
+        ghost_model: None (the agent alone), "exact" or "learned" (ghost_model_file: its .npz).
+        sims, horizon, batch: as pacman_mcts.MCTS. lanes: games at once. chunk: positions per
+        network call (padded; None: one call per batch of requests). device: of the network.
+        stochastic: the moves sampled when no ghost is in the game (pacman_play's default).
+        '''
+        self.pc = load()
+        self.agent = agent
+        sd = {k: v.detach().cpu() for k, v in agent.A2C.a2c_net.state_dict().items()}
+        self.net = self.pc.Network(sd, device)
+        self.model = None
+        if ghost_model == "learned":
+            from ghost_model import GhostModel
+            self.model = bridge.make_ghost_model(self.pc, GhostModel.load(ghost_model_file))
+        elif ghost_model not in (None, "exact"):
+            raise ValueError(f"The C++ search has no ghost model '{ghost_model}'")
+        self.search = None
+        if ghost_model is not None:
+            s = self.pc.SearchConfig()
+            s.n_simulations, s.horizon, s.batch = sims, horizon, batch
+            s.gamma = float(agent.A2C.gamma)
+            self.search = s
+        c = self.pc.PlayConfig()
+        c.n_frames, c.stochastic, c.max_moves = agent.n_frames, stochastic, max_moves
+        c.reward_scale = float(agent.A2C.reward_scale)
+        c.chunk, c.lanes = chunk or 0, lanes
+        self.config = c
+        self.stats = {"calls": 0, "positions": 0, "net_seconds": 0., "seconds": 0.}
+
+    def starts(self, jobs, base_seed):
+        '''
+        The games of 'jobs' (lists of game numbers i, seeds base_seed + i) after their start,
+        as games_job starts them: the start-position weights reset at each job.
+        '''
+        from pacman_play import set_seed
+        agent, env = self.agent, self.agent.pacman_envs[0]
+        out = []
+        for games in jobs:
+            agent.weights = np.ones_like(agent.weights)
+            for i in games:
+                set_seed(base_seed + i)
+                torch_state = torch.get_rng_state() if self.config.stochastic else None
+                agent.reset_episode()
+                out.append((bridge.game_from_env(self.pc, env), torch_state))
+        return out
+
+    def play(self, jobs, base_seed):
+        '''Play the games of 'jobs'; their records, in the order of the jobs.'''
+        from pacman_play import loss_cause
+        jobs = [list(j) for j in jobs]
+        recs, stats = self.pc.play_games(self.net, self.starts(jobs, base_seed), self.config,
+                                         self.search, self.model)
+        for k in self.stats:
+            self.stats[k] += stats[k]
+        out = []
+        k = 0
+        for games in jobs:
+            for i in games:
+                r = recs[k]
+                k += 1
+                cause = loss_cause(r["power_before"], r["died_on_pacman_move"]) if r["dead"] else None
+                out.append({"game": i + 1, "seed": base_seed + i, "lost": r["dead"],
+                            "aborted": r["aborted"], "ghosts": r["n_ghosts_in_game"],
+                            "power_cookies": r["n_eaten_power_cookies"], "cause": cause,
+                            "moves": r["moves"], "actions": r["actions"],
+                            "searches": r["searches"], "changed": r["changed"]})
+        return out

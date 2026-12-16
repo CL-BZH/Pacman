@@ -1,0 +1,203 @@
+#include "mcts.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <limits>
+
+namespace pacman {
+
+std::vector<float> observation(const Game& game) {
+    const Board& b = game.board();
+    std::vector<float> img(static_cast<std::size_t>(game.n_planes()) * (b.rows() - 2) * (b.columns() - 2));
+    game.feature_image(img.data());
+    return img;
+}
+
+std::vector<int> Search::moves(const Game& game) {
+    std::vector<int> out;
+    std::vector<Cell> targets;
+    for (int a = 0; a < kActions; ++a) {
+        const Cell t = game.target(a);
+        if (std::find(targets.begin(), targets.end(), t) == targets.end()) {
+            targets.push_back(t);
+            out.push_back(a);
+        }
+    }
+    return out;
+}
+
+bool Search::ghost_near(const Game& game) const {
+    for (const Ghost& g : game.ghosts)
+        if (std::abs(game.pacman.r - g.pos.r) + std::abs(game.pacman.c - g.pos.c) <= config_.radius)
+            return true;
+    return false;
+}
+
+namespace {
+
+using F = PyFloat;
+
+// A node of the tree: the statistics of the move that leads to it (N, W, P) and its children,
+// tree[first] to tree[first + count - 1] (count 0: not expanded), in the order of the moves.
+struct Node {
+    int N = 0;
+    F W = F::py(0.);
+    F P = F::py(1.);
+    int move = -1;
+    int first = -1;
+    int count = 0;
+};
+
+// The children of tree[idx]: the distinct moves, their priors the agent's probabilities
+// normalised over them (sum(probs[m] for m in moves) or 1.: a sum of float32 numbers).
+void expand(std::vector<Node>& tree, int idx, const Game& game, const float* probs) {
+    const std::vector<int> ms = Search::moves(game);
+    F total = F::py(0.);
+    for (int m : ms) total = total + F::np32(probs[m]);
+    if (total.v == 0.) total = F::py(1.);
+    tree[idx].first = static_cast<int>(tree.size());
+    tree[idx].count = static_cast<int>(ms.size());
+    for (int m : ms) {
+        Node n;
+        n.move = m;
+        n.P = F::np32(probs[m]) / total;
+        tree.push_back(n);
+    }
+}
+
+// A simulation of a wave: its game, its frames, its path from the root and its return.
+struct Sim {
+    Game game;
+    Frames frames;
+    std::vector<int> path;
+    std::vector<double> rewards;
+    F ret = F::py(0.);
+    double disc = 1.;
+};
+
+int argmax(const float* p, int n) {
+    int best = 0;
+    for (int i = 1; i < n; ++i)
+        if (p[i] > p[best]) best = i;
+    return best;
+}
+
+}  // namespace
+
+Steps<std::vector<MoveStats>> Search::search(Game real, Frames frames) {
+    const SearchConfig c = config_;
+    const int n = c.n_simulations;
+
+    // The seeds (np.random.randint(0, 2**31 - 1, size=n), the real generator then restored)
+    std::vector<std::uint32_t> seeds(n);
+    {
+        Random r = real.rng;
+        for (auto& s : seeds) s = static_cast<std::uint32_t>(r.randint(0, 2147483647));
+    }
+
+    std::vector<Node> tree;
+    tree.reserve(1 + static_cast<std::size_t>(kActions) * (n + 1));   // (no reallocation)
+    tree.push_back(Node{});
+    {
+        const Answer& a = co_await Ask{1, frames.state()};
+        expand(tree, 0, real, a.probs.data());
+    }
+
+    int done = 0;
+    while (done < n) {
+        // The descents of the wave, with virtual losses
+        std::vector<Sim> wave;
+        for (int k = done; k < std::min(done + c.batch, n); ++k) {
+            Sim s{real, frames, {0}, {}};
+            s.game.rng.seed_with(seeds[k]);
+            s.game.set_ghost_model(model_);
+            int node = 0;
+            while (!s.game.end && tree[node].count > 0) {
+                const double sq = std::sqrt(static_cast<double>(tree[node].N + 1));
+                int best = -1;
+                F best_score = F::py(-std::numeric_limits<double>::infinity());
+                for (int i = tree[node].first; i < tree[node].first + tree[node].count; ++i) {
+                    const Node& ch = tree[i];
+                    const F q = ch.N ? ch.W / F::py(ch.N) / F::py(c.value_scale) : F::py(0.);
+                    const F sc = q + F::py(c.c_puct) * ch.P * F::py(sq) / F::py(1 + ch.N);
+                    if (sc > best_score) {
+                        best = i;
+                        best_score = sc;
+                    }
+                }
+                tree[best].N += 1;
+                tree[best].W = tree[best].W - F::py(c.virtual_loss);
+                tree[node].N += 1;
+                s.rewards.push_back(s.game.step(tree[best].move));
+                if (!s.game.end) s.frames.push(observation(s.game));
+                node = best;
+                s.path.push_back(node);
+            }
+            wave.push_back(std::move(s));
+        }
+        done += static_cast<int>(wave.size());
+
+        // The rollouts of the wave, their evaluations together
+        std::vector<int> active;
+        for (int i = 0; i < static_cast<int>(wave.size()); ++i)
+            if (!wave[i].game.end) active.push_back(i);
+        for (int h = 0; h <= c.horizon && !active.empty(); ++h) {
+            std::vector<float> states;
+            for (int i : active) wave[i].frames.append_to(states);
+            const Answer& a = co_await Ask{static_cast<int>(active.size()), std::move(states)};
+            std::vector<int> still;
+            for (std::size_t j = 0; j < active.size(); ++j) {
+                Sim& s = wave[active[j]];
+                const float* p = a.probs.data() + j * kActions;
+                const int leaf = s.path.back();
+                if (h == 0 && tree[leaf].count == 0) expand(tree, leaf, s.game, p);
+                if (h == c.horizon) {
+                    s.ret = s.ret + F::py(s.disc) * F::np32(a.values[j]);
+                    continue;
+                }
+                const double r = s.game.step(argmax(p, kActions));
+                s.ret = s.ret + F::py(s.disc) * F::py(r);
+                s.disc *= c.gamma;
+                if (!s.game.end) {
+                    s.frames.push(observation(s.game));
+                    still.push_back(active[j]);
+                }
+            }
+            active = std::move(still);
+        }
+
+        // The backups (the virtual losses removed)
+        for (Sim& s : wave) {
+            F g = s.ret;
+            for (std::size_t d = s.path.size() - 1; d >= 1; --d) {
+                g = F::py(s.rewards[d - 1]) + F::py(c.gamma) * g;
+                Node& nd = tree[s.path[d]];
+                nd.W = nd.W + (g + F::py(c.virtual_loss));
+            }
+        }
+    }
+    ++n_searches;
+
+    std::vector<MoveStats> out;
+    for (int i = tree[0].first; i < tree[0].first + tree[0].count; ++i) {
+        const Node& ch = tree[i];
+        out.push_back({ch.move, ch.N, ch.W / F::py(std::max(1, ch.N)), ch.P});
+    }
+    co_return out;
+}
+
+Steps<int> Search::select_action(Game real, Frames frames, int agent_action) {
+    if (real.ghosts.empty() || !ghost_near(real)) co_return agent_action;
+    if (moves(real).size() == 1) co_return agent_action;
+    const std::vector<MoveStats> stats = co_await search(real, frames);
+    // max(stats, key=(visits, Q)): the first of the best
+    const MoveStats* best = &stats[0];
+    for (const MoveStats& s : stats)
+        if (s.visits > best->visits || (s.visits == best->visits && s.q > best->q)) best = &s;
+    if (real.target(best->move) == real.target(agent_action)) co_return agent_action;
+    ++n_changed;
+    co_return best->move;
+}
+
+}  // namespace pacman

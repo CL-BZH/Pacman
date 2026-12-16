@@ -237,3 +237,80 @@ def test_network(pc):
                 l1, v1 = net(S[k:k + B])
                 l2, v2 = cnet.forward(S[k:k + B])
                 assert torch.equal(l1, l2) and torch.equal(v1, v2)
+
+
+def _agent(game, ckpt):
+    import contextlib, io
+    from pacman_training import GAMES
+    from pacman_env import PacmanEnvironment
+    from pacman_agents import A2C_PacmanAgent
+    env = PacmanEnvironment(GAMES[game])
+    with contextlib.redirect_stdout(io.StringIO()):
+        agent = A2C_PacmanAgent([env], n_frames=2)
+        agent.load(os.path.join(REPO, ckpt))
+    agent.A2C.a2c_net.eval()
+    return env, agent
+
+
+@pytest.mark.parametrize("kind", ["exact", "learned"])
+def test_search(pc, kind):
+    '''The search in C++ gives the statistics of MCTS.search (visits, Q, priors), bit for bit.'''
+    import torch
+    import pacman_play as pp
+    from pacman_mcts import MCTS
+    from cpp import bridge
+    env, agent = _agent("v2", "Trainings/A2C/PPO_v2/pacman_a2c_teacher.pth")
+    cnet = pc.Network({k: v.detach() for k, v in agent.A2C.a2c_net.state_dict().items()}, "cpu")
+    mf = os.path.join(REPO, "Trainings/ghost_model_v2.npz")
+    mcts = MCTS(agent, n_simulations=30, ghost_model=kind, ghost_model_file=mf if kind == "learned" else None)
+    cmodel = bridge.make_ghost_model(pc, mcts.learned) if kind == "learned" else None
+    cfg = pc.SearchConfig()
+    cfg.n_simulations, cfg.gamma = 30, agent.A2C.gamma
+    n = 0
+    state = pp.new_game(agent, 7)
+    while not env.end and n < 6:
+        if env.ghosts and mcts.ghost_near(env) and len(mcts._moves(env)) > 1:
+            game = bridge.game_from_env(pc, env)
+            frames = [f.copy() for f in agent.frame_stacks[0]]
+            a = mcts.search(env, agent.frame_stacks[0])
+            b = pc.search(cnet, game, frames, cfg, cmodel, agent.A2C.reward_scale, 0)
+            assert {m: (v[0], float(v[1]), float(v[2])) for m, v in a.items()} == b
+            n += 1
+        env.step(agent.actions[agent.select_action(state)[0]])
+        state = agent.observe(0)
+    assert n == 6
+
+
+def _games(game, ckpt, kind, n_games, sims, lanes, chunk):
+    '''The games of the C++ engine and of pacman_batch.run_jobs (same chunk), side by side.'''
+    import pacman_batch as pb
+    from pacman_training import GAMES
+    from pacman_mcts import MCTS
+    from cpp.play import CppPlayer
+    env, agent = _agent(game, ckpt)
+    jobs = [range(k, min(k + 2, n_games)) for k in range(0, n_games, 2)]
+    c = CppPlayer(agent, ghost_model=kind, sims=sims, lanes=lanes, chunk=chunk).play(jobs, 16001)
+    factory = None if kind is None else (lambda a: MCTS(a, n_simulations=sims, ghost_model=kind))
+    players = [pb.lane_player(GAMES[game], agent, factory) for _ in range(lanes)]
+    res = dict(pb.run_jobs(players[:len(jobs)], [pb.games_job(j, 16001) for j in jobs],
+                           pb.Evaluator(agent.A2C.a2c_net, "cpu", chunk), agent.A2C.reward_scale))
+    p = [r for j in range(len(jobs)) for r in res[j][0]]
+    keys = ("lost", "aborted", "ghosts", "power_cookies", "cause", "moves")
+    assert [{k: r[k] for k in keys} for r in c] == [{k: r[k] for k in keys} for r in p]
+    counters = [tuple(res[j][1]) for j in range(len(jobs))]
+    assert [(c[2 * j]["searches"] + (c[2 * j + 1]["searches"] if 2 * j + 1 < len(c) else 0),
+             c[2 * j]["changed"] + (c[2 * j + 1]["changed"] if 2 * j + 1 < len(c) else 0))
+            for j in range(len(jobs))] == counters
+    return c
+
+
+def test_games_v1_sampled(pc):
+    '''Whole games of the agent alone on v1, where all the ghosts are often eaten (sampled moves).'''
+    c = _games("v1", "Trainings/A2C/PPO_1/pacman_a2c_final.pth", None, 8, 0, 4, 4)
+    assert sum(r["moves"] for r in c) > 500
+
+
+def test_games_with_search(pc):
+    '''Whole games with the search (exact ghosts, 10 simulations), several games at once.'''
+    c = _games("v2", "Trainings/A2C/PPO_v2/pacman_a2c_teacher.pth", "exact", 2, 4, 2, 4)
+    assert sum(r["searches"] for r in c) > 50

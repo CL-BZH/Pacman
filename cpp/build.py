@@ -7,16 +7,33 @@ ninja (pip install ninja). The first build takes about a minute; later imports a
     pacman_cpp = load()
 '''
 import os
+import subprocess
 from torch.utils.cpp_extension import load as _load
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SOURCES = ["board.cpp", "game.cpp", "ghost_model.cpp", "net.cpp", "bindings.cpp"]
+SOURCES = ["board.cpp", "game.cpp", "ghost_model.cpp", "net.cpp", "mcts.cpp", "play.cpp",
+           "bindings.cpp"]
 
 
 def load(verbose=False):
     return _load(name="pacman_cpp", sources=[os.path.join(HERE, "src", s) for s in SOURCES],
-                 extra_cflags=["-O3", "-std=c++20", "-ffp-contract=off"],
+                 extra_cflags=["-O3", "-std=c++20", "-ffp-contract=off"] + _coroutine_flag(),
                  build_directory=_build_dir(), verbose=verbose)
+
+
+def _coroutine_flag():
+    '''GCC 10 needs -fcoroutines for the coroutines of C++20 (later versions enable them with
+    -std=c++20).'''
+    try:
+        out = subprocess.run([os.environ.get("CXX", "c++"), "--version"], capture_output=True,
+                             text=True).stdout
+        version = subprocess.run([os.environ.get("CXX", "c++"), "-dumpversion"], capture_output=True,
+                                 text=True).stdout.strip()
+        if "clang" not in out.lower() and version.split(".")[0] == "10":
+            return ["-fcoroutines"]
+    except OSError:
+        pass
+    return []
 
 
 def _build_dir():

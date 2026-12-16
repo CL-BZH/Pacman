@@ -43,16 +43,17 @@ How the ghosts move in the simulations ('ghost_model'):
 import numpy as np
 import torch
 from collections import deque
+from pacman_maps import board_cache, board_key
 from pacman_agents import A2C_PacmanAgent, DQN_PacmanAgent
 
 
-_NEIGHBOURS = {}
+_NEIGHBOURS = board_cache()
 
 
 def neighbour_cells(env, pos):
     '''Cells reachable from 'pos' in one move (including staying), without duplicates
     (computed once per board and cell; do not modify the returned list).'''
-    key = (id(env.map_actions), pos[0], pos[1])
+    key = (board_key(env.map), pos[0], pos[1])
     cells = _NEIGHBOURS.get(key)
     if cells is None:
         i, j = pos

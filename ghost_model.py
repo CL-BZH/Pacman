@@ -45,6 +45,7 @@ Usage: see Tools/ghost_model_train.py (record games, fit, report).
 '''
 import math
 import numpy as np
+from pacman_maps import board_cache, board_key
 from pacman_search import distance_table, neighbour_cells
 
 FEATURES = ("stay", "ahead", "back", "closer_before", "farther_before", "closer_after",
@@ -52,12 +53,12 @@ FEATURES = ("stay", "ahead", "back", "closer_before", "farther_before", "closer_
             "on_pacman_after")
 MAX_CELLS = 5   # a cell has at most 4 neighbours, plus staying
 
-_DISTANCES = {}
+_DISTANCES = board_cache()
 
 
 def distances(env):
     '''Maze distances dist[a][b] of the board, computed once per board.'''
-    key = id(env.map)
+    key = board_key(env.map)
     if key not in _DISTANCES:
         _DISTANCES[key] = distance_table(env)
     return _DISTANCES[key]
@@ -166,7 +167,7 @@ class GhostModel:
 
     def distribution(self, env, ghost_id, pos, heading, sit):
         '''(candidate cells, cumulative probabilities), cached.'''
-        key = (id(env.map), ghost_id, pos, heading, sit)
+        key = (board_key(env.map), ghost_id, pos, heading, sit)
         out = self._cache.get(key)
         if out is None:
             cells, X = features(env, pos, heading, sit)

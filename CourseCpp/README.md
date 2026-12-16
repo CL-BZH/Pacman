@@ -16,6 +16,7 @@ search do.
 | 5. The rules of the game | A game as a value, one move, the ghosts' moves, the planes given to the network, the bridge from Python |
 | 6. The ghosts' model | The learnt model, a Python reference that depended on the processor, the draw |
 | 7. The network with LibTorch | The actor-critic network, its mirror symmetry (with proof), the forward pass in C++, bit-exact agreement and speed |
+| 8. The search, many games at once | C++20 coroutines for a search that stops at each evaluation, the same random streams, numpy's float32 roundings (`PyFloat`), the tree in a vector, the driver of many games, the checks and the speed |
 
 Build: `latexmk -pdf pacman_cpp.tex`. The figures are made by `figures/make_figures.py`
 (from the repository's root).
