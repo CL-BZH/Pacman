@@ -27,6 +27,15 @@ def env():
     return PacmanEnvironment(GAMES["v2"])
 
 
+def on_cpu(agent):
+    '''The agent's network on the CPU (on a machine with a GPU, agent.load puts it there): the
+    checks compare it with the engine's network on the CPU, bit for bit.'''
+    import torch
+    agent.A2C.device = torch.device("cpu")
+    agent.A2C.a2c_net.to("cpu")
+    return agent
+
+
 def board_of(pc, env):
     m = env.map
     return pc.Board(m.rows, m.columns, [int(x) for x in m.map.reshape(-1)])
@@ -99,6 +108,7 @@ def lockstep(pc, game_name, checkpoint, n_games, seed0=0):
     with contextlib.redirect_stdout(io.StringIO()):
         agent = A2C_PacmanAgent([env], n_frames=2)
         agent.load(os.path.join(REPO, checkpoint))
+    on_cpu(agent)
     A = agent.actions
 
     def check(e, g):
@@ -181,6 +191,7 @@ def test_simulations_with_ghost_model(pc):
     with contextlib.redirect_stdout(io.StringIO()):
         agent = A2C_PacmanAgent([env], n_frames=2)
         agent.load(os.path.join(REPO, "Trainings/A2C/PPO_v2/pacman_a2c_teacher.pth"))
+    on_cpu(agent)
     model = gm.GhostModel.load(os.path.join(REPO, "Trainings/ghost_model_v2.npz"))
     cmodel = bridge.make_ghost_model(pc, model)
     moves = 0
@@ -221,6 +232,7 @@ def test_network(pc):
     with contextlib.redirect_stdout(io.StringIO()):
         agent = A2C_PacmanAgent([env], n_frames=2)
         agent.load(ckpt)
+    on_cpu(agent)
     cnet = pc.Network(dict(torch.load(ckpt, map_location="cpu")), "cpu")
     states = []
     for seed in range(3):
@@ -248,6 +260,7 @@ def _agent(game, ckpt):
     with contextlib.redirect_stdout(io.StringIO()):
         agent = A2C_PacmanAgent([env], n_frames=2)
         agent.load(os.path.join(REPO, ckpt))
+    on_cpu(agent)
     agent.A2C.a2c_net.eval()
     return env, agent
 

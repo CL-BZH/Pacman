@@ -88,6 +88,9 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         .def("binomial", &Random::binomial)
         .def("multinomial", &Random::multinomial);
 
+    m.def("set_multinomial_skips_zero", [](bool v) { Random::multinomial_skips_zero = v; });
+    m.def("multinomial_skips_zero", []() { return Random::multinomial_skips_zero; });
+
     py::class_<GhostModel, std::shared_ptr<GhostModel>>(m, "GhostModel")
         .def(py::init<int, int, std::vector<double>, std::vector<double>>(),
              py::arg("contexts"), py::arg("k"), py::arg("W"), py::arg("A"))

@@ -210,8 +210,24 @@ trial is left, and the last category gets the trials left.
 
 The number of draws depends on the outcome: a ghost that picks its first
 candidate cell uses one binomial draw, one that picks its last uses $d - 1$.
-And by \cref{pac:binomial-zero}, a category of probability $0$ still costs a
-draw. The port follows the same loop, so it uses exactly as many numbers.
+The port follows the same loop, so it uses exactly as many numbers, with
+one more detail, which depends on the version of numpy.
+
+\begin{remark}{A category of probability $0$}{multinomial-zero}
+  Up to version 2.4, numpy's multinomial skips the binomial draw of a
+  category whose probability $p_j / R_j$ is $0$ (it returns $0$ without a
+  draw); version 2.5 makes the draw, as \code{binomial(n, 0)} does
+  (\cref{pac:binomial-zero}). The port was written with numpy 2.5; its first
+  run on Kaggle, which had an earlier numpy, failed its tests from the first
+  multinomial draw with a category of probability $0$ ($[0, 1]$: two numbers
+  drawn by the engine, none by numpy). The engine now does as the installed
+  numpy does: when the module is loaded, \code{cpp/build.py} draws
+  \code{multinomial(1, [0, 1])} from a fresh generator, sees whether a number
+  was drawn, and sets the engine's rule accordingly. A consequence for the
+  Python code itself: the ghosts' moves draw multinomials with categories of
+  probability $0$, so the same seed can give different games with numpy 2.5
+  and with an earlier numpy.
+\end{remark}
 
 \section{The check}
 \label{sec:random-check}
@@ -225,4 +241,6 @@ time with a function chosen at random among \code{random()},
 Every draw is equal, and at the end the $624$ words and the position of the
 two generators are equal too. The binomial draws with $p = 0$ and $p = 1$,
 and the categories of probability $0$, are there because of
-\cref{pac:binomial-zero}.
+\cref{pac:binomial-zero,rem:multinomial-zero}. The same $15\,000$ draws were
+also compared with numpy 2.2, 2.3 and 2.4, the engine following each
+version's rule: equal.

@@ -1326,7 +1326,9 @@ network costs as much per position there in calls of 10.
 models, the search and the many games at once in C++, the network through LibTorch. It plays the
 same games as the Python code, bit for bit with the same calls (`--chunk`): 40 searches with each
 ghost model, 12 games with the search and 80 games of the agent alone were compared, and
-`tests/test_cpp.py` repeats smaller checks. `Tools/mcts_eval.py --engine cpp` plays the evaluations
+`tests/test_cpp.py` repeats smaller checks. (numpy's legacy multinomial changed in numpy 2.5: a
+category of probability 0 now costs a draw, which it did not up to 2.4; the engine follows the
+installed numpy, and the Python games themselves differ between the two.) `Tools/mcts_eval.py --engine cpp` plays the evaluations
 with it (configurations agent, exact and learned). On this computer's CPU (one core, learned
 model, games of 30 moves; `Tools/cpp_speed.py`):
 

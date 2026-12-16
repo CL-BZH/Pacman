@@ -78,6 +78,11 @@ public:
         return n - binomial_inversion(n, q);
     }
 
+    // How np.random.multinomial treats a category of probability 0: numpy up to 2.4 returns 0
+    // without a draw (random_binomial's shortcut); numpy 2.5 draws, as binomial(n, 0) does. Set
+    // from the installed numpy when the module is loaded (cpp/build.py).
+    static inline bool multinomial_skips_zero = false;
+
     // np.random.multinomial(n, p) (a binomial for each category but the last); returns the counts.
     std::vector<std::int64_t> multinomial(std::int64_t n, const std::vector<double>& p) {
         const std::size_t d = p.size();
@@ -85,7 +90,8 @@ public:
         double remaining_p = 1.0;
         std::int64_t dn = n;
         for (std::size_t j = 0; j + 1 < d; ++j) {
-            out[j] = binomial(dn, p[j] / remaining_p);
+            const double pj = p[j] / remaining_p;
+            out[j] = (multinomial_skips_zero && pj == 0.0) ? 0 : binomial(dn, pj);
             dn -= out[j];
             if (dn <= 0) break;
             remaining_p -= p[j];
