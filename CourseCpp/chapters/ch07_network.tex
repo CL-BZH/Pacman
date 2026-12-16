@@ -1,0 +1,178 @@
+\chapter{The network with LibTorch}
+\label{ch:network}
+
+The search asks the network, about a thousand times per search, for the
+policy and the value of a position. The engine calls it through LibTorch,
+the C++ library on which PyTorch is built (Chen and Gupta, \emph{Deep
+Learning with C++}, chapters 4 to 6). This chapter writes the network's
+forward pass in C++ (\code{cpp/src/net.hpp}, \code{net.cpp}), loads the
+weights of a PyTorch checkpoint into it, and checks that it computes exactly
+what PyTorch computes.
+
+\section{The network}
+\label{sec:net}
+
+The agent of game \code{v2} sees the last two positions, each as the $8$
+planes of \cref{def:planes}: its input is $16$ planes of $15 \times 17$
+numbers (\cref{fig:network}).
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[box/.style={draw, rounded corners, align=center,
+      font=\scriptsize, minimum height=1cm, inner sep=3pt}, >=Stealth,
+      node distance=0.3cm]
+    \node[box, fill=remgrey!10] (in) {input\\ $16 \times 15 \times 17$};
+    \node[box, fill=defblue!8, right=of in] (c1) {conv $3 \times 3$\\
+      $32$, ReLU};
+    \node[box, fill=defblue!8, right=of c1] (c2) {conv $3 \times 3$\\
+      $64$, ReLU};
+    \node[box, fill=defblue!8, right=of c2] (c3) {conv $3 \times 3$\\
+      $32$, ReLU};
+    \node[box, fill=defblue!8, right=of c3] (fc) {flatten $8160$\\
+      linear $256$, ReLU};
+    \node[box, fill=pacgreen!10, above right=0.05cm and 0.4cm of fc] (pi)
+      {policy\\ $5$ logits};
+    \node[box, fill=propamber!12, below right=0.05cm and 0.4cm of fc] (v)
+      {value\\ $1$};
+    \foreach \a/\b in {in/c1, c1/c2, c2/c3, c3/fc} \draw[->] (\a) -- (\b);
+    \draw[->] (fc.east) -- (pi.west);
+    \draw[->] (fc.east) -- (v.west);
+  \end{tikzpicture}
+  \caption{The actor-critic network of \code{v2} (\code{ActorCriticCNN} in
+    \code{neural\_net.py}): three $3 \times 3$ convolutions that keep the
+    $15 \times 17$ resolution (padding $1$), a hidden layer of $256$, and two
+    heads; $2\,132\,358$ parameters.}
+  \label{fig:network}
+\end{figure}
+
+The number of parameters adds up layer by layer (weights, then biases):
+the convolutions have $16 \cdot 32 \cdot 9 + 32 = 4640$,
+$32 \cdot 64 \cdot 9 + 64 = 18\,496$ and $64 \cdot 32 \cdot 9 + 32 =
+18\,464$; the hidden layer takes the $32 \cdot 15 \cdot 17 = 8160$ outputs of
+the last convolution and has $8160 \cdot 256 + 256 = 2\,089\,216$; the policy
+head $256 \cdot 5 + 5 = 1285$ and the value head $256 + 1 = 257$. The total
+is $2\,132\,358$, of which $98\%$ in the hidden layer.
+
+\section{The mirror}
+\label{sec:mirror}
+
+The board of \code{v2} is symmetric left to right, and so is the game. The
+network is made exactly symmetric: it evaluates the position and its mirror
+image, and averages.
+
+\begin{definition}{The symmetric network}{symmetric-net}
+  Let $\mu$ map a position to its mirror image (each plane flipped left to
+  right), $M$ be the permutation of the actions under the mirror (east and
+  west exchanged; north, south and staying unchanged), and $(f(s), v(s))$
+  the logits and value of the network's trunk and heads for the position
+  $s$. The symmetric network returns
+  \[
+    \bar f(s) = \tfrac{1}{2}\big(f(s) + M f(\mu(s))\big), \qquad
+    \bar v(s) = \tfrac{1}{2}\big(v(s) + v(\mu(s))\big),
+  \]
+  where $M f$ is the vector $f$ with its entries permuted by $M$.
+\end{definition}
+
+\begin{proposition}{The symmetric network is equivariant}{equivariant}
+  For every position $s$: $\bar f(\mu(s)) = M \bar f(s)$ and
+  $\bar v(\mu(s)) = \bar v(s)$. The mirror image of a position gets the
+  mirrored policy and the same value.
+\end{proposition}
+
+\begin{proof}
+  Flipping twice gives the position back, $\mu(\mu(s)) = s$, and exchanging
+  east and west twice gives the actions back, $M M = I$. So
+  $\bar f(\mu(s)) = \frac{1}{2}\big(f(\mu(s)) + M f(\mu(\mu(s)))\big)
+  = \frac{1}{2}\big(f(\mu(s)) + M f(s)\big)$, and
+  $M \bar f(s) = \frac{1}{2}\big(M f(s) + M M f(\mu(s))\big)
+  = \frac{1}{2}\big(M f(s) + f(\mu(s))\big)$: the two are equal. The value
+  is the same computation without $M$.
+\end{proof}
+
+The forward pass puts the batch and its mirror images in one batch of twice
+the size, so the cost of a position is that of two.
+
+\section{The forward pass in C++}
+\label{sec:forward}
+
+A network trained in Python can reach C++ in several ways: exported as a
+TorchScript program and loaded with \code{torch::jit::load} (Chen and Gupta,
+chapter 10), exported with \code{torch.export}, or written again in C++ with
+the checkpoint's weights. For a small fixed network, the last is the
+simplest, and the safest for exact agreement: the C++ forward pass calls the
+same ATen operations as PyTorch's modules, in the same order. ATen is the
+tensor library under both: \code{nn.Conv2d} in Python ends in the same
+\code{conv2d} function as \code{torch::conv2d} in C++, which runs the same
+kernel (oneDNN on a CPU, cuDNN on a GPU) for the same shapes.
+
+\begin{lstlisting}
+std::pair<torch::Tensor, torch::Tensor>
+Network::trunk(const torch::Tensor& x0) const {
+    torch::Tensor x = x0;
+    for (const auto& [w, b] : convs_)
+        x = torch::relu(torch::conv2d(x, w, b, /*stride=*/1, /*padding=*/1));
+    x = x.flatten(1);
+    x = torch::relu(torch::linear(x, fc_w_, fc_b_));
+    return {torch::linear(x, policy_w_, policy_b_),
+            torch::linear(x, value_w_, value_b_).squeeze(-1)};
+}
+\end{lstlisting}
+
+The weights come from the checkpoint, a PyTorch \code{state\_dict}: Python
+loads it with \code{torch.load} and passes the dictionary of tensors to the
+constructor (\code{pc.Network(state\_dict, "cpu")}), pybind11 converting it
+to a \code{std::map<std::string, torch::Tensor>}. The constructor finds the
+convolutions by their names (\code{features.0}, \code{features.2}, \dots; the
+odd numbers are the ReLUs), so the same code loads a network with more or
+wider layers.
+
+\begin{remark}{Bit for bit, for the same batch}{same-batch}
+  The two programs agree bit for bit when they evaluate the same batch. The
+  outputs of one position do depend, in their last digits, on the batch it is
+  evaluated in: the kernels choose their algorithm, and hence the order of
+  their sums, by the size of the batch. Between a batch of $1$ and a batch of
+  $64$, the logits differed by up to $2 \times 10^{-4}$ on a CPU. The search
+  in Python evaluates one position at a time; the engine will evaluate many
+  games' positions together (\cref{ch:why}), so its games will not be the
+  Python games bit for bit. To check the engine's search against the
+  Python search, both will be given batches of a fixed size (the
+  \code{chunk} of \code{pacman\_batch.py}).
+\end{remark}
+
+\section{The check, and the speed}
+\label{sec:net-check}
+
+On $5099$ positions of $20$ games played by the agent, the C++ network and
+the PyTorch network were given the same batches, of $1$, $2$, $7$, $16$,
+$64$ and $256$ positions: every logit and every value was the same, bit for
+bit (\code{tests/test\_cpp.py} checks $4$ batch sizes).
+
+\begin{table}[ht]
+  \centering
+  \small
+  \begin{tabular}{@{}rrrr@{}}
+    \toprule
+    positions per call & PyTorch & C++ (LibTorch) & C++, per position \\
+    \midrule
+    $1$ & $1.33$ ms & $1.25$ ms & $1.25$ ms \\
+    $16$ & $11.2$ ms & $10.9$ ms & $0.68$ ms \\
+    $64$ & $31.0$ ms & $28.4$ ms & $0.44$ ms \\
+    $256$ & $141$ ms & $156$ ms & $0.61$ ms \\
+    \bottomrule
+  \end{tabular}
+  \caption{The time of a call of the network on one CPU core (one thread),
+    for batches of real positions.}
+  \label{tab:net-speed}
+\end{table}
+
+\Cref{tab:net-speed} shows that C++ does not make the network faster: the
+time is in the kernels, and LibTorch runs the same kernels as PyTorch; the
+Python layer added about $0.1$ ms to a call of one position. What makes the
+network cheaper is the size of the batch: a position costs $1.25$ ms alone and
+$0.44$ ms in a batch of $64$. A search needs about $940$ evaluations, so on
+one CPU core the network alone would take about $940 \times 0.44$ ms
+$\approx 0.41$ s per search even in batches of $64$, against $0.06$ to $0.07$ s
+on Kaggle's T4 GPU with $32$ or $64$ games at once
+(\cref{pac:amdahl-pacman}). The engine will therefore batch the positions of
+many games, as \code{pacman\_batch.py} does, and send them to the GPU when
+there is one.

@@ -20,6 +20,8 @@ Done so far:
   (`bridge.game_from_env`) and writes a Python game's state in the engine's form
   (`bridge.env_state`);
 * `src/ghost_model.hpp`, `ghost_model.cpp`: the learnt ghost model (`GhostModel`, made by
-  `bridge.make_ghost_model`; `Game.set_ghost_model` makes the ghosts of a game move by it).
+  `bridge.make_ghost_model`; `Game.set_ghost_model` makes the ghosts of a game move by it);
+* `src/net.hpp`, `net.cpp`: the actor-critic network with LibTorch (`Network(state_dict, device)`,
+  `forward`), PyTorch's outputs bit for bit for the same batch.
 
 Checks: `python3 -m pytest tests/test_cpp.py -q` (skipped if the module cannot be built).

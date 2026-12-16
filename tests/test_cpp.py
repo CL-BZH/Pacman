@@ -207,3 +207,33 @@ def test_simulations_with_ghost_model(pc):
             env.step(agent.actions[agent.select_action(state)[0]])
             state = agent.observe(0)
     assert moves > 2000
+
+
+def test_network(pc):
+    '''The network in C++ (LibTorch) gives PyTorch's outputs, bit for bit, on real positions.'''
+    import contextlib, io, torch
+    import pacman_play as pp
+    from pacman_training import GAMES
+    from pacman_env import PacmanEnvironment
+    from pacman_agents import A2C_PacmanAgent
+    ckpt = os.path.join(REPO, "Trainings/A2C/PPO_v2/pacman_a2c_teacher.pth")
+    env = PacmanEnvironment(GAMES["v2"])
+    with contextlib.redirect_stdout(io.StringIO()):
+        agent = A2C_PacmanAgent([env], n_frames=2)
+        agent.load(ckpt)
+    cnet = pc.Network(dict(torch.load(ckpt, map_location="cpu")), "cpu")
+    states = []
+    for seed in range(3):
+        state = pp.new_game(agent, seed)
+        while not env.end and env.n_steps < 100:
+            states.append(state[0].numpy().copy())
+            env.step(agent.actions[agent.select_action(state)[0]])
+            state = agent.observe(0)
+    S = torch.from_numpy(np.stack(states))
+    net = agent.A2C.a2c_net.eval()
+    with torch.no_grad():
+        for B in (1, 5, 32, 64):
+            for k in range(0, min(len(S), 128), B):
+                l1, v1 = net(S[k:k + B])
+                l2, v2 = cnet.forward(S[k:k + B])
+                assert torch.equal(l1, l2) and torch.equal(v1, v2)

@@ -6,6 +6,7 @@
 #include "board.hpp"
 #include "game.hpp"
 #include "ghost_model.hpp"
+#include "net.hpp"
 #include "random.hpp"
 
 namespace py = pybind11;
@@ -105,6 +106,17 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
                 for (int f = 0; f < kFeatures; ++f) rows[n][f] = X.at(n, f);
             return gm.probs(rows, ctx);
         });
+
+    py::class_<Network, std::shared_ptr<Network>>(m, "Network")
+        .def(py::init([](const std::map<std::string, torch::Tensor>& sd, const std::string& device) {
+                 return std::make_shared<Network>(sd, torch::Device(device));
+             }), py::arg("state_dict"), py::arg("device") = "cpu")
+        .def("forward", [](const Network& n, const torch::Tensor& x) {
+            auto [l, v] = n.forward(x);
+            return py::make_tuple(l, v);
+        })
+        .def_property_readonly("in_planes", &Network::in_planes)
+        .def_property_readonly("n_actions", &Network::n_actions);
 
     py::class_<GameConfig, std::shared_ptr<GameConfig>>(m, "GameConfig")
         .def(py::init<>())
