@@ -1299,10 +1299,25 @@ played by `Tools/mcts_eval.py` with and without `--lanes`. `tests/test_pacman.py
 | one game at a time, faster simulation | 1.78 (network 1.37) | 1.86 (network 1.39) |
 | 16 games at once, on the CPU | 0.90 (network 0.59) | 0.96 (network 0.62) |
 
-On a CPU the gain is about 2 times. On a GPU the network's share should mostly disappear, leaving
-the simulation and the bookkeeping (0.31 and 0.35 s per search above): perhaps 0.35 to 0.45 s per
-search, about 5 times faster than before, an estimate to be measured with
-`Tools/batch_speed_kaggle.ipynb` (`Tools/batch_speed.py`).
+On this CPU the gain is about 2 times. On Kaggle (`Tools/batch_speed_kaggle.ipynb`, which runs
+`Tools/batch_speed.py`; learned model, games of 30 moves):
+
+| Seconds per search, Kaggle (one process) | Total | Network | The rest |
+|---|---|---|---|
+| before: one game at a time (CPU) | 1.84 | | |
+| 1 game at once, network on the T4 GPU | 1.52 | 0.77 | 0.76 |
+| 8 games at once, GPU | 0.83 | 0.16 | 0.67 |
+| 32 games at once, GPU | 0.73 | 0.07 | 0.66 |
+| 64 games at once, GPU | 0.75 | 0.06 | 0.69 |
+| 16 games at once, CPU only | 1.47 | 0.78 | 0.69 |
+
+On the GPU the network's share almost disappears from 32 games at once, and the search is 2.5 times
+faster (an estimate of 5 times, made before this measurement, assumed Kaggle's CPU as fast as this
+computer's: it runs the Python part about twice as slowly). What is left, about 0.66 s per search,
+is the simulation of the game and the search's bookkeeping in Python; a Kaggle GPU session has 4
+CPU cores, so 4 processes (`Tools/mcts_eval.py --workers 4 --lanes 8`) share the GPU. Going further
+means moving that part out of Python (the game and the search in C). On Kaggle's CPU alone,
+batching gains almost nothing: the network costs as much per position there in calls of 10.
 
 #### What game v2 taught
 
