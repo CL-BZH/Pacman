@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "board.hpp"
+#include "ghost_model.hpp"
 #include "random.hpp"
 
 namespace pacman {
@@ -59,6 +60,10 @@ public:
     Game(std::shared_ptr<const Board> board, std::shared_ptr<const GameConfig> config)
         : board_(std::move(board)), config_(std::move(config)) {}
 
+    // The ghosts move by the learnt model instead of their own rules (the search's simulations;
+    // GhostModel.attach in ghost_model.py), or by their rules again (nullptr).
+    void set_ghost_model(std::shared_ptr<const GhostModel> model) { model_ = std::move(model); }
+
     const Board& board() const { return *board_; }
     const GameConfig& config() const { return *config_; }
 
@@ -104,6 +109,7 @@ private:
     double check_collision(std::size_t k);   // ghosts[k] against Pacman
     double move_ghost(std::size_t k);
     void ghost_move(Ghost& g);
+    void model_move(Ghost& g);
     void respawn_ghosts();
     void release_ghosts();
     Cell house_cell(int id) const;
@@ -111,6 +117,8 @@ private:
 
     std::shared_ptr<const Board> board_;
     std::shared_ptr<const GameConfig> config_;
+    std::shared_ptr<const GhostModel> model_;
+    Situation sit_;                          // (for the model: Pacman before and after his move)
 };
 
 }  // namespace pacman

@@ -14,6 +14,7 @@ search do.
 | 3. The board | Tables of pairs of cells, maze distances, an exact port of the ghosts' A* search |
 | 4. Random numbers, bit for bit | numpy's legacy Mersenne Twister, its doubles, bounded integers, binomial and multinomial draws |
 | 5. The rules of the game | A game as a value, one move, the ghosts' moves, the planes given to the network, the bridge from Python |
+| 6. The ghosts' model | The learnt model, a Python reference that depended on the processor, the draw |
 
 Build: `latexmk -pdf pacman_cpp.tex`. The figures are made by `figures/make_figures.py`
 (from the repository's root).

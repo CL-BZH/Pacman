@@ -18,6 +18,8 @@ Done so far:
 * `src/game.hpp`, `game.cpp`: the rules of the game (`Game.step`, `Game.copy`), the planes given
   to the network (`Game.feature_image`); `bridge.py` copies a Python game into the engine
   (`bridge.game_from_env`) and writes a Python game's state in the engine's form
-  (`bridge.env_state`).
+  (`bridge.env_state`);
+* `src/ghost_model.hpp`, `ghost_model.cpp`: the learnt ghost model (`GhostModel`, made by
+  `bridge.make_ghost_model`; `Game.set_ghost_model` makes the ghosts of a game move by it).
 
 Checks: `python3 -m pytest tests/test_cpp.py -q` (skipped if the module cannot be built).

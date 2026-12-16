@@ -122,13 +122,47 @@ class GhostModel:
         np.savez(filename, W=self.W, A=self.A, features=np.array(FEATURES))
 
     def probs(self, X, ctx):
-        '''Probabilities of the candidate cells (rows of X) in context ctx.'''
-        s = X @ self.W[ctx].T                      # (cells, K)
-        s = np.exp(s - s.max(axis=0))
-        s /= s.sum(axis=0)
-        pi = np.exp(self.A[ctx] - self.A[ctx].max())
-        pi /= pi.sum()
-        return s @ pi
+        '''
+        Probabilities of the candidate cells (rows of X) in context ctx: the softmax over the cells
+        of X W_k for each component k, mixed with the weights softmax(A).
+        Computed with plain floats, in a fixed order (sums from left to right, math.exp): numpy's
+        exp and matrix products use the processor's vector instructions, whose results can differ
+        in the last bits from one computer to another; this order gives the same bits everywhere,
+        and in the C++ engine (cpp/src/ghost_model.cpp).
+        '''
+        W, A = self.W[ctx].tolist(), self.A[ctx].tolist()
+        rows = X.tolist()
+        K = len(A)
+        s = []
+        for x in rows:                             # s[c][k] = x_c . W_k
+            s_c = []
+            for w in W:
+                v = 0.
+                for xf, wf in zip(x, w):
+                    v += xf * wf
+                s_c.append(v)
+            s.append(s_c)
+        for k in range(K):                         # softmax of each column over the cells
+            m = max(s_c[k] for s_c in s)
+            total = 0.
+            for s_c in s:
+                s_c[k] = math.exp(s_c[k] - m)
+                total += s_c[k]
+            for s_c in s:
+                s_c[k] /= total
+        m = max(A)
+        pi = [math.exp(a - m) for a in A]          # the mixture's weights
+        total = 0.
+        for v in pi:
+            total += v
+        pi = [v / total for v in pi]
+        out = []
+        for s_c in s:
+            v = 0.
+            for k in range(K):
+                v += s_c[k] * pi[k]
+            out.append(v)
+        return np.array(out)
 
     def distribution(self, env, ghost_id, pos, heading, sit):
         '''(candidate cells, cumulative probabilities), cached.'''

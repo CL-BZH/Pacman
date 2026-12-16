@@ -141,3 +141,69 @@ def test_game_rules_v2(pc):
 def test_game_rules_v1(pc):
     '''The rules of game v1 (other rewards, ghosts placed at random, no ghost house).'''
     assert lockstep(pc, "v1", "Trainings/A2C/PPO_1/pacman_a2c_final.pth", 30) > 1000
+
+
+def test_ghost_model(pc):
+    '''The learnt ghost model: the features and the probabilities of random situations.'''
+    import ghost_model as gm
+    from pacman_training import GAMES
+    from pacman_env import PacmanEnvironment
+    from cpp import bridge
+    env = PacmanEnvironment(GAMES["v2"])
+    model = gm.GhostModel.load(os.path.join(REPO, "Trainings/ghost_model_v2.npz"))
+    cmodel = bridge.make_ghost_model(pc, model)
+    board = bridge.make_board(pc, env)
+    rs = np.random.RandomState(0)
+    cells = sorted(env.map.rooms)
+    for _ in range(3000):
+        pos = cells[rs.randint(len(cells))]
+        heading = [None, "E", "N", "W", "S"][rs.randint(5)]
+        before = cells[rs.randint(len(cells))]
+        near = gm.neighbour_cells(env, before)
+        sit = (before, near[rs.randint(len(near))], bool(rs.randint(2)), bool(rs.randint(2)))
+        c1, X1 = gm.features(env, pos, heading, sit)
+        c2, X2 = cmodel.features(board, pos, bridge.HEADINGS[heading], sit)
+        assert [tuple(x) for x in c1] == [tuple(x) for x in c2]
+        assert X1.tobytes() == np.asarray(X2).tobytes()
+        ctx = gm.context(rs.randint(3), sit)
+        assert model.probs(X1, ctx).tobytes() == np.array(cmodel.probs(X1, ctx)).tobytes()
+
+
+def test_simulations_with_ghost_model(pc):
+    '''Copies of real games whose ghosts move by the learnt model (the fair search's simulations).'''
+    import contextlib, io
+    import pacman_play as pp, ghost_model as gm
+    from pacman_training import GAMES
+    from pacman_env import PacmanEnvironment
+    from pacman_agents import A2C_PacmanAgent
+    from cpp import bridge
+    env = PacmanEnvironment(GAMES["v2"])
+    with contextlib.redirect_stdout(io.StringIO()):
+        agent = A2C_PacmanAgent([env], n_frames=2)
+        agent.load(os.path.join(REPO, "Trainings/A2C/PPO_v2/pacman_a2c_teacher.pth"))
+    model = gm.GhostModel.load(os.path.join(REPO, "Trainings/ghost_model_v2.npz"))
+    cmodel = bridge.make_ghost_model(pc, model)
+    moves = 0
+    for seed in range(10):
+        pick = np.random.RandomState(20_000 + seed)
+        state = pp.new_game(agent, seed)
+        while not env.end and env.n_steps < 400:
+            if env.n_steps % 5 == 0:
+                saved = np.random.get_state()
+                np.random.seed(int(pick.randint(2**31 - 1)))
+                sim = model.attach(env.clone())
+                game = bridge.game_from_env(pc, sim)
+                game.set_ghost_model(cmodel)
+                for _ in range(15):
+                    if sim.end:
+                        break
+                    b = int(pick.randint(5))
+                    assert sim.step(agent.actions[b]) == game.step(b)
+                    st = np.random.get_state()
+                    assert bridge.env_state(sim) == game.get_state()
+                    assert game.get_rng_state() == (list(st[1]), st[2])
+                    moves += 1
+                np.random.set_state(saved)
+            env.step(agent.actions[agent.select_action(state)[0]])
+            state = agent.observe(0)
+    assert moves > 2000

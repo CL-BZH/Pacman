@@ -1,0 +1,197 @@
+\chapter{The ghosts' model}
+\label{ch:ghost-model}
+
+The fair search does not use the ghosts' rules in its simulations: it moves
+them with a model learnt by watching games (first course, chapter 11,
+\code{ghost\_model.py}). This chapter ports that model
+(\code{cpp/src/ghost\_model.hpp}, \code{ghost\_model.cpp}). Its arithmetic
+brought the first case where the Python reference itself was not
+reproducible bit for bit, and had to be rewritten.
+
+\section{The model}
+\label{sec:model}
+
+For a ghost at cell $g$, the candidate cells $c_0, \dots, c_{n-1}$ are its
+free neighbours and $g$, sorted by row then column (unlike the cells of the
+ghosts' rules, \cref{rem:set-order}, these are sorted, so the C++ code
+computes them itself). Each candidate $c$ has a vector $x_c$ of $11$
+features (\cref{tab:features}); write $P_b$ and $P_a$ for Pacman's cell
+before and after his move, $d$ for the maze distance and $h$ for the
+straight-line distance.
+
+\begin{table}[ht]
+  \centering
+  \small
+  \begin{tabular}{@{}rll@{}}
+    \toprule
+    & feature & value for the candidate cell $c$ \\
+    \midrule
+    0 & stay & $1$ if $c = g$ \\
+    1, 2 & ahead, back & $1$ if $g \to c$ keeps, or reverses, the ghost's last
+      direction \\
+    3, 4 & closer, farther before & $1$ if $d(c, P_b) < d(g, P_b)$, or
+      $>$ \\
+    5, 6 & closer, farther after & the same with $P_a$ \\
+    7, 8 & log distance before, after & $\log \max(h(c, P_b), 0.5)$, the same
+      with $P_a$ \\
+    9, 10 & on Pacman before, after & $1$ if $c = P_b$, or $c = P_a$ \\
+    \bottomrule
+  \end{tabular}
+  \caption{The features of a candidate cell $c$ of a ghost at $g$
+    (\code{ghost\_model.FEATURES}); they are stored as
+    \code{float}s.}
+  \label{tab:features}
+\end{table}
+
+\begin{definition}{The learnt model}{learnt-model}
+  In context $\gamma$ (the ghost's number $i$, and whether Pacman has power
+  before and after his move: $\gamma = 4i + 2[\text{power before}] +
+  [\text{power after}]$), with weight vectors $w_{\gamma,1}, \dots,
+  w_{\gamma,K}$ and mixture logits $\alpha_{\gamma,1}, \dots,
+  \alpha_{\gamma,K}$ ($K = 3$), the probability of the candidate $c_m$ is
+  \[
+    q(c_m) = \sum_{k=1}^{K} \rho_k\,
+      \frac{\exp(w_{\gamma,k} \cdot x_{c_m})}
+           {\sum_{l=0}^{n-1} \exp(w_{\gamma,k} \cdot x_{c_l})},
+    \qquad
+    \rho_k = \frac{\exp \alpha_{\gamma,k}}
+                  {\sum_{j=1}^{K} \exp \alpha_{\gamma,j}} .
+  \]
+\end{definition}
+
+\begin{pacman}{A chasing ghost}{model-example}
+  The ghost $0$ is at $g = (3, 6)$, its last move to the east; Pacman, at
+  $P_b = (3, 9)$, moves west to $P_a = (3, 8)$, without power. The candidates
+  are $(3, 5)$, $(3, 6)$, $(3, 7)$ and $(4, 6)$. The cell $(3, 7)$ is ahead
+  of the ghost and closer to Pacman before and after his move, at the
+  straight-line distances $2$ and $1$ (features $7$ and $8$: $\log 2 = 0.693$
+  and $\log 1 = 0$); the model gives it $q = 0.844$, and about $0.05$ to each
+  of the three other cells. For the ghost $2$ in the same place, it gives
+  $(3, 7)$ only $0.552$: the model has learnt that this ghost chases less
+  often.
+\end{pacman}
+
+\section{A reference that depended on the processor}
+\label{sec:non-portable}
+
+The Python code computed $q$ with numpy, in three array operations:
+\begin{lstlisting}[language=Python]
+s = X @ self.W[ctx].T                 # (cells, K): the products w . x
+s = np.exp(s - s.max(axis=0))         # (minus the largest: no overflow)
+s /= s.sum(axis=0)
+pi = np.exp(self.A[ctx] - self.A[ctx].max())
+pi /= pi.sum()
+return s @ pi
+\end{lstlisting}
+The first port computed the same thing in C++, each sum from left to right
+and each exponential with \code{std::exp}. The features agreed bit for bit,
+but on $20\,000$ random situations the probabilities differed in $10\,464$,
+by at most $5.9 \times 10^{-16}$ in relative terms: one or two units in the
+last place. Taking the computation apart on $5000$ situations showed where:
+\begin{itemize}[nosep]
+  \item the products $X W^\top$ agreed with sums from left to right;
+  \item \code{np.exp} differed from the C library's \code{exp} on $1623$ of
+    them: numpy computes the exponentials of an array with its own
+    vectorised code when the processor allows it (this one has the AVX-512
+    instructions), which is very accurate but does not always round like the
+    C library;
+  \item \code{s @ pi}, a matrix times a vector, differed on $3145$ from a sum
+    from left to right (and on $2680$ from a chain of fused multiply-adds):
+    numpy hands it to its linear algebra library (OpenBLAS), whose kernels
+    add in their own order, chosen for the processor.
+\end{itemize}
+
+So the Python reference was not reproducible either: the same game could
+give different last digits on a computer with or without AVX-512, or with
+another OpenBLAS kernel. The fix was to the reference. \code{GhostModel.probs}
+now computes $q$ with plain Python floats in a fixed order (sums from left to
+right, \code{math.exp}, which calls the C library), which gives the same
+bits on every computer, and the C++ code does exactly the same:
+\begin{lstlisting}
+for (std::size_t c = 0; c < n; ++c)            // s[c][j] = x_c . w_j
+    for (int j = 0; j < k_; ++j) {
+        double v = 0.;
+        for (int f = 0; f < kFeatures; ++f)
+            v += static_cast<double>(X[c][f]) * W[j * kFeatures + f];
+        s[c * k_ + j] = v;
+    }
+\end{lstlisting}
+The change moves probabilities by at most a few units in the last place, so
+it should change a draw only when $U$ falls within about $10^{-15}$ of the
+boundary between two cells. It was checked rather than assumed: the six
+reference games played with the learnt search before the change were played
+again after it, and were the same games, move for move, with the same number
+of searches and of overrides of the agent.
+
+\section{The draw}
+\label{sec:model-draw}
+
+A ghost moved by the model draws $U$ with \code{random()}, then takes the
+first candidate whose cumulative probability reaches $U$ times their total
+(\cref{fig:model-draw}): with $Q_m = q(c_0) + \dots + q(c_m)$, it takes
+$c_m$ for the smallest $m$ with $Q_m \ge U\,Q_{n-1}$ (numpy's
+\code{searchsorted}), and $c_{n-1}$ if rounding left none.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=11cm, y=1cm]
+    \fill[remgrey!25] (0,0) rectangle (0.0512,0.5);
+    \fill[remgrey!45] (0.0512,0) rectangle (0.1030,0.5);
+    \fill[defblue!35] (0.1030,0) rectangle (0.9473,0.5);
+    \fill[remgrey!25] (0.9473,0) rectangle (1,0.5);
+    \draw (0,0) rectangle (1,0.5);
+    \foreach \x in {0.0512, 0.1030, 0.9473} \draw (\x,0) -- (\x,0.5);
+    \node[font=\scriptsize, above] at (0.0256,0.5) {$(3,5)$};
+    \node[font=\scriptsize, above] at (0.0771,0.85) {$(3,6)$};
+    \draw[very thin] (0.0771,0.5) -- (0.0771,0.85);
+    \node[font=\scriptsize, above] at (0.525,0.5) {$(3,7)$: $0.844$};
+    \node[font=\scriptsize, above] at (0.974,0.5) {$(4,6)$};
+    \foreach \x/\l in {0/0, 0.0512/Q_0, 0.1030/Q_1, 0.9473/Q_2, 1/Q_3}
+      \node[font=\scriptsize, below] at (\x,0) {$\l$};
+    \draw[thmred, thick, -{Stealth}] (0.62,-0.75) node[below, font=\scriptsize]
+      {$U Q_3$} -- (0.62,0);
+  \end{tikzpicture}
+  \caption{The draw of the ghost of \cref{pac:model-example}: the interval
+    $[0, Q_3)$ is cut at the cumulative probabilities $Q_0 = 0.051$,
+    $Q_1 = 0.103$, $Q_2 = 0.947$ and $Q_3 = 1$; the ghost goes to the cell
+    of the piece where $U Q_3$ falls, here $(3, 7)$.}
+  \label{fig:model-draw}
+\end{figure}
+
+\begin{proposition}{The draw follows the model}{model-draw}
+  If $U$ is uniform on $[0, 1)$ and the arithmetic is exact, the draw
+  returns $c_m$ with probability $q(c_m) / Q_{n-1}$, that is $q(c_m)$ when
+  the probabilities add up to $1$.
+\end{proposition}
+
+\begin{proof}
+  Write $Q_{-1} = 0$. The draw returns $c_m$ when $Q_{m-1} < U Q_{n-1} \le
+  Q_m$: the smallest index with $Q_m \ge U Q_{n-1}$ is $m$ exactly when the
+  previous cumulative sum is below $U Q_{n-1}$. Since $U Q_{n-1}$ is uniform
+  on $[0, Q_{n-1})$, this happens with probability
+  $(Q_m - Q_{m-1}) / Q_{n-1} = q(c_m) / Q_{n-1}$ (the boundary $U Q_{n-1} =
+  Q_{m-1}$ has probability $0$).
+\end{proof}
+
+The situation (Pacman's cells and power before and after his move) is
+computed at the start of the move, before anything else: the Python code
+wraps the game's \code{step} for that, the engine does it at the top of
+\code{Game::step} when a model is set (\code{Game::set\_ghost\_model}).
+Everything else (the ghosts leaving the house, the collisions) follows the
+rules of \cref{ch:rules}.
+
+The search's third model, the \emph{estimated} one (two parameters per ghost
+estimated during the game), is not ported: on the first course's
+evaluations it did no better than the agent alone, and the learnt model
+replaced it.
+
+\section{The check}
+\label{sec:model-check}
+
+On $20\,000$ random situations (cells, directions, Pacman's cells and power,
+ghost), the C++ features and probabilities equal the Python code's, bit for
+bit. Then, in $500$ games played by the agent, a simulation with the model
+was started every $5$ moves from a copy of the game, as the search does, and
+played $15$ random moves in both programs: $214\,879$ moves, every one with
+the same reward, state and random state. \code{tests/test\_cpp.py} checks $3000$
+situations and $10$ games.

@@ -5,6 +5,7 @@
 
 #include "board.hpp"
 #include "game.hpp"
+#include "ghost_model.hpp"
 #include "random.hpp"
 
 namespace py = pybind11;
@@ -84,6 +85,27 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         .def("binomial", &Random::binomial)
         .def("multinomial", &Random::multinomial);
 
+    py::class_<GhostModel, std::shared_ptr<GhostModel>>(m, "GhostModel")
+        .def(py::init<int, int, std::vector<double>, std::vector<double>>(),
+             py::arg("contexts"), py::arg("k"), py::arg("W"), py::arg("A"))
+        .def("features", [](const GhostModel& gm, std::shared_ptr<Board> b, py::tuple pos, int heading,
+                            py::tuple sit) {
+            Situation s{to_cell(sit[0]), to_cell(sit[1]), sit[2].cast<bool>(), sit[3].cast<bool>()};
+            std::vector<Cell> cells;
+            std::vector<std::array<float, kFeatures>> X;
+            gm.features(*b, to_cell(pos), heading, s, cells, X);
+            py::array_t<float> out({static_cast<py::ssize_t>(X.size()), static_cast<py::ssize_t>(kFeatures)});
+            for (std::size_t n = 0; n < X.size(); ++n)
+                for (int f = 0; f < kFeatures; ++f) out.mutable_at(n, f) = X[n][f];
+            return py::make_tuple(to_py(cells), out);
+        })
+        .def("probs", [](const GhostModel& gm, py::array_t<float> X, int ctx) {
+            std::vector<std::array<float, kFeatures>> rows(X.shape(0));
+            for (py::ssize_t n = 0; n < X.shape(0); ++n)
+                for (int f = 0; f < kFeatures; ++f) rows[n][f] = X.at(n, f);
+            return gm.probs(rows, ctx);
+        });
+
     py::class_<GameConfig, std::shared_ptr<GameConfig>>(m, "GameConfig")
         .def(py::init<>())
         .def_readwrite("max_power_credit", &GameConfig::max_power_credit)
@@ -107,6 +129,8 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
             return Game(std::move(b), std::move(c));
         }))
         .def("step", &Game::step)
+        .def("set_ghost_model", [](Game& g, std::shared_ptr<GhostModel> m) { g.set_ghost_model(std::move(m)); },
+             py::arg("model").none(true))
         .def("target", [](const Game& g, int a) { return to_py(g.target(a)); })
         .def("copy", [](const Game& g) { return Game(g); })
         .def("feature_image", [](const Game& g) {

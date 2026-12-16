@@ -31,6 +31,12 @@ def make_board(pc, env):
     return _BOARDS[key][1]
 
 
+def make_ghost_model(pc, model):
+    '''The C++ copy of a learnt ghost model (ghost_model.GhostModel).'''
+    return pc.GhostModel(model.W.shape[0], model.W.shape[1], [float(x) for x in model.W.reshape(-1)],
+                         [float(x) for x in model.A.reshape(-1)])
+
+
 def make_config(pc, env):
     c = pc.GameConfig()
     for name in ("max_power_credit", "eat_cookie_reward", "eat_power_cookie_reward",

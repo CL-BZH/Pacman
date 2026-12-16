@@ -749,7 +749,10 @@ directions in any way: the model is told neither the weights nor which feature m
 ghost. It is fitted by maximum likelihood on 722,414 ghost moves of 1000 games played by run 6
 (`Tools/ghost_model_train.py`, seeds 50001 to 51000, a few minutes on a CPU); the result is
 `Trainings/ghost_model_v2.npz`. When a ghost leaves the house and where an eaten ghost comes back
-are left to the game's code in the simulations, as for the estimated model. On one move of ghost 2
+are left to the game's code in the simulations, as for the estimated model. (The probabilities are
+computed with plain floats in a fixed order, not with numpy's vectorised exp and matrix products,
+whose last bits depend on the processor: the same bits everywhere, and in the C++ engine; the games
+played before this change were replayed unchanged.) On one move of ghost 2
 (true rules from 3000 simulations of the game's code, on top; the learned model below):
 
 ![ghost model](./Media/v2_ghost_model.png)

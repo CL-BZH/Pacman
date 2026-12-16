@@ -38,6 +38,12 @@ void Game::sort_by_id(std::vector<Ghost>& v) {
 // which the current element is removed, the ghost that followed the eaten one is skipped.
 double Game::step(int action) {
     const GameConfig& cf = *config_;
+    if (model_) {                            // ghost_model.situation, before the step
+        const Cell after = target(action);
+        sit_ = Situation{pacman, after, power_credit > 0,
+                         power_credit > 1 || std::find(power_cookies.begin(), power_cookies.end(), after)
+                                                  != power_cookies.end()};
+    }
     ++n_steps;
     double reward = 0;
     if (cf.ghost_respawn_delay > 0) respawn_ghosts();
@@ -175,8 +181,31 @@ double Game::eat_cookie() {
     return reward;
 }
 
+// The learnt model's move (GhostModel._mover in ghost_model.py): the probabilities of the
+// candidate cells, their cumulative sums, and the first cell whose cumulative sum reaches
+// U times the total (numpy's searchsorted).
+void Game::model_move(Ghost& g) {
+    std::vector<Cell> cells;
+    std::vector<std::array<float, kFeatures>> X;
+    model_->features(*board_, g.pos, g.heading, sit_, cells, X);
+    const std::vector<double> p = model_->probs(X, GhostModel::context(g.id, sit_));
+    std::vector<double> cum(p.size());
+    double total = 0.;
+    for (std::size_t k = 0; k < p.size(); ++k) cum[k] = (total += p[k]);
+    const double u = rng.next_double() * cum.back();
+    std::size_t k = 0;
+    while (k < cum.size() && cum[k] < u) ++k;
+    const Cell next = cells[std::min(k, cells.size() - 1)];
+    g.heading = heading_of(g.pos, next);
+    g.pos = next;
+}
+
 // PacmanGhost.move (ghost_agents.py): the same draws and the same arithmetic.
 void Game::ghost_move(Ghost& g) {
+    if (model_) {
+        model_move(g);
+        return;
+    }
     const GameConfig& cf = *config_;
     const std::vector<Cell>& moves = board_->ghost_moves(g.pos);
     const std::size_t n = moves.size();
