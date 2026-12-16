@@ -46,10 +46,20 @@ from collections import deque
 from pacman_agents import A2C_PacmanAgent, DQN_PacmanAgent
 
 
+_NEIGHBOURS = {}
+
+
 def neighbour_cells(env, pos):
-    '''Cells reachable from 'pos' in one move (including staying), without duplicates.'''
-    i, j = pos
-    return sorted(set(tuple(env.map_actions[i, j, idx]) for idx, _ in env.actions.values()))
+    '''Cells reachable from 'pos' in one move (including staying), without duplicates
+    (computed once per board and cell; do not modify the returned list).'''
+    key = (id(env.map_actions), pos[0], pos[1])
+    cells = _NEIGHBOURS.get(key)
+    if cells is None:
+        i, j = pos
+        cells = sorted(set(tuple(int(c) for c in env.map_actions[i, j, idx])
+                           for idx, _ in env.actions.values()))
+        _NEIGHBOURS[key] = cells
+    return cells
 
 
 def distance_table(env):

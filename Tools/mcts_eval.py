@@ -8,9 +8,15 @@ batches of the searches are interleaved, so that the results stay paired if the 
 stopped early. Each batch is appended to OUT (one JSON line per game) as soon as it ends, and
 a batch already in OUT is not replayed: the run can be restarted where it stopped.
 
+With --lanes N, each worker plays N batches at once and evaluates their positions together
+(pacman_batch.py; on the GPU if there is one): the same games, much faster. The results are
+written when the N batches of a worker end. --chunk K gives every network call exactly K
+positions (the games then do not depend on how they are grouped; see pacman_batch.py).
+
 Usage (from the repository's root):
     python3 Tools/mcts_eval.py CHECKPOINT [--games 100] [--seed 4001] [--sims 100]
                                [--horizon 10] [--batch 1] [--workers 4] [--frames 2]
+                               [--lanes 32] [--chunk K] [--device cpu|cuda]
                                [--configs agent,exact,estimated] [--out mcts_eval.jsonl]
                                [--ghost-model MODEL.npz] (for the config learned)
 Then:
@@ -57,6 +63,44 @@ def play(task):
                     "seconds": (time.time() - t) / len(records)})
     if search:
         out[0]["searches"], out[0]["changed"] = search.n_searches - s0, search.n_changed - c0
+    return out
+
+
+_lanes = {}
+
+
+def play_lanes(task):
+    '''Several batches of 10 games of one configuration at once (pacman_batch.py).'''
+    config, firsts, n, base, ckpt, sims, horizon, batch, n_lanes, chunk, device = task
+    import torch, pacman_batch as pb
+    from pacman_mcts import MCTS
+    from pacman_training import GAMES
+    pp, args, pl = player("agent", ckpt, sims, horizon, batch)
+    agent = pl[1]
+    if device == "auto":
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+    if config not in _lanes:
+        model_file = os.environ.get("MCTS_EVAL_GHOST_MODEL") if config == "learned" else None
+        factory = None if config == "agent" else (
+            lambda a: MCTS(a, n_simulations=sims, horizon=horizon, batch=batch, ghost_model=config,
+                           ghost_model_file=model_file))
+        net = agent.A2C.a2c_net.to(device).eval()
+        _lanes[config] = ([pb.lane_player(GAMES["v2"], agent, factory) for _ in range(n_lanes)],
+                          pb.Evaluator(net, device, chunk))
+    players, evaluator = _lanes[config]
+    jobs = [pb.games_job(range(k, min(k + 10, n)), base) for k in firsts]
+    t = time.time()
+    results = dict(pb.run_jobs(players[:len(jobs)], jobs, evaluator, agent.A2C.reward_scale))
+    n_games = sum(len(results[j][0]) for j in results)
+    out = []
+    for j, k in enumerate(firsts):
+        records, (searches, changed) = results[j]
+        recs = [{"config": config, "batch": k, "seed": int(r["seed"]),
+                 "won": bool(not r["lost"] and not r["aborted"]),
+                 "seconds": (time.time() - t) / n_games} for r in records]
+        if config != "agent":
+            recs[0]["searches"], recs[0]["changed"] = searches, changed
+        out.append(recs)
     return out
 
 
@@ -110,6 +154,13 @@ if __name__ == "__main__":
     p.add_argument("--ghost-model", default=None,
                    help="the learned ghost model's file (Tools/ghost_model_train.py)")
     p.add_argument("--out", default="mcts_eval.jsonl")
+    p.add_argument("--lanes", type=int, default=0,
+                   help="batches of 10 games played at once by each worker, their network "
+                        "evaluations made together (0: one game at a time)")
+    p.add_argument("--chunk", type=int, default=None,
+                   help="with --lanes: positions per network call (padded), so that the games do "
+                        "not depend on how they are grouped")
+    p.add_argument("--device", default="auto", help="with --lanes: cpu, cuda or auto")
     p.add_argument("--summary", action="store_true")
     a = p.parse_args()
     if a.summary:
@@ -126,16 +177,35 @@ if __name__ == "__main__":
     tasks += [(c, k, a.games, a.seed, a.checkpoint, a.sims, a.horizon, a.batch)
               for k in range(0, a.games, 10) for c in configs if c != "agent"]
     tasks = [t for t in tasks if (t[0], t[1]) not in done]
-    print(f"{len(tasks)} batches of 10 games to play on {a.workers} workers", flush=True)
+    print(f"{len(tasks)} batches of 10 games to play on {a.workers} workers"
+          + (f", {a.lanes} batches at once per worker" if a.lanes else ""), flush=True)
+    if a.lanes:
+        # Groups of a.lanes batches of the same configuration, the configurations interleaved
+        groups = {}
+        for t in tasks:
+            groups.setdefault(t[0], []).append(t[1])
+        chunks = []
+        for c in configs:
+            ks = groups.get(c, [])
+            chunks += [(c, ks[i:i + a.lanes]) for i in range(0, len(ks), a.lanes)]
+        order = [ch for ch in chunks if ch[0] == "agent"]
+        rest = [ch for ch in chunks if ch[0] != "agent"]
+        n_rounds = max([sum(1 for ch in rest if ch[0] == c) for c in configs] + [0])
+        for i in range(n_rounds):
+            order += [ch for c in configs if c != "agent"
+                      for ch in [x for x in rest if x[0] == c][i:i + 1]]
+        tasks = [(c, ks, a.games, a.seed, a.checkpoint, a.sims, a.horizon, a.batch, a.lanes,
+                  a.chunk, a.device) for c, ks in order]
     t0 = time.time()
     ctx = multiprocessing.get_context("spawn")
     with ctx.Pool(a.workers) as pool:
-        for recs in pool.imap_unordered(play, tasks):
-            with open(a.out, "a") as f:
-                for r in recs:
-                    f.write(json.dumps(r) + "\n")
-            r = recs[0]
-            print(f"[{(time.time() - t0) / 60:.0f} min] {r['config']} games {r['batch'] + 1}-"
-                  f"{r['batch'] + len(recs)}: won {sum(x['won'] for x in recs)}/{len(recs)}, "
-                  f"{r['seconds']:.0f} s per game", flush=True)
+        for outs in pool.imap_unordered(play_lanes if a.lanes else play, tasks):
+            for recs in (outs if a.lanes else [outs]):
+                with open(a.out, "a") as f:
+                    for r in recs:
+                        f.write(json.dumps(r) + "\n")
+                r = recs[0]
+                print(f"[{(time.time() - t0) / 60:.0f} min] {r['config']} games {r['batch'] + 1}-"
+                      f"{r['batch'] + len(recs)}: won {sum(x['won'] for x in recs)}/{len(recs)}, "
+                      f"{r['seconds']:.1f} s per game", flush=True)
     summary(a.out)

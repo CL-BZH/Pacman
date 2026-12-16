@@ -83,21 +83,25 @@ def features(env, pos, heading, sit):
     dist = distances(env)
     before, after = sit[0], sit[1]
     cells = neighbour_cells(env, pos)
-    X = np.zeros((len(cells), len(FEATURES)), dtype=np.float32)
-    for n, c in enumerate(cells):
-        x = X[n]
+    d_pos = dist[pos]
+    rows = []
+    for c in cells:
+        x = [0.] * len(FEATURES)
         if c == pos:
             x[0] = 1.
         elif heading is not None:
-            x[1] = env.headings.get((c[0] - pos[0], c[1] - pos[1])) == heading
-            x[2] = env.headings.get((pos[0] - c[0], pos[1] - c[1])) == heading
+            x[1] = float(env.headings.get((c[0] - pos[0], c[1] - pos[1])) == heading)
+            x[2] = float(env.headings.get((pos[0] - c[0], pos[1] - c[1])) == heading)
+        d_c = dist[c]
         for k, p in ((0, before), (1, after)):
-            d = dist[c][p] - dist[pos][p]
-            x[3 + 2 * k] = d < 0
-            x[4 + 2 * k] = d > 0
+            d = d_c[p] - d_pos[p]
+            x[3 + 2 * k] = float(d < 0)
+            x[4 + 2 * k] = float(d > 0)
             x[7 + k] = math.log(max(math.hypot(c[0] - p[0], c[1] - p[1]), 0.5))
-            x[9 + k] = c == p
-    return cells, X
+            x[9 + k] = float(c == p)
+        rows.append(x)
+    # (float32, as the model was fitted: the logs are rounded as before)
+    return cells, np.array(rows, dtype=np.float32)
 
 
 class GhostModel:

@@ -8,6 +8,7 @@ Created on Sat Apr 27 20:53:00 2024
 
 from pacman_conf import Pos
 from pacman_maps import PacmanMap
+import math
 import numpy as np
 from typing import List
 from dataclasses import dataclass
@@ -149,21 +150,36 @@ class PacmanGhost:
         return path
 
     def move(self, env):
+        '''
+        Move the ghost one cell. The rules are those of the original implementation, with the
+        same random draws in the same order (so that a game replays identically); the
+        candidate cells of each cell and the directions of the moves are computed once per
+        board (_cell_moves), and the distances with plain floats (the same IEEE operations as
+        numpy's: sqrt of a sum of squares of integers, squares as products).
+        '''
         ghost_pos = self.pos
-        heading =  self.heading
+        heading = self.heading
+        all_moves, deltas, stays = _cell_moves(env, ghost_pos)
+        keep = getattr(env, "ghost_keep_direction", False)
 
-        def keeps_heading(pos):
+        def keeps_heading(k):
             '''
-            True if moving to 'pos' keeps the ghost's current direction.
+            True if the k-th move keeps the ghost's current direction.
             The original game (v1) compared the position with the direction
             letter, which is never true: its ghosts have no preference for
             their direction. The fix is enabled by the configuration
             (PacmanConf.ghost_keep_direction), so that game v1 is unchanged.
             '''
-            if not getattr(env, "ghost_keep_direction", False):
-                return tuple(pos) == heading # original comparison (never true)
-            return heading is not None and env.heading(np.asarray(ghost_pos), np.asarray(pos)) == heading
-        all_moves = np.asarray(list(set(map(tuple, env.map_actions[ghost_pos[0],ghost_pos[1]]))))
+            if not keep:
+                return False # original comparison (a position against a letter: never true)
+            return heading is not None and env.headings[deltas[k]] == heading
+
+        def dist_to_pacman(k):
+            pi, pj = env.current_pacman_pos
+            di, dj = float(pi - all_moves[k, 0]), float(pj - all_moves[k, 1])
+            return math.sqrt(di * di + dj * dj)
+
+        n = len(stays)
         # First, update the ghost aggressiveness level
         # (it will be 0 if pacman has power credit)
         aggressiveness = (env.power_credit == 0) *  self.aggressiveness
@@ -178,62 +194,76 @@ class PacmanGhost:
                     new_pos = ghost_pos
             else:
                 # Compute a probability weight for each possible move
-                weights = np.ones(all_moves.shape[0], dtype=float) * env.map.max_dist
-                for idx, pos in enumerate(all_moves):
-                    if np.linalg.norm(ghost_pos - pos) == 0:
-                        weights[idx] = 0
-                        continue 
-                    if heading != None and keeps_heading(pos):
+                weights = [float(env.map.max_dist)] * n
+                for k in range(n):
+                    if stays[k]:
+                        weights[k] = 0.
+                        continue
+                    if heading != None and keeps_heading(k):
                         # Encourage to keep same direction
-                        weights[idx] *= 1.5
+                        weights[k] *= 1.5
                     # Go towards pacman
-                    dist = np.linalg.norm(np.asarray(env.current_pacman_pos) - np.asarray(pos))
+                    dist = dist_to_pacman(k)
                     dist += 0.0001 # Avoid divide by 0
-                    weights[idx] /= dist**2 # Square the distance to increase the differences
-
+                    weights[k] /= dist * dist # Square the distance to increase the differences
+                weights = np.array(weights)
                 p = weights / np.sum(weights)
                 idx = np.argmax(np.random.multinomial(1, p))
                 new_pos = all_moves[idx]
         else:
-            weights = np.ones(all_moves.shape[0])
-            for idx, pos in enumerate(all_moves):
-                
+            weights = [1.] * n
+            for k in range(n):
                 if aggressiveness == 0:
                     # pacman has the power to eat the ghosts
                     if self.edible_ghost_behavior == EdibleGhostBehaviors.FREEZE:
                         # The ghost freeze to its current position
-                        if tuple(pos) == ghost_pos:
-                            weights[idx] = 1
-                        else:
-                            weights[idx] = 0
-                    else: 
-                        dist = np.linalg.norm(np.asarray(env.current_pacman_pos) - np.asarray(pos))
-                        if self.edible_ghost_behavior == EdibleGhostBehaviors.FLEE_SLOW:   
+                        weights[k] = 1. if stays[k] else 0.
+                    else:
+                        dist = dist_to_pacman(k)
+                        on_pacman = (int(all_moves[k, 0]), int(all_moves[k, 1])) == tuple(env.current_pacman_pos)
+                        if self.edible_ghost_behavior == EdibleGhostBehaviors.FLEE_SLOW:
                             # Flee away from pacman
-                            weights[idx] *= np.sqrt(dist) # use sqrt to give a chance to pacman to catch the ghost
-                        elif self.edible_ghost_behavior == EdibleGhostBehaviors.FLEE_FAST:   
+                            weights[k] *= math.sqrt(dist) # use sqrt to give a chance to pacman to catch the ghost
+                        elif self.edible_ghost_behavior == EdibleGhostBehaviors.FLEE_FAST:
                             # Flee away from pacman
-                            weights[idx] *= dist
-                            if tuple(pos) == env.current_pacman_pos:
-                                weights[idx] = 0
-                        elif self.edible_ghost_behavior == EdibleGhostBehaviors.KAMIKAZE:  
+                            weights[k] *= dist
+                            if on_pacman:
+                                weights[k] = 0.
+                        elif self.edible_ghost_behavior == EdibleGhostBehaviors.KAMIKAZE:
                             dist += 0.0001 # In case dist == 0
-                            weights[idx] *= 1./(dist**2)
+                            weights[k] *= 1. / (dist * dist)
                         else: # edible_ghost_behavior == RANDOM
-                            # uniform distribution among the moves that do not 
+                            # uniform distribution among the moves that do not
                             # send the ghost into pacman.
-                            if tuple(pos) == env.current_pacman_pos:
-                                weights[idx] = 0
-                            else:
-                                weights[idx] = 1
-                            
-                elif keeps_heading(pos):
+                            weights[k] = 0. if on_pacman else 1.
+                elif keeps_heading(k):
                     # Encourage to keep same direction
-                    weights[idx] *= 1.5
-                    
+                    weights[k] *= 1.5
+            weights = np.array(weights)
             p = weights / np.sum(weights)
             idx = np.argmax(np.random.multinomial(1, p))
             new_pos = all_moves[idx]
 
         self.heading = env.heading(np.asarray(ghost_pos), new_pos)
         self.pos = tuple(new_pos)
+
+
+# Candidate cells of the ghosts, by (board, cell): computed once (see PacmanGhost.move)
+_MOVES_CACHE = {}
+
+
+def _cell_moves(env, pos):
+    '''
+    The cells a ghost at 'pos' can reach in one move (staying included), in the order of the
+    original implementation (a set of the cells of env.map_actions, made into an array), with
+    the displacement of each move and whether it is staying.
+    '''
+    key = (id(env.map_actions), int(pos[0]), int(pos[1]))
+    out = _MOVES_CACHE.get(key)
+    if out is None:
+        moves = np.asarray(list(set(map(tuple, env.map_actions[pos[0], pos[1]]))))
+        deltas = [(int(m[0]) - key[1], int(m[1]) - key[2]) for m in moves]
+        stays = [d == (0, 0) for d in deltas]
+        out = (moves, deltas, stays)
+        _MOVES_CACHE[key] = out
+    return out

@@ -96,15 +96,44 @@ def play_game(env, agent, stockastic=False, display=False, wait=15, speed=0.12, 
              cause of the loss (see loss_cause(), None if the game was not lost)).
     '''
 
+    # Copies of the game after each move, to show it once it is over
+    frames = [] if display else None
+    if display and search is not None:
+        print("Computing the game...", flush=True)
+    steps = play_game_steps(env, agent, stockastic, max_moves, search,
+                            on_move=(lambda: frames.append(env.clone())) if display else None)
+    try:
+        request = next(steps)
+        while True:
+            if request[0] == "policy":
+                answer = agent.select_action(request[1], stockastic=request[2])[0]
+            else:
+                answer = search._evaluate(request[1])
+            request = steps.send(answer)
+    except StopIteration as end:
+        result = end.value
+    if display:
+        animate_game(frames, wait, speed)
+    return result
+
+
+def play_game_steps(env, agent, stockastic=False, max_moves=800, search=None, on_move=None):
+    '''
+    play_game() as a generator, for pacman_batch.py (many games at once, their network
+    evaluations made together). It yields its requests for the network:
+        ("policy", state, stochastic): the agent's move in 'state' (1, C, H, W); answer: the
+            index of the move (greedy, or sampled from the policy if stochastic);
+        ("eval", frame stacks): the search's evaluations (see MCTS.search_steps); answer:
+            (probabilities, values).
+    on_move: called after the start and after each move (play_game uses it to keep copies of
+    the game for the display). Returns what play_game returns.
+    '''
     agent.reset_episode()
     if search is not None:
         search.new_game()
-        
-    # Copies of the game after each move, to show it once it is over
-    frames = [env.clone()] if display else None
-    if display and search is not None:
-        print("Computing the game...", flush=True)
-        
+    if on_move is not None:
+        on_move()
+
     rewards = []
     aborted = False
 
@@ -114,11 +143,17 @@ def play_game(env, agent, stockastic=False, display=False, wait=15, speed=0.12, 
     state = agent.current_state[0]
     while env.end == False:
         if env.n_ghosts_in_game > 0: # (ghosts on the board or waiting in the ghost house)
-            action_idx, action = agent.select_action(state, stockastic=False)
+            action_idx = yield ("policy", state, False)
+            action = agent.actions[action_idx]
             if search is not None:
-                action = agent.actions[search.select_action(env, agent.frame_stacks[0], action_idx)]
+                if hasattr(search, "select_action_steps"):
+                    action_idx = yield from search.select_action_steps(env, agent.frame_stacks[0],
+                                                                       action_idx)
+                else:
+                    action_idx = search.select_action(env, agent.frame_stacks[0], action_idx)
+                action = agent.actions[action_idx]
         else:
-            _, action = agent.select_action(state, stockastic=stockastic)
+            action = agent.actions[(yield ("policy", state, stockastic))]
 
         power_before.append(env.power_credit)
         before = snapshot(env) if search is not None else None
@@ -129,18 +164,16 @@ def play_game(env, agent, stockastic=False, display=False, wait=15, speed=0.12, 
         agent.episode_rewards.append(reward)
         rewards.append(reward)
         
-        if display:
-            frames.append(env.clone())
-                
+        if on_move is not None:
+            on_move()
+
         if len(rewards) == 600:
             print(f"\nNon finished. Number of ghost: {env.n_ghosts_in_game}.")
         if len(rewards) > max_moves:
             print(f"\nAbort.Number of ghost: {env.n_ghosts_in_game}.") #"\nRewards:\n{rewards}")
             aborted = True
             break
-        
-    if display:
-        animate_game(frames, wait, speed)
+
     cause = loss_cause(power_before, env.died_on_pacman_move) if env.dead else None
     return env.dead == True, aborted, env.n_ghosts_in_game, env.n_eaten_power_cookies, cause
 

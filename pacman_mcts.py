@@ -58,6 +58,19 @@ import torch
 from pacman_search import GhostEstimator, LookaheadSearch, distance_table
 
 
+def run_steps(steps, evaluate):
+    '''
+    Run a generator of the search (MCTS.search_steps, select_action_steps) to its end, answering
+    each of its requests ("eval", frame stacks) with evaluate(frame stacks); returns its result.
+    '''
+    try:
+        request = next(steps)
+        while True:
+            request = steps.send(evaluate(request[1]))
+    except StopIteration as end:
+        return end.value
+
+
 class Node:
     __slots__ = ("N", "W", "P", "children")
 
@@ -165,10 +178,22 @@ class MCTS:
         Run the simulations from the real game 'env' (frames: the agent's frame stack).
         Returns {move index: (visits, Q, prior)} for the moves of the root.
         '''
+        return run_steps(self.search_steps(env, frames), self._evaluate)
+
+    def search_steps(self, env, frames):
+        '''
+        The search as a generator: it yields ("eval", frame stacks) each time it needs the
+        network, and receives (probabilities, values) as _evaluate returns them; it returns
+        what search() returns. search() runs it with _evaluate; pacman_batch.py runs many
+        searches at once and evaluates their positions together. The generator does not need
+        numpy's global random state to be kept while it waits for an answer (pacman_batch.py
+        runs other games meanwhile): it saves the real game's state at the start, sets each
+        simulation's own state before using it, and restores the real game's state at the end.
+        '''
         real_state = np.random.get_state()
         seeds = np.random.randint(0, 2**31 - 1, size=self.n_simulations)
         root = Node(1.)
-        probs, _ = self._evaluate([frames])
+        probs, _ = yield ("eval", [frames])
         self._expand(root, env, probs[0])
         done = 0
         while done < self.n_simulations:
@@ -204,7 +229,7 @@ class MCTS:
             for h in range(self.horizon + 1):
                 if not active:
                     break
-                probs, values = self._evaluate([w["frames"] for w in active])
+                probs, values = yield ("eval", [w["frames"] for w in active])
                 still = []
                 for w, p, v in zip(active, probs, values):
                     if h == 0 and w["path"][-1].children is None:
@@ -236,11 +261,15 @@ class MCTS:
 
     def select_action(self, env, frames, agent_action):
         '''The move to play: the agent's move far from the ghosts, the most visited move near them.'''
+        return run_steps(self.select_action_steps(env, frames, agent_action), self._evaluate)
+
+    def select_action_steps(self, env, frames, agent_action):
+        '''select_action() as a generator (see search_steps).'''
         if not env.ghosts or not self.ghost_near(env):
             return agent_action
         if len(self._moves(env)) == 1:
             return agent_action
-        stats = self.search(env, frames)
+        stats = yield from self.search_steps(env, frames)
         best = max(stats, key=lambda m: (stats[m][0], stats[m][1]))
         if self._target(env, best) == self._target(env, agent_action):
             return agent_action

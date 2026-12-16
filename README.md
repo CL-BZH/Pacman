@@ -1263,6 +1263,47 @@ So the agents, however they were trained, learnt the same strategy and differ in
 carry it out; the strategy leaves for the end the cells where the end game is most dangerous. No
 change of training tried so far changed the strategy itself.
 
+#### Making the search faster
+
+A search (100 simulations, horizon 10) takes about 2 seconds on one CPU core, and a game of game v2
+searches at several hundred positions: about 20 minutes per game. Measured on 10 searches, about
+65% of the time is the network, called about 940 times per search with one position each (1.3 ms
+per call, mostly fixed cost: 0.48 ms per position in calls of 64), 25% the simulation of the game
+in Python (the ghosts' moves, the network's input images), and 10% the search's own bookkeeping.
+Two changes, neither of which changes a game:
+
+* **The simulation**, in Python: the cells a ghost can reach and the directions of its moves are
+  computed once per cell (`ghost_agents.py`), the wall plane of the network's input once per board
+  and the cookies drawn by index (`pacman_env.py`), the ghost model's features without numpy
+  overhead (`ghost_model.py`). The random draws and the floating-point operations are the same.
+* **Many games at once** (`pacman_batch.py`), as the "simul" of the A2C training (one agent, many
+  games): the search and the game run as generators (`MCTS.search_steps`,
+  `pacman_play.play_game_steps`) that stop at each request for the network; when every game waits,
+  the positions of all the requests are evaluated in one call (on the GPU if there is one), and each
+  game goes on. Each game keeps its own random numbers, so it plays exactly as alone; the only
+  difference is the network's arithmetic, whose last digits change with the number of positions
+  of a call on a CPU (with `--chunk K`, every call has K positions and the games no longer depend
+  on how they are grouped). `Tools/mcts_eval.py --lanes N` plays N batches of 10 games at once per
+  worker.
+
+Checks: the new code replays the games of the old one exactly (400 games with mixed and random
+moves, about 50,000 moves with the full state compared at every move; 16 games with each ghost
+model's search; 60 games of the agent alone), and many games at once give exactly the games played
+one at a time with the same calls (`--chunk`). The outcomes also match the earlier evaluations: the
+first 100 games of the 3000-game evaluation of the agent alone, and 40 games with a short search
+played by `Tools/mcts_eval.py` with and without `--lanes`. `tests/test_pacman.py` checks both.
+
+| Seconds per search (this computer's CPU, one core) | exact ghosts | learned model |
+|---|---|---|
+| before: one game at a time | 1.89 (network 1.35) | 1.98 (network 1.39) |
+| one game at a time, faster simulation | 1.78 (network 1.37) | 1.86 (network 1.39) |
+| 16 games at once, on the CPU | 0.90 (network 0.59) | 0.96 (network 0.62) |
+
+On a CPU the gain is about 2 times. On a GPU the network's share should mostly disappear, leaving
+the simulation and the bookkeeping (0.31 and 0.35 s per search above): perhaps 0.35 to 0.45 s per
+search, about 5 times faster than before, an estimate to be measured with
+`Tools/batch_speed_kaggle.ipynb` (`Tools/batch_speed.py`).
+
 #### What game v2 taught
 
 The work on `v2` went through several wrong turns; the methods that got it out of them are worth
@@ -1391,6 +1432,9 @@ and A2C (`ActorCriticCNN`), and for the selection of the device (GPU or CPU).
 
 `pacman_mcts.py` contains the Monte Carlo tree search used by `pacman_play.py --mcts`.
 
+`pacman_batch.py` plays many games at once and evaluates their positions together ("Making the
+search faster"); `Tools/batch_speed.py` (and `Tools/batch_speed_kaggle.ipynb`) measures its speed.
+
 `ghost_model.py` contains a model of the ghosts learnt from watched games, for a fair search
 (`pacman_play.py --mcts 100 --mcts-ghosts learned --mcts-model Trainings/ghost_model_v2.npz`); it is
 fitted by `Tools/ghost_model_train.py`; `Tools/planner_agreement.py` compares the search's decisions
@@ -1407,8 +1451,8 @@ distance planes, ghost model, planner agreement, plateau).
 
 `tests/test_pacman.py` holds quick checks (under a minute): the saved agents load and play, a game
 depends only on its seed, a network trained with the distance planes is recognised, the learned
-ghost model and the MCTS work, and a few PPO updates run with the KL-adaptive learning rate and the
-search's targets. Run them with `python3 -m pytest tests -q`.
+ghost model and the MCTS work, a few PPO updates run with the KL-adaptive learning rate and the
+search's targets, and many games played at once are the games played one at a time. Run them with `python3 -m pytest tests -q`.
 
 `pacman_expert.py` trains the A2C agent with the look-ahead search or the MCTS as teacher (expert
 iteration).

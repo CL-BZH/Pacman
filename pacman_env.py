@@ -22,6 +22,10 @@ from typing import Optional, List
 
 
 
+# The wall plane of feature_image, by board (see PacmanEnvironment._feature_base)
+_FEATURE_BASES = {}
+
+
 class PacmanEnvironment:
     '''
     '''
@@ -580,24 +584,43 @@ class PacmanEnvironment:
         Unlike rgb_image, walls cannot be confused with empty cells and each
         ghost can be identified. Borders are removed as in rgb_image.
         """
-        rows = self.map_actions.shape[0]
-        columns = self.map_actions.shape[1]
-        img = np.zeros((rows, columns, 5 + self.n_ghosts), dtype=np.float32)
+        # The walls do not change: their plane is drawn once per board (_feature_base)
+        base, index = self._feature_base()
+        img = base.copy()
+        flat = img.reshape(-1)
 
         def paint(positions, channel):
             if positions:
-                ii, jj = zip(*positions)
-                img[list(ii), list(jj), channel] = 1.
+                cells = np.fromiter((index[c] for c in positions), dtype=np.intp, count=len(positions))
+                flat[cells + channel] = 1.
 
-        paint(self.map.walls, 0)
         paint(self.cookies, 1)
         paint(self.power_cookies, 2)
-        paint([self.current_pacman_pos], 3)
+        img[self.current_pacman_pos[0], self.current_pacman_pos[1], 3] = 1.
         for ghost in self.ghosts + self.house_ghosts: # (ghosts in the house are visible there)
-            paint([tuple(ghost.pos)], 4 + ghost.id)
+            img[ghost.pos[0], ghost.pos[1], 4 + ghost.id] = 1.
         img[:, :, -1] = float(self.power_credit) / self.max_power_credit
 
         return img[1:-1, 1:-1]
+
+    def _feature_base(self):
+        '''
+        The planes of feature_image with only the walls drawn, and the index of each cell's first
+        plane in the flattened image (cell -> index), computed once per board.
+        '''
+        key = (id(self.map), self.n_ghosts)
+        out = _FEATURE_BASES.get(key)
+        if out is None:
+            rows, columns = self.map_actions.shape[0], self.map_actions.shape[1]
+            n_planes = 5 + self.n_ghosts
+            base = np.zeros((rows, columns, n_planes), dtype=np.float32)
+            if self.map.walls:
+                ii, jj = zip(*self.map.walls)
+                base[list(ii), list(jj), 0] = 1.
+            index = {(i, j): (i * columns + j) * n_planes for i in range(rows) for j in range(columns)}
+            out = (base, index)
+            _FEATURE_BASES[key] = out
+        return out
 
     def colormap(self, width, height, fig, ax, speed=0.12):
         '''

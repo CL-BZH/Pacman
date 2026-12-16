@@ -145,3 +145,33 @@ def test_ppo_options(tmp_path, capsys):
             torch.as_tensor(targets), torch.ones(n), torch.as_tensor(changed))
     line = held_out_stats(agent.A2C.a2c_net.cpu(), held)
     assert line.startswith(" | held-out kl ") and "agree" in line and "overrides" in line
+
+
+def test_many_games_at_once(v2):
+    '''
+    pacman_batch.py: with one game at a time it plays the games of play_games exactly; with
+    fixed-size network calls (chunk) the games do not depend on how many are played at once.
+    '''
+    import pacman_batch as pb
+    from pacman_mcts import MCTS
+    from pacman_training import GAMES
+    env, agent, _ = v2
+    factory = lambda a: MCTS(a, n_simulations=4, horizon=2, ghost_model="learned",
+                             ghost_model_file=GHOST_MODEL)
+    games, base, moves = range(3), 16001, 40
+    # The reference: pacman_play.play_games, one position per network call
+    sys.argv = ["pacman_play.py", "-g", "v2", "-f", "2", "--max-moves", str(moves)]
+    args = pp.parse_args()
+    agent.weights = np.ones_like(agent.weights)
+    ref, _ = pp.play_games((env, agent, True, factory(agent)), games, base, args, progress=False)
+
+    def run(n_lanes, chunk, jobs):
+        players = [pb.lane_player(GAMES["v2"], agent, factory) for _ in range(n_lanes)]
+        evaluator = pb.Evaluator(agent.A2C.a2c_net, "cpu", chunk)
+        out = dict(pb.run_jobs(players, jobs, evaluator, agent.A2C.reward_scale))
+        return [[(r["seed"], r["lost"], r["aborted"], r["moves"]) for r in out[k][0]] for k in sorted(out)]
+
+    key = lambda recs: [(r["seed"], r["lost"], r["aborted"], r["moves"]) for r in recs]
+    assert run(1, None, [pb.games_job(games, base, max_moves=moves)]) == [key(ref)]
+    jobs = [pb.games_job([k], base, max_moves=moves) for k in range(4)]
+    assert run(1, 4, jobs) == run(3, 4, jobs)
