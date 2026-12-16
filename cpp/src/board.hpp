@@ -47,6 +47,22 @@ public:
     // The first step of that path (its second cell; 'from' itself if the path has fewer than two
     // cells): the move of a chasing ghost. Computed once per pair of cells, then read from a table.
     Cell chase_step(Cell from, Cell to) const;
+    // Computes every entry of that table (before several threads read it).
+    void fill_chase_table() const;
+
+    // sqrt(rows^2 + columns^2) (PacmanMap.max_dist).
+    double max_dist() const { return max_dist_; }
+
+    // The ghost house: its cells (ghost i waits in house[i % size]) and its door.
+    void set_house(std::vector<Cell> house, Cell door) { house_ = std::move(house); door_ = door; }
+    const std::vector<Cell>& house() const { return house_; }
+    Cell door() const { return door_; }
+
+    // The cells a ghost can reach in one move from a free cell (staying included), in the order
+    // of the Python code (a Python set, whose order the C++ code cannot compute: it is given by
+    // the bridge, cpp/bridge.py).
+    void set_ghost_moves(Cell x, std::vector<Cell> cells) { ghost_moves_[x.r * columns_ + x.c] = std::move(cells); }
+    const std::vector<Cell>& ghost_moves(Cell x) const { return ghost_moves_[x.r * columns_ + x.c]; }
 
 private:
     std::size_t index(int r1, int c1, int r2, int c2) const {
@@ -55,7 +71,11 @@ private:
     void compute_distances();
 
     int rows_, columns_;
+    double max_dist_;
     std::vector<int> grid_;
+    std::vector<Cell> house_;
+    Cell door_;
+    std::vector<std::vector<Cell>> ghost_moves_;  // rows * columns
     std::vector<std::uint8_t> dist_;             // rows * columns * rows * columns
     // First steps of the ghosts' paths, filled when first needed: 0 = not computed yet,
     // otherwise 1 + the direction (0 to 3) of the step, or 5 for "stay".

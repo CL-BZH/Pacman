@@ -77,5 +77,47 @@ def main():
     print("board_paths.tex:", a1, a2)
 
 
+def planes():
+    '''The planes given to the network at one position of a game, computed by the C++ engine.'''
+    import contextlib, io
+    import numpy as np
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import pacman_play as pp
+    from pacman_agents import A2C_PacmanAgent
+    from cpp import bridge
+    pc = load()
+    env = PacmanEnvironment(GAMES["v2"])
+    root = os.path.dirname(os.path.dirname(HERE))
+    with contextlib.redirect_stdout(io.StringIO()):
+        agent = A2C_PacmanAgent([env], n_frames=2)
+        agent.load(os.path.join(root, "Trainings/A2C/PPO_v2/pacman_a2c_teacher.pth"))
+    state = pp.new_game(agent, 16003)
+    game = bridge.game_from_env(pc, env)
+    moves = 0
+    while moves < 40 or not 3 <= env.power_credit <= 8:   # a position where Pacman has power
+        a = agent.select_action(state, stockastic=False)[0]
+        env.step(agent.actions[a])
+        game.step(int(a))
+        state = agent.observe(0)
+        moves += 1
+    print("planes: after", moves, "moves")
+    img = game.feature_image()
+    names = ["0: walls", "1: cookies", "2: power cookies", "3: Pacman", "4: ghost 0", "5: ghost 1",
+             "6: ghost 2", f"7: power ({img[7, 0, 0]:.1f})"]
+    fig, axes = plt.subplots(2, 4, figsize=(9, 3.6))
+    for k, ax in enumerate(axes.flat):
+        ax.imshow(img[k], cmap="Greys", vmin=0, vmax=1, interpolation="nearest")
+        ax.set_title(names[k], fontsize=13)
+        ax.set_xticks([]); ax.set_yticks([])
+        for sp in ax.spines.values():
+            sp.set_color("0.6")
+    fig.tight_layout()
+    fig.savefig(os.path.join(HERE, "planes.png"), dpi=200)
+    print("planes.png: power", img[7, 0, 0], "ghosts on board", [g["id"] for g in game.get_state()["ghosts"]])
+
+
 if __name__ == "__main__":
     main()
+    planes()

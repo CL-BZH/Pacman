@@ -1,0 +1,212 @@
+\chapter{The rules of the game}
+\label{ch:rules}
+
+With the board and the random numbers, the engine can play the game itself:
+Pacman's moves, the ghosts' moves, the cookies, the power, the rewards, and
+the planes that the network looks at. This chapter ports
+\code{PacmanEnvironment.step}, \code{PacmanGhost.move} and
+\code{feature\_image} (\code{cpp/src/game.hpp}, \code{game.cpp}), and the
+bridge that carries a game from Python to C++ (\code{cpp/bridge.py}).
+
+\section{A game is a value}
+\label{sec:value}
+
+The search copies the real game at the start of each of its simulations, and
+plays the copy: the copy must be complete (its random generator included) and
+cheap. In C++, the simplest way to get both is to make the game a
+\emph{value}: a \code{Game} holds its whole state in members that copy
+themselves (integers, \code{std::vector}s, the generator of
+\cref{ch:random}), so that the copy constructor, written by the compiler, is
+a complete copy:
+\begin{lstlisting}
+Game sim = real;      // the whole state, the generator included
+sim.step(action);     // does not change 'real'
+\end{lstlisting}
+What does not change during a game, the board and the rules, is not copied:
+the game holds two \code{std::shared\_ptr<const ...>} to them, which all the
+copies share. The \code{const} says that no copy can change them, so sharing
+them is safe, even between threads.
+
+\begin{definition}{The state of a game}{game-state}
+  The \emph{state} of a game is: Pacman's cell and the direction of his last
+  move; the cells holding a cookie and those holding a power cookie;
+  Pacman's power $\pi$ (the number of moves of power left, from $0$ to
+  $\pi_{\max} = 10$ in \code{v2}); the number of moves played; the counters
+  of power cookies and ghosts eaten; whether the game has ended, and whether
+  Pacman was caught (and whether on his own move); the sum of the rewards;
+  and, for each ghost, its cell, the direction of its last move, its age, its
+  aggressiveness $a$, its behaviour when Pacman has power, and where and when
+  it was last eaten. The ghosts are in three lists: on the board, in the
+  ghost house, and eaten waiting to come back at a random cell (game
+  \code{v1}'s rule; in \code{v2}, an eaten ghost goes back to the house).
+\end{definition}
+
+The cookies are a grid of bytes, one per cell, rather than the Python list
+of cells: ``is there a cookie on Pacman's cell?'' is then one read instead of
+a search through a list.
+
+\section{One move}
+\label{sec:move}
+
+\Cref{fig:step} shows the order of the events of one move, which the port
+keeps exactly: the ghost $0$ moves before Pacman (it ``attacks from
+behind''), the others after him, and the game stops as soon as Pacman is
+caught or has eaten the last cookie.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[box/.style={draw, rounded corners, align=center,
+      font=\scriptsize, minimum height=1.05cm, text width=1.9cm, inner sep=2pt},
+      >=Stealth, node distance=0.35cm]
+    \node[box, fill=remgrey!10] (a) {moves $+1$};
+    \node[box, fill=remgrey!10, right=of a] (b)
+      {eaten ghosts\\ come back\\ (\code{v1})};
+    \node[box, fill=remgrey!10, right=of b] (c)
+      {ghosts leave\\ the house\\ ($p = 0.1$)};
+    \node[box, fill=thmred!8, right=of c] (d) {ghost $0$\\ moves};
+    \node[box, fill=pacgreen!10, right=of d] (e)
+      {Pacman moves:\\ power $-1$,\\ ghosts, cookie};
+    \node[box, fill=thmred!8, right=of e] (f) {ghosts $1$, $2$\\ move};
+    \foreach \x/\y in {a/b, b/c, c/d, d/e, e/f} \draw[->] (\x) -- (\y);
+    \node[font=\scriptsize, below=0.25cm of d] (d2) {end?};
+    \node[font=\scriptsize, below=0.25cm of e] (e2) {end?};
+    \draw[->] (d) -- (d2); \draw[->] (e) -- (e2);
+  \end{tikzpicture}
+  \caption{The events of one move (\code{Game::step}), left to right. After
+    the ghost $0$'s move and after Pacman's, the move stops if the game has
+    ended (Pacman caught, or the last cookie eaten).}
+  \label{fig:step}
+\end{figure}
+
+Pacman's own move follows \code{\_update\_pacman\_pos}: he pays the living
+cost ($-0.15$) unless he has power with ghosts in the game, five times that
+if he stays on his cell with power (or with no ghost left); his power
+decreases by one; then he meets the ghosts on his new cell (he eats them if
+he still has power, otherwise he is caught, reward $-35$), and eats the cookie
+of his cell (reward $0.8$, a power cookie $1.3$ and $\pi \gets \pi_{\max}$;
+the last cookie adds $30$).
+
+\section{The ghosts' moves}
+\label{sec:ghost-move}
+
+A ghost at cell $g$ has $n \le 5$ candidate cells $c_0, \dots, c_{n-1}$: its
+free neighbours and $g$ itself. Write $P$ for Pacman's cell,
+$\delta_k = \lVert P - c_k \rVert_2$ for the straight-line distance from
+$c_k$ to Pacman, $\kappa_k = 1.5$ if the move $g \to c_k$ keeps the ghost's
+last direction and $\kappa_k = 1$ otherwise (always $1$ for $c_k = g$), and
+$D = \sqrt{R^2 + C^2}$ ($R$ rows, $C$ columns).
+
+\begin{definition}{A ghost's move in game \code{v2}}{ghost-move}
+  \begin{enumerate}[nosep]
+    \item Draw $B$ with \code{binomial(1, a')}, where $a' = a$ if Pacman has
+      no power ($\pi = 0$) and $a' = 0$ otherwise.
+    \item If $B = 1$, the ghost chases: the ghosts $0$ and $1$ take the first
+      step of their A* path to $P$ (\cref{sec:chase}); the ghost $2$ draws its
+      cell with the weights $w_k = 0$ if $c_k = g$, and otherwise
+      \[
+        w_k = \frac{D\, \kappa_k}{(\delta_k + 10^{-4})^2} .
+      \]
+    \item If $B = 0$, the ghost draws its cell with the weights $w_k = \kappa_k$
+      if $\pi = 0$; if $\pi > 0$, it flees: $w_k = \delta_k$, and $w_k = 0$ if
+      $c_k = P$.
+    \item A draw with weights: $p_k = w_k / \sum_{l} w_l$, then
+      \code{multinomial(1, p)} gives the cell.
+  \end{enumerate}
+\end{definition}
+
+The ghosts' aggressiveness are $a = 0.74$, $0.64$ and $0.52$; the other
+behaviours of a ghost with power (freezing, moving at random, running into
+Pacman) are ported too, for other games, but \code{v2} uses only fleeing.
+
+The arithmetic is that of the Python code (\cref{rem:why-exact}):
+$\delta_k$ is the square root of a sum of squares of integers (exact, then
+correctly rounded), the square $(\delta_k + 10^{-4})^2$ is a product, and the
+sum $\sum_l w_l$ is taken in the order of the cells, as numpy sums fewer than
+$8$ numbers.
+
+\begin{remark}{What the C++ code cannot compute: the order of a Python
+  set}{set-order}
+  The Python code builds the candidate cells as
+  \code{set(map(tuple, env.map\_actions[i, j]))}: a Python \emph{set}, whose
+  order depends on the hash values of the tuples and on the history of the
+  set's table. That order matters: $p_0, \dots, p_{n-1}$ are given to the
+  multinomial draw in that order, and the same draw $U$ picks a different
+  cell if the order changes. The C++ code does not recompute the order: the
+  bridge reads it from the Python code once per cell
+  (\code{Board::set\_ghost\_moves}), and the engine keeps it.
+\end{remark}
+
+\begin{remark}{A Python loop that skips a ghost}{loop-skip}
+  The ghosts after Pacman move in a Python loop over the list of the ghosts
+  on the board, and a ghost that walks onto Pacman while he has power is
+  eaten and removed from that list \emph{during} the loop. Python's loop over
+  a list goes by index: after removing the element at index $k$, the next
+  element moves to index $k$, and the loop goes on at $k + 1$, so that
+  ghost does not move during this step. The C++ loop does the same: it
+  erases the eaten ghost from the \code{std::vector} at index $k$ and goes on
+  at $k + 1$. In \code{v2} the case cannot happen, since a fleeing ghost gives
+  Pacman's cell the weight $0$, but the port keeps the behaviour for other
+  games and other behaviours.
+\end{remark}
+
+\section{The planes given to the network}
+\label{sec:planes}
+
+\begin{definition}{The planes of a position}{planes}
+  The network sees a position as $5 + n_g$ planes ($n_g = 3$ ghosts in
+  \code{v2}) of $(R - 2) \times (C - 2) = 15 \times 17$ numbers, the board
+  without its border: plane $0$ is $1$ on the walls and the house; plane $1$
+  on the cookies; plane $2$ on the power cookies; plane $3$ on Pacman;
+  plane $4 + i$ on the ghost $i$ (in the house too); and the last plane is
+  $\pi / \pi_{\max}$ everywhere. The numbers are \code{float}s ($32$ bits),
+  and the planes are stored one after the other (the layout
+  \emph{planes, rows, columns} that PyTorch's convolutions take).
+\end{definition}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\textwidth]{figures/planes.png}
+  \caption{The $8$ planes of a position of \code{v2} computed by the
+    engine, $117$ moves into a game, with Pacman's power at $8$ moves of
+    $10$: black is $1$, white $0$; the last plane is $0.8$ everywhere.}
+  \label{fig:planes}
+\end{figure}
+
+The last plane is computed in double precision, $\pi / \pi_{\max}$, then
+rounded to a \code{float}, as numpy does when it stores a Python float in a
+\code{float32} array.
+
+\section{The bridge}
+\label{sec:bridge}
+
+A game starts in Python (\cref{sec:draws}); \code{cpp/bridge.py} copies it
+into the engine. It builds the board once per map (its grid, its house and
+the order of the ghosts' candidate cells of every free cell,
+\cref{rem:set-order}), the rules from the configuration, and the state of
+\cref{def:game-state}, the directions being written $0$ to $3$ for east,
+north, west and south and $-1$ for none; then it gives the engine numpy's
+random state:
+\begin{lstlisting}[language=Python]
+game = bridge.game_from_env(pc, env)   # env: a game started in Python
+reward = game.step(a)                  # a: 0 to 4 for E, N, W, S, stay
+\end{lstlisting}
+\code{bridge.env\_state(env)} writes a Python game's state in the form of
+\code{Game.get\_state()}, so that the two can be compared with \code{==}.
+
+\section{The check, and a first measure}
+\label{sec:rules-check}
+
+The test plays Python games and C++ games side by side from the same starts,
+with the same moves (the agent's move, or a random one with probability
+$0.15$). After every move it compares the rewards, the states, the random
+generators' states and the planes, bit for bit; every $20$ moves it also
+copies both games, plays $10$ random moves on the copies, as a search does,
+and compares them. On $1000$ games of \code{v2} ($96\,034$ moves, and
+$41\,099$ moves of copies) and $300$ games of \code{v1} ($19\,637$ moves),
+every comparison was equal; \code{tests/test\_cpp.py} replays $40$ and $30$
+of them.
+
+A move of a copy and the planes of its new position take $61$ microseconds
+in Python, and $1.4$ microseconds with the engine, a call from Python
+included: about $40$ times faster. That was the part of a search that
+batching could not touch (\cref{sec:amdahl}).

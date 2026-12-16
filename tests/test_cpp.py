@@ -80,3 +80,64 @@ def test_random_numbers(pc):
                 assert list(np.random.multinomial(1, p)) == r.multinomial(1, list(p))
         state = np.random.get_state()
         assert r.get_state() == (list(state[1]), state[2])
+
+
+def lockstep(pc, game_name, checkpoint, n_games, seed0=0):
+    '''
+    Python games and C++ games from the same starts, moved together (the agent's move, or a random
+    one); after every move: the same reward, state, random state and image. Every 20 moves, copies
+    of both are moved 10 random moves (as in the searches) and compared too. Returns the number of
+    moves compared.
+    '''
+    import contextlib, io
+    import pacman_play as pp
+    from pacman_training import GAMES
+    from pacman_env import PacmanEnvironment
+    from pacman_agents import A2C_PacmanAgent
+    from cpp import bridge
+    env = PacmanEnvironment(GAMES[game_name])
+    with contextlib.redirect_stdout(io.StringIO()):
+        agent = A2C_PacmanAgent([env], n_frames=2)
+        agent.load(os.path.join(REPO, checkpoint))
+    A = agent.actions
+
+    def check(e, g):
+        assert bridge.env_state(e) == g.get_state()
+        st = np.random.get_state()
+        assert g.get_rng_state() == (list(st[1]), st[2])
+        img = np.ascontiguousarray(np.transpose(e.feature_image, (2, 0, 1)))
+        assert img.tobytes() == g.feature_image().tobytes()
+
+    moves = 0
+    for seed in range(seed0, seed0 + n_games):
+        pick = np.random.RandomState(10_000 + seed)
+        state = pp.new_game(agent, seed)
+        game = bridge.game_from_env(pc, env)
+        check(env, game)
+        while not env.end and env.n_steps < 600:
+            a = agent.select_action(state)[0] if pick.rand() < 0.85 else int(pick.randint(5))
+            if env.n_steps % 20 == 0:
+                saved = np.random.get_state()
+                c, cg = env.clone(), game.copy()
+                for _ in range(10):
+                    if c.end:
+                        break
+                    b = int(pick.randint(5))
+                    assert c.step(A[b]) == cg.step(b)
+                    check(c, cg)
+                np.random.set_state(saved)
+            assert env.step(A[a]) == game.step(int(a))
+            state = agent.observe(0)
+            check(env, game)
+            moves += 1
+    return moves
+
+
+def test_game_rules_v2(pc):
+    '''The rules of game v2 (ghost house, three ghosts) and its images.'''
+    assert lockstep(pc, "v2", "Trainings/A2C/PPO_v2/pacman_a2c_teacher.pth", 40) > 2000
+
+
+def test_game_rules_v1(pc):
+    '''The rules of game v1 (other rewards, ghosts placed at random, no ghost house).'''
+    assert lockstep(pc, "v1", "Trainings/A2C/PPO_1/pacman_a2c_final.pth", 30) > 1000

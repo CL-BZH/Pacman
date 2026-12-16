@@ -10,11 +10,23 @@
 namespace pacman {
 
 Board::Board(int rows, int columns, std::vector<int> grid)
-    : rows_(rows), columns_(columns), grid_(std::move(grid)) {
+    : rows_(rows), columns_(columns),
+      max_dist_(std::sqrt(static_cast<double>(rows * rows + columns * columns))),
+      grid_(std::move(grid)), ghost_moves_(static_cast<std::size_t>(rows) * columns) {
     if (static_cast<int>(grid_.size()) != rows * columns)
         throw std::invalid_argument("Board: the grid must have rows * columns values");
     compute_distances();
     chase_.assign(dist_.size(), 0);
+}
+
+void Board::fill_chase_table() const {
+    for (int r1 = 0; r1 < rows_; ++r1)
+        for (int c1 = 0; c1 < columns_; ++c1) {
+            if (!free(r1, c1)) continue;
+            for (int r2 = 0; r2 < rows_; ++r2)
+                for (int c2 = 0; c2 < columns_; ++c2)
+                    if (value(r2, c2) != 1) chase_step(Cell{r1, c1}, Cell{r2, c2});
+        }
 }
 
 // Breadth-first search from every free cell (as PacmanEnvironment.maze_distances).

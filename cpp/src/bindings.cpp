@@ -1,20 +1,61 @@
 // The Python module pacman_cpp (built by cpp/build.py with torch.utils.cpp_extension).
+// The conversions between the engine's state and Python objects are in cpp/bridge.py.
 #include <torch/extension.h>
+#include <pybind11/numpy.h>
 
 #include "board.hpp"
+#include "game.hpp"
 #include "random.hpp"
 
 namespace py = pybind11;
-using pacman::Board;
-using pacman::Cell;
-using pacman::Random;
+using namespace pacman;
 
 static py::tuple to_py(const Cell& x) { return py::make_tuple(x.r, x.c); }
-static Cell to_cell(const py::tuple& t) { return Cell{t[0].cast<int>(), t[1].cast<int>()}; }
+static Cell to_cell(const py::handle& t) {
+    const auto s = t.cast<py::sequence>();
+    return Cell{s[0].cast<int>(), s[1].cast<int>()};
+}
+static std::vector<Cell> to_cells(const py::handle& l) {
+    std::vector<Cell> out;
+    for (const auto& x : l) out.push_back(to_cell(x));
+    return out;
+}
+static py::list to_py(const std::vector<Cell>& v) {
+    py::list out;
+    for (const Cell& x : v) out.append(to_py(x));
+    return out;
+}
+
+static py::dict ghost_to_py(const Ghost& g) {
+    py::dict d;
+    d["id"] = g.id; d["pos"] = to_py(g.pos); d["heading"] = g.heading; d["age"] = g.age;
+    d["aggressiveness"] = g.aggressiveness; d["edible"] = static_cast<int>(g.edible);
+    d["eaten_at"] = g.eaten_at; d["eaten_pos"] = to_py(g.eaten_pos);
+    return d;
+}
+static Ghost ghost_from_py(const py::dict& d) {
+    Ghost g;
+    g.id = d["id"].cast<int>(); g.pos = to_cell(d["pos"]); g.heading = d["heading"].cast<int>();
+    g.age = d["age"].cast<int>(); g.aggressiveness = d["aggressiveness"].cast<double>();
+    g.edible = static_cast<Edible>(d["edible"].cast<int>());
+    g.eaten_at = d["eaten_at"].cast<int>(); g.eaten_pos = to_cell(d["eaten_pos"]);
+    return g;
+}
+static std::vector<Ghost> ghosts_from_py(const py::handle& l) {
+    std::vector<Ghost> out;
+    for (const auto& d : l) out.push_back(ghost_from_py(d.cast<py::dict>()));
+    return out;
+}
+static py::list ghosts_to_py(const std::vector<Ghost>& v) {
+    py::list out;
+    for (const Ghost& g : v) out.append(ghost_to_py(g));
+    return out;
+}
 
 PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
     m.doc() = "The Pacman game and its search in C++ (see cpp/README.md)";
-    py::class_<Board>(m, "Board")
+
+    py::class_<Board, std::shared_ptr<Board>>(m, "Board")
         .def(py::init<int, int, std::vector<int>>(), py::arg("rows"), py::arg("columns"), py::arg("grid"))
         .def_property_readonly("rows", &Board::rows)
         .def_property_readonly("columns", &Board::columns)
@@ -23,13 +64,15 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
             return static_cast<int>(b.dist(x.r, x.c, y.r, y.c));
         })
         .def("astar_path", [](const Board& b, py::tuple a, py::tuple z) {
-            py::list out;
-            for (const Cell& x : b.astar_path(to_cell(a), to_cell(z))) out.append(to_py(x));
-            return out;
+            return to_py(b.astar_path(to_cell(a), to_cell(z)));
         })
         .def("chase_step", [](const Board& b, py::tuple a, py::tuple z) {
             return to_py(b.chase_step(to_cell(a), to_cell(z)));
-        });
+        })
+        .def("fill_chase_table", &Board::fill_chase_table)
+        .def("set_house", [](Board& b, py::list house, py::tuple door) { b.set_house(to_cells(house), to_cell(door)); })
+        .def("set_ghost_moves", [](Board& b, py::tuple x, py::list cells) { b.set_ghost_moves(to_cell(x), to_cells(cells)); });
+
     py::class_<Random>(m, "Random")
         .def(py::init<std::uint32_t>(), py::arg("seed") = 5489u)
         .def("seed", &Random::seed_with)
@@ -40,4 +83,72 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         .def("randint", &Random::randint)
         .def("binomial", &Random::binomial)
         .def("multinomial", &Random::multinomial);
+
+    py::class_<GameConfig, std::shared_ptr<GameConfig>>(m, "GameConfig")
+        .def(py::init<>())
+        .def_readwrite("max_power_credit", &GameConfig::max_power_credit)
+        .def_readwrite("eat_cookie_reward", &GameConfig::eat_cookie_reward)
+        .def_readwrite("eat_power_cookie_reward", &GameConfig::eat_power_cookie_reward)
+        .def_readwrite("cookie_reward_with_power", &GameConfig::cookie_reward_with_power)
+        .def_readwrite("power_cookie_ghost_bonus", &GameConfig::power_cookie_ghost_bonus)
+        .def_readwrite("eat_ghost_reward", &GameConfig::eat_ghost_reward)
+        .def_readwrite("living_cost", &GameConfig::living_cost)
+        .def_readwrite("lose_reward", &GameConfig::lose_reward)
+        .def_readwrite("win_reward", &GameConfig::win_reward)
+        .def_readwrite("penalty_per_ghost", &GameConfig::penalty_per_ghost)
+        .def_readwrite("ghost_respawn_delay", &GameConfig::ghost_respawn_delay)
+        .def_readwrite("ghost_respawn_min_distance", &GameConfig::ghost_respawn_min_distance)
+        .def_readwrite("ghost_keep_direction", &GameConfig::ghost_keep_direction)
+        .def_readwrite("respawn_in_house", &GameConfig::respawn_in_house)
+        .def_readwrite("ghost_house_exit_prob", &GameConfig::ghost_house_exit_prob);
+
+    py::class_<Game>(m, "Game")
+        .def(py::init([](std::shared_ptr<Board> b, std::shared_ptr<GameConfig> c) {
+            return Game(std::move(b), std::move(c));
+        }))
+        .def("step", &Game::step)
+        .def("target", [](const Game& g, int a) { return to_py(g.target(a)); })
+        .def("copy", [](const Game& g) { return Game(g); })
+        .def("feature_image", [](const Game& g) {
+            const int h = g.board().rows() - 2, w = g.board().columns() - 2;
+            py::array_t<float> out({g.n_planes(), h, w});
+            g.feature_image(out.mutable_data());
+            return out;
+        })
+        .def("get_rng_state", [](const Game& g) { return py::make_tuple(g.rng.key(), g.rng.pos()); })
+        .def("set_rng_state", [](Game& g, const std::vector<std::uint32_t>& key, int pos) { g.rng.set_state(key, pos); })
+        .def("get_state", [](const Game& g) {
+            py::dict d;
+            std::vector<Cell> cookies;
+            for (int r = 0; r < g.board().rows(); ++r)
+                for (int c = 0; c < g.board().columns(); ++c)
+                    if (g.has_cookie(Cell{r, c})) cookies.push_back(Cell{r, c});
+            d["n_ghosts"] = g.n_ghosts; d["pacman"] = to_py(g.pacman);
+            d["pacman_heading"] = g.pacman_heading; d["cookies"] = to_py(cookies);
+            d["power_cookies"] = to_py(g.power_cookies); d["power_credit"] = g.power_credit;
+            d["n_steps"] = g.n_steps; d["n_eaten_power_cookies"] = g.n_eaten_power_cookies;
+            d["n_ghosts_eaten"] = g.n_ghosts_eaten; d["end"] = g.end; d["dead"] = g.dead;
+            d["died_on_pacman_move"] = g.died_on_pacman_move;
+            d["cumulated_reward"] = g.cumulated_reward;
+            d["ghosts"] = ghosts_to_py(g.ghosts); d["dead_ghosts"] = ghosts_to_py(g.dead_ghosts);
+            d["house_ghosts"] = ghosts_to_py(g.house_ghosts);
+            return d;
+        })
+        .def("set_state", [](Game& g, const py::dict& d) {
+            g.n_ghosts = d["n_ghosts"].cast<int>(); g.pacman = to_cell(d["pacman"]);
+            g.pacman_heading = d["pacman_heading"].cast<int>();
+            g.cookie.assign(static_cast<std::size_t>(g.board().rows()) * g.board().columns(), 0);
+            g.n_cookies = 0;
+            for (const Cell& x : to_cells(d["cookies"])) {
+                g.cookie[static_cast<std::size_t>(x.r) * g.board().columns() + x.c] = 1;
+                ++g.n_cookies;
+            }
+            g.power_cookies = to_cells(d["power_cookies"]); g.power_credit = d["power_credit"].cast<int>();
+            g.n_steps = d["n_steps"].cast<int>(); g.n_eaten_power_cookies = d["n_eaten_power_cookies"].cast<int>();
+            g.n_ghosts_eaten = d["n_ghosts_eaten"].cast<int>(); g.end = d["end"].cast<bool>();
+            g.dead = d["dead"].cast<bool>(); g.died_on_pacman_move = d["died_on_pacman_move"].cast<bool>();
+            g.cumulated_reward = d["cumulated_reward"].cast<double>();
+            g.ghosts = ghosts_from_py(d["ghosts"]); g.dead_ghosts = ghosts_from_py(d["dead_ghosts"]);
+            g.house_ghosts = ghosts_from_py(d["house_ghosts"]);
+        });
 }

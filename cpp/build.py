@@ -10,7 +10,7 @@ import os
 from torch.utils.cpp_extension import load as _load
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SOURCES = ["board.cpp", "bindings.cpp"]
+SOURCES = ["board.cpp", "game.cpp", "bindings.cpp"]
 
 
 def load(verbose=False):
