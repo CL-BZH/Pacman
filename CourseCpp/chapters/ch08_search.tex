@@ -499,8 +499,41 @@ simulation of the game and the bookkeeping of the tree, which were $30\%$ of
 a search in Python, are now $3\%$. On a CPU, the network is all that is
 left: $0.49$ s per search with $64$ games at once, a total speed-up of
 $1.98 / 0.51 \approx 3.9$, against $1.98 / 0.96 \approx 2.1$ for the Python
-code with $16$ games at once ($0.96$ s on the same core). On Kaggle, the
-Python code took $1.84$ s per search with one game, and the network on the
-GPU $0.07$ s per search with $32$ games at once (\cref{pac:amdahl-pacman}):
-with the rest in C++, a search should take about $0.1$ s, nearly $20$ times
-less. \code{Tools/cpp\_speed\_kaggle.ipynb} measures it.
+code with $16$ games at once ($0.96$ s on the same core).
+
+On a GPU the network is cheap, and the rest is what decides.
+\Cref{tab:search-speed-gpu} gives the times measured on Kaggle, with a T4 GPU,
+the Python code and the engine in the same session
+(\code{Tools/cpp\_speed\_kaggle.ipynb}).
+
+\begin{table}[ht]
+  \centering
+  \small
+  \begin{tabular}{@{}lrrrr@{}}
+    \toprule
+    & games at once & per search & network & rest \\
+    \midrule
+    Python, CPU & $1$ & $1.46$ s & & \\
+    Python, GPU & $32$ & $0.67$ s & $0.070$ s & $0.60$ s \\
+    C++, GPU & $1$ & $0.49$ s & $0.47$ s & $0.024$ s \\
+    C++, GPU & $32$ & $0.056$ s & $0.042$ s & $0.015$ s \\
+    C++, GPU & $64$ & $0.050$ s & $0.035$ s & $0.015$ s \\
+    C++, GPU & $128$ & $0.047$ s & $0.032$ s & $0.015$ s \\
+    C++, GPU & $256$ & $0.047$ s & $0.031$ s & $0.016$ s \\
+    C++, CPU & $64$ & $0.60$ s & $0.57$ s & $0.022$ s \\
+    \bottomrule
+  \end{tabular}
+  \caption{Seconds per search on Kaggle ($100$ simulations, horizon $10$,
+    the learnt ghost model; a T4 GPU and $4$ CPU cores), the Python code and
+    the engine in the same session.}
+  \label{tab:search-speed-gpu}
+\end{table}
+
+With $128$ games at once, a search takes $0.047$ s: $1.46 / 0.047 \approx
+31$ times less than the Python code with one game, and $0.67 / 0.047 \approx
+14$ times less than the Python code with $32$ games at once on the same GPU,
+whose time was almost all in Python ($0.60$ of $0.67$ s). Beyond $128$ games
+the time no longer falls: the calls are already large ($70$ positions on
+average), and the rest, $0.015$ s per search, is now a third of the time.
+That rest is the work of one CPU core, while the Kaggle machine has four:
+spreading the games over the cores is the next step.

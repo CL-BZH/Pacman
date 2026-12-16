@@ -1339,9 +1339,24 @@ model, games of 30 moves; `Tools/cpp_speed.py`):
 | C++, 16 games at once | 0.56 | 0.54 | 0.013 |
 | C++, 64 games at once | 0.51 | 0.49 | 0.016 |
 
-The rest is 37 times smaller; on a CPU only the network is left. On a GPU, where the network took
-0.07 s per search in calls of 32 games, a search should take about 0.1 s (to be measured:
-`Tools/cpp_speed_kaggle.ipynb`).
+The rest is 37 times smaller; on a CPU only the network is left. On Kaggle, with a T4 GPU
+(`Tools/cpp_speed_kaggle.ipynb`, same session for both codes; learned model, games of 30 moves):
+
+| Seconds per search, Kaggle | Total | Network | The rest |
+|---|---|---|---|
+| Python, one game at a time (CPU) | 1.46 | | |
+| Python, 32 games at once, GPU | 0.67 | 0.07 | 0.60 |
+| C++, one game at a time, GPU | 0.49 | 0.47 | 0.024 |
+| C++, 32 games at once, GPU | 0.056 | 0.042 | 0.015 |
+| C++, 64 games at once, GPU | 0.050 | 0.035 | 0.015 |
+| C++, 128 games at once, GPU | 0.047 | 0.032 | 0.015 |
+| C++, 256 games at once, GPU | 0.047 | 0.031 | 0.016 |
+| C++, 64 games at once, CPU only | 0.60 | 0.57 | 0.022 |
+
+With 128 games at once, a search takes 0.047 s: 31 times less than the Python code with one game,
+14 times less than the Python code with 32 games at once on the same GPU. Beyond 128 games the
+time no longer falls: the network's calls are already large (70 positions), and the rest, 0.015 s
+per search, is now a third of the time.
 
 Porting the checks to two games in one process found a bug in the Python caches computed once per
 board (the ghosts' moves, their shortest paths, the network's wall plane, the distances): they were
