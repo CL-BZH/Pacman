@@ -535,5 +535,54 @@ With $128$ games at once, a search takes $0.047$ s: $1.46 / 0.047 \approx
 whose time was almost all in Python ($0.60$ of $0.67$ s). Beyond $128$ games
 the time no longer falls: the calls are already large ($70$ positions on
 average), and the rest, $0.015$ s per search, is now a third of the time.
-That rest is the work of one CPU core, while the Kaggle machine has four:
-spreading the games over the cores is the next step.
+That rest is the work of one CPU core, while the Kaggle machine has four
+(\cref{sec:threads}).
+
+\section{Several threads}
+\label{sec:threads}
+
+The games are independent: each has its own state, its own generators and
+its own tree. They can therefore be shared between $T$ threads, each a
+driver of its own, with its share of the lanes, making its own calls of the
+network: thread $t$ plays the games $t, t + T, t + 2T, \dots$ with $L/T$
+lanes (rounded up). On a GPU, while one thread waits for the network,
+the others simulate their games; on a CPU, the threads evaluate their
+batches on different cores.
+
+What the threads share is read only: the board, the rules, the ghost model
+and the network's weights, all held through pointers to \code{const}
+objects (\cref{sec:value}), and LibTorch allows several threads to run the
+same network at once. One table is the exception: the ghosts' chase table of
+the board, filled lazily, entry by entry, the first time a pair of cells is
+needed. Two threads may need the same entry at the same time; both compute
+the same value, but in C++ two threads writing the same memory without
+synchronisation is undefined behaviour, whatever the value. The entry is
+therefore read and written through \code{std::atomic\_ref} (C++20), which
+makes each access indivisible at no cost on x86-64 for a byte, and the
+driver fills the whole table before starting the threads, so that the
+threads only read it.
+
+\begin{proposition}{The threads do not change the games}{threads-same}
+  With calls of a fixed number $K$ of positions, a game played by $T$
+  threads is the same game as with one thread.
+\end{proposition}
+
+\begin{proof}
+  A game's draws come from its own generators, which no other game uses
+  (\cref{prop:search-draws}), and its tree belongs to its own search. The
+  only things a game takes from outside are the network's outputs for its
+  positions, and with calls of exactly $K$ positions these do not depend on
+  the other positions of the call (\cref{sec:driver}), hence not on which
+  thread made the call. The chase table gives the same entry whichever
+  thread filled it: the step of the A* path, a function of the two cells
+  only.
+\end{proof}
+
+The check: $16$ games with the learnt model ($10$ simulations, $3096$
+searches) and $16$ games of the agent alone, played with $1$ and with $2$
+threads ($8$ lanes, calls of $8$ positions), are the same games; and
+\code{tests/test\_cpp.py} plays the games of its search test in two
+threads. On the two cores of the computer used for this course, with $16$
+games at once and the network on the CPU, a search went from $0.64$ s with
+one thread to $0.41$ s with two. The times on Kaggle, with the GPU and four
+cores, are measured by \code{Tools/cpp\_speed\_kaggle.ipynb}.

@@ -294,7 +294,7 @@ def test_search(pc, kind):
     assert n == 6
 
 
-def _games(game, ckpt, kind, n_games, sims, lanes, chunk):
+def _games(game, ckpt, kind, n_games, sims, lanes, chunk, threads=1):
     '''The games of the C++ engine and of pacman_batch.run_jobs (same chunk), side by side.'''
     import pacman_batch as pb
     from pacman_training import GAMES
@@ -302,7 +302,8 @@ def _games(game, ckpt, kind, n_games, sims, lanes, chunk):
     from cpp.play import CppPlayer
     env, agent = _agent(game, ckpt)
     jobs = [range(k, min(k + 2, n_games)) for k in range(0, n_games, 2)]
-    c = CppPlayer(agent, ghost_model=kind, sims=sims, lanes=lanes, chunk=chunk).play(jobs, 16001)
+    c = CppPlayer(agent, ghost_model=kind, sims=sims, lanes=lanes, chunk=chunk,
+                  threads=threads).play(jobs, 16001)
     factory = None if kind is None else (lambda a: MCTS(a, n_simulations=sims, ghost_model=kind))
     players = [pb.lane_player(GAMES[game], agent, factory) for _ in range(lanes)]
     res = dict(pb.run_jobs(players[:len(jobs)], [pb.games_job(j, 16001) for j in jobs],
@@ -324,6 +325,6 @@ def test_games_v1_sampled(pc):
 
 
 def test_games_with_search(pc):
-    '''Whole games with the search (exact ghosts, 10 simulations), several games at once.'''
-    c = _games("v2", "Trainings/A2C/PPO_v2/pacman_a2c_teacher.pth", "exact", 2, 4, 2, 4)
+    '''Whole games with the search (exact ghosts, 4 simulations), in two threads.'''
+    c = _games("v2", "Trainings/A2C/PPO_v2/pacman_a2c_teacher.pth", "exact", 2, 4, 2, 4, threads=2)
     assert sum(r["searches"] for r in c) > 50

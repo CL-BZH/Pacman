@@ -43,7 +43,8 @@ struct PlayConfig {
     int max_moves = 800;
     double reward_scale = 0.1;   // the agent's: the values in game units are value / reward_scale
     int chunk = 0;               // positions per network call, padded (0: one call per batch)
-    int lanes = 1;               // games at once
+    int lanes = 1;               // games at once (in all the threads together)
+    int threads = 1;             // CPU threads, each with its share of the games and lanes
 };
 
 // One game (play_game_steps): the agent's moves, changed by the search near the ghosts.
@@ -56,7 +57,7 @@ std::pair<torch::Tensor, torch::Tensor> evaluate(const Network& net, const std::
 
 // Counters of play_games: network calls, positions evaluated, seconds in the network (the
 // calls, the copies to and from the device included) and in all.
-struct PlayStats {
+struct PlayStats {               // (with threads: calls, positions and net_seconds summed)
     long calls = 0;
     long positions = 0;
     double net_seconds = 0;
@@ -76,7 +77,9 @@ std::vector<int64_t> state_shape(const Game& game, int n_frames);
 std::vector<MoveStats> search_alone(const Network& net, Search& search, const Game& game,
                                     const Frames& frames, int n_frames, double reward_scale, int chunk);
 
-// Play the games, config.lanes at a time; the records in the order of the games.
+// Play the games, config.lanes at a time, in config.threads threads (each plays its share of the
+// games with its share of the lanes, and makes its own network calls); the records in the order
+// of the games.
 // search: the search's configuration (none: the agent alone); model: the simulated ghosts'
 // model (nullptr: exact). Counters added to *stats if given.
 std::vector<GameRecord> play_games(const Network& net, std::vector<GameStart> games, PlayConfig config,

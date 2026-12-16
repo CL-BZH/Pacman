@@ -9,6 +9,7 @@ near, as in the evaluations).
 Usage (from the repository's root; the first run builds the module, about a minute):
     python3 Tools/cpp_speed.py [--model learned] [--lanes 1,8,32,64] [--moves 40]
                                [--device auto] [--sims 100] [--horizon 10] [--chunk K]
+                               [--threads 1,4]
 '''
 import sys, os, time, argparse, contextlib, io
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -26,9 +27,10 @@ def main():
     p.add_argument("--sims", type=int, default=100)
     p.add_argument("--horizon", type=int, default=10)
     p.add_argument("--chunk", type=int, default=None, help="positions per network call (padded)")
-    p.add_argument("--threads", type=int, default=1, help="torch CPU threads")
+    p.add_argument("--threads", default="1",
+                   help="the engine's CPU threads (a list: 1,4), the games shared between them")
     a = p.parse_args()
-    torch.set_num_threads(a.threads)
+    torch.set_num_threads(1)
     device = ("cuda" if torch.cuda.is_available() else "cpu") if a.device == "auto" else a.device
     import pacman_play as pp
     from cpp.play import CppPlayer
@@ -40,18 +42,22 @@ def main():
     print(f"C++ search: {a.model} ghost model, {a.sims} simulations, horizon {a.horizon}; "
           f"games of {a.moves} moves; network on {device}"
           + (f", calls of {a.chunk} positions" if a.chunk else ""), flush=True)
-    for n in [int(x) for x in a.lanes.split(",")]:
+    for n, th in [(int(x), int(t)) for t in a.threads.split(",") for x in a.lanes.split(",")]:
         player = CppPlayer(agent, ghost_model=a.model, ghost_model_file=model_file, sims=a.sims,
                            horizon=a.horizon, lanes=n, chunk=a.chunk, device=device,
-                           max_moves=a.moves)
+                           max_moves=a.moves, threads=th)
         t = time.time()
         recs = player.play([[k] for k in range(n)], 16001)
         T = time.time() - t
         st = player.stats
         S = sum(r["searches"] for r in recs)
-        print(f"  {n:3d} games at once:        {T / S:.3f} s per search ({S} searches; network "
-              f"{st['net_seconds'] / S:.3f} s, the rest {(st['seconds'] - st['net_seconds']) / S:.3f} s; "
-              f"{st['positions'] / st['calls']:.1f} positions per call)", flush=True)
+        if th == 1:
+            print(f"  {n:3d} games at once:        {T / S:.3f} s per search ({S} searches; network "
+                  f"{st['net_seconds'] / S:.3f} s, the rest {(st['seconds'] - st['net_seconds']) / S:.3f} s; "
+                  f"{st['positions'] / st['calls']:.1f} positions per call)", flush=True)
+        else:
+            print(f"  {n:3d} games at once, {th} threads: {T / S:.3f} s per search ({S} searches; "
+                  f"{st['positions'] / st['calls']:.1f} positions per call)", flush=True)
 
 
 if __name__ == "__main__":

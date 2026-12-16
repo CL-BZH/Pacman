@@ -19,12 +19,15 @@ from cpp import bridge
 
 class CppPlayer:
     def __init__(self, agent, ghost_model=None, ghost_model_file=None, sims=100, horizon=10,
-                 batch=1, lanes=32, chunk=None, device="cpu", stochastic=True, max_moves=800):
+                 batch=1, lanes=32, chunk=None, device="cpu", stochastic=True, max_moves=800,
+                 threads=1):
         '''
         agent: the A2C agent (its network and its environment).
         ghost_model: None (the agent alone), "exact" or "learned" (ghost_model_file: its .npz).
         sims, horizon, batch: as pacman_mcts.MCTS. lanes: games at once. chunk: positions per
         network call (padded; None: one call per batch of requests). device: of the network.
+        threads: CPU threads; each plays its share of the games with lanes / threads lanes and
+        makes its own network calls (with a chunk, the games do not depend on it).
         stochastic: the moves sampled when no ghost is in the game (pacman_play's default).
         '''
         self.pc = load()
@@ -46,7 +49,7 @@ class CppPlayer:
         c = self.pc.PlayConfig()
         c.n_frames, c.stochastic, c.max_moves = agent.n_frames, stochastic, max_moves
         c.reward_scale = float(agent.A2C.reward_scale)
-        c.chunk, c.lanes = chunk or 0, lanes
+        c.chunk, c.lanes, c.threads = chunk or 0, lanes, threads
         self.config = c
         self.stats = {"calls": 0, "positions": 0, "net_seconds": 0., "seconds": 0.}
 

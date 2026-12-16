@@ -1,5 +1,7 @@
 #include "board.hpp"
 
+#include <atomic>
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -123,7 +125,9 @@ std::vector<Cell> Board::astar_path(Cell from, Cell to) const {
 }
 
 Cell Board::chase_step(Cell from, Cell to) const {
-    std::uint8_t& code = chase_[index(from.r, from.c, to.r, to.c)];
+    // (atomic: games in several threads may fill the same entry; they write the same value)
+    std::atomic_ref<std::uint8_t> entry(chase_[index(from.r, from.c, to.r, to.c)]);
+    std::uint8_t code = entry.load(std::memory_order_relaxed);
     if (code == 0) {
         const std::vector<Cell> path = astar_path(from, to);
         code = 5;
@@ -131,6 +135,7 @@ Cell Board::chase_step(Cell from, Cell to) const {
             for (int k = 0; k < 4; ++k)
                 if (path[1].r - from.r == kDirections[k].r && path[1].c - from.c == kDirections[k].c)
                     code = static_cast<std::uint8_t>(1 + k);
+        entry.store(code, std::memory_order_relaxed);
     }
     if (code == 5) return from;
     const Cell& m = kDirections[code - 1];

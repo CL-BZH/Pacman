@@ -2,6 +2,8 @@
 
 #include <ATen/CPUGeneratorImpl.h>
 #include <chrono>
+#include <exception>
+#include <thread>
 
 namespace pacman {
 
@@ -142,10 +144,12 @@ struct Lane {
 
 }  // namespace
 
-std::vector<GameRecord> play_games(const Network& net, std::vector<GameStart> games, PlayConfig config,
+namespace {
+
+// The games of one thread, played config.lanes at a time.
+std::vector<GameRecord> play_lanes(const Network& net, std::vector<GameStart> games, PlayConfig config,
                                    std::optional<SearchConfig> search,
                                    std::shared_ptr<const GhostModel> model, PlayStats* stats) {
-    const auto t0 = std::chrono::steady_clock::now();
     const int n_games = static_cast<int>(games.size());
     std::vector<GameRecord> records(n_games);
     if (n_games == 0) return records;
@@ -193,6 +197,54 @@ std::vector<GameRecord> play_games(const Network& net, std::vector<GameStart> ga
             still.push_back(lane);
         }
         running = std::move(still);
+    }
+    return records;
+}
+
+}  // namespace
+
+std::vector<GameRecord> play_games(const Network& net, std::vector<GameStart> games, PlayConfig config,
+                                   std::optional<SearchConfig> search,
+                                   std::shared_ptr<const GhostModel> model, PlayStats* stats) {
+    const auto t0 = std::chrono::steady_clock::now();
+    const int n_games = static_cast<int>(games.size());
+    const int T = std::max(1, std::min(config.threads, n_games));
+    std::vector<GameRecord> records(n_games);
+    if (n_games == 0) return records;
+    if (T == 1) {
+        records = play_lanes(net, std::move(games), config, search, model, stats);
+    } else {
+        // The ghosts' chase table is filled once before the threads share it (it is filled
+        // lazily otherwise: correct, but each thread would compute the same paths)
+        games[0].game.board().fill_chase_table();
+        // Thread t plays the games t, t + T, t + 2T, ... with its share of the lanes
+        std::vector<std::vector<GameStart>> parts(T);
+        for (int i = 0; i < n_games; ++i) parts[i % T].push_back(std::move(games[i]));
+        PlayConfig c = config;
+        c.lanes = std::max(1, (config.lanes + T - 1) / T);
+        std::vector<std::vector<GameRecord>> out(T);
+        std::vector<PlayStats> st(T);
+        std::vector<std::exception_ptr> errors(T);
+        std::vector<std::thread> threads;
+        for (int t = 0; t < T; ++t)
+            threads.emplace_back([&, t] {
+                try {
+                    out[t] = play_lanes(net, std::move(parts[t]), c, search, model, &st[t]);
+                } catch (...) {
+                    errors[t] = std::current_exception();
+                }
+            });
+        for (auto& th : threads) th.join();
+        for (int t = 0; t < T; ++t)
+            if (errors[t]) std::rethrow_exception(errors[t]);
+        for (int t = 0; t < T; ++t) {
+            for (std::size_t k = 0; k < out[t].size(); ++k) records[t + k * T] = std::move(out[t][k]);
+            if (stats) {
+                stats->calls += st[t].calls;
+                stats->positions += st[t].positions;
+                stats->net_seconds += st[t].net_seconds;
+            }
+        }
     }
     if (stats) stats->seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     return records;

@@ -210,7 +210,8 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         .def_readwrite("max_moves", &PlayConfig::max_moves)
         .def_readwrite("reward_scale", &PlayConfig::reward_scale)
         .def_readwrite("chunk", &PlayConfig::chunk)
-        .def_readwrite("lanes", &PlayConfig::lanes);
+        .def_readwrite("lanes", &PlayConfig::lanes)
+        .def_readwrite("threads", &PlayConfig::threads);
 
     // One search from 'game' (frames: the agent's last images, the oldest first); returns
     // {move: (visits, Q, prior)} as MCTS.search, and the search's counters.

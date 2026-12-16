@@ -20,6 +20,7 @@ Usage (from the repository's root):
     python3 Tools/mcts_eval.py CHECKPOINT [--games 100] [--seed 4001] [--sims 100]
                                [--horizon 10] [--batch 1] [--workers 4] [--frames 2]
                                [--lanes 32] [--chunk K] [--device cpu|cuda] [--engine cpp]
+                               [--threads 4]
                                [--configs agent,exact,estimated] [--out mcts_eval.jsonl]
                                [--ghost-model MODEL.npz] (for the config learned)
 Then:
@@ -74,7 +75,7 @@ _lanes = {}
 
 def play_lanes(task):
     '''Several batches of 10 games of one configuration at once (pacman_batch.py).'''
-    config, firsts, n, base, ckpt, sims, horizon, batch, n_lanes, chunk, device, engine = task
+    config, firsts, n, base, ckpt, sims, horizon, batch, n_lanes, chunk, device, engine, threads = task
     if engine == "cpp":
         return play_cpp(task)
     import torch, pacman_batch as pb
@@ -111,7 +112,7 @@ def play_lanes(task):
 
 def play_cpp(task):
     '''Several batches of 10 games of one configuration at once, played by the C++ engine.'''
-    config, firsts, n, base, ckpt, sims, horizon, batch, n_lanes, chunk, device, engine = task
+    config, firsts, n, base, ckpt, sims, horizon, batch, n_lanes, chunk, device, engine, threads = task
     import torch
     from cpp.play import CppPlayer
     pp, args, pl = player("agent", ckpt, sims, horizon, batch)
@@ -123,7 +124,8 @@ def play_cpp(task):
         model_file = os.environ.get("MCTS_EVAL_GHOST_MODEL") if config == "learned" else None
         _lanes[key] = CppPlayer(agent, ghost_model=None if config == "agent" else config,
                                 ghost_model_file=model_file, sims=sims, horizon=horizon, batch=batch,
-                                lanes=n_lanes * 10, chunk=chunk, device=device, stochastic=pl[2])
+                                lanes=n_lanes * 10, chunk=chunk, device=device, stochastic=pl[2],
+                                threads=threads)
     jobs = [range(k, min(k + 10, n)) for k in firsts]
     t = time.time()
     recs = _lanes[key].play(jobs, base)
@@ -200,6 +202,9 @@ if __name__ == "__main__":
     p.add_argument("--device", default="auto", help="with --lanes: cpu, cuda or auto")
     p.add_argument("--engine", default="python", choices=["python", "cpp"],
                    help="cpp: the games played by the C++ engine (with --lanes, default 4)")
+    p.add_argument("--threads", type=int, default=1,
+                   help="with --engine cpp: the engine's threads per worker (e.g. --workers 1 "
+                        "--threads 4 on a Kaggle GPU session)")
     p.add_argument("--summary", action="store_true")
     a = p.parse_args()
     if a.summary:
@@ -238,7 +243,7 @@ if __name__ == "__main__":
             order += [ch for c in configs if c != "agent"
                       for ch in [x for x in rest if x[0] == c][i:i + 1]]
         tasks = [(c, ks, a.games, a.seed, a.checkpoint, a.sims, a.horizon, a.batch, a.lanes,
-                  a.chunk, a.device, a.engine) for c, ks in order]
+                  a.chunk, a.device, a.engine, a.threads) for c, ks in order]
     t0 = time.time()
     ctx = multiprocessing.get_context("spawn")
     with ctx.Pool(a.workers) as pool:

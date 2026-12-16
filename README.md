@@ -1356,7 +1356,10 @@ The rest is 37 times smaller; on a CPU only the network is left. On Kaggle, with
 With 128 games at once, a search takes 0.047 s: 31 times less than the Python code with one game,
 14 times less than the Python code with 32 games at once on the same GPU. Beyond 128 games the
 time no longer falls: the network's calls are already large (70 positions), and the rest, 0.015 s
-per search, is now a third of the time.
+per search, is now a third of the time. That part runs on one CPU core; the engine can share the
+games between threads (`threads=` in `cpp/play.py`, `--threads` in `Tools/mcts_eval.py` and
+`Tools/cpp_speed.py`), which does not change the games (on this computer's 2 cores, 16 games on
+the CPU: 0.64 s per search with 1 thread, 0.41 s with 2; on Kaggle: to be measured).
 
 Porting the checks to two games in one process found a bug in the Python caches computed once per
 board (the ghosts' moves, their shortest paths, the network's wall plane, the distances): they were

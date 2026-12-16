@@ -39,7 +39,8 @@ The parts:
       records = player.play([range(0, 10), range(10, 20)], base_seed=16001)
 
   With the same `chunk` as `pacman_batch.Evaluator`, the games are those of the Python code, bit
-  for bit. `Tools/mcts_eval.py --engine cpp` plays the evaluations with it.
+  for bit. `threads=T` shares the games between T CPU threads (the same games). `Tools/mcts_eval.py
+  --engine cpp [--threads 4]` plays the evaluations with it.
 
 Not ported: the estimated ghost model of the search (`--mcts-ghosts estimated`) and the DQN agent's
 RGB images.
