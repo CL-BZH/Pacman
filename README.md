@@ -1196,6 +1196,20 @@ model learned from watched games"). In its training games, run 19 won 51.0% of t
 from the beginning (run 17: 49.5%, run 18 without a teacher: 57.1%). The network of run 19 is not
 kept.
 
+**A third round, a stronger teacher (in progress).** The same fair teacher made stronger without
+knowing the ghosts' rules: 400 simulations instead of 100, at every search position instead of a
+quarter, on new games of run 6 (seeds 71001 and up), collected in 4.8 hours on a Kaggle GPU by
+the C++ engine (`ROUND = 3` in `Tools/teacher_data_kaggle.ipynb`; 885 games started, 757
+finished, the others stopped by the deadline and kept as far as they went). 165,166 positions,
+eight times the first round's, on 18,782 of which (11.4%, against 8.2% in the first round) the
+search's most visited move differs from run 6's (`Trainings/A2C/PPO_v2/teacher_round3`). On
+30,000 of these positions, run 6 has a weighted KL of 0.49 nat to the new targets and agrees
+with the search's choice on 87.9% of them; the network taught in the first round (run 17), which
+never saw these games, 0.29 nat and 90.5%, and it already makes 42.3% of the search's
+corrections. The next step is run 6 + 15M steps with these targets, the first round's settings
+otherwise, a tenth of the games held out (the configuration is in the comment of
+`Tools/train_kaggle.ipynb`).
+
 #### Death starts (run 8)
 
 Late starts practise the end of the game; death starts practise the situations in which Pacman was
@@ -1585,9 +1599,9 @@ with the Huber loss, and updates the target network with $`\theta' \leftarrow \t
 <li> The search as teacher inside PPO, further (run 17 gained 4 points with one set of 20,404
 positions of run 6's games and a coefficient of 1; a second round on run 17's games gained
 nothing, run 19): a stronger teacher (400 simulations, whose corrections a second search repeats
-more often), a smaller coefficient, and a repeated run. In progress: a third round of targets
-with the fair teacher made stronger, 400 simulations at every search position of run 6's games,
-collected by the C++ engine on a GPU (`ROUND = 3` in `Tools/teacher_data_kaggle.ipynb`) </li>
+more often), a smaller coefficient, and a repeated run. In progress: a third round with the fair
+teacher made stronger (400 simulations, every search position; the targets are collected, the
+training is next) </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target, lower it when well above) instead of the fixed linear decay (see the course,
 chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with
