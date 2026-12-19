@@ -29,6 +29,25 @@ agent can increase its return by changing its policy alone; every finite
 discounted Markov game has a Nash equilibrium in stationary stochastic
 policies (Fink, 1964).
 
+\begin{pacman}{The prisoner's dilemma}{prisoner}
+  Two players each choose to cooperate (C) or defect (D), once; the table
+  gives (reward of player 1, reward of player 2):
+  \begin{center}
+    \begin{tabular}{@{}lcc@{}}
+      \toprule
+      & player 2: C & player 2: D \\
+      \midrule
+      player 1: C & $(3, 3)$ & $(0, 5)$ \\
+      player 1: D & $(5, 0)$ & $(1, 1)$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  Whatever the other does, defecting pays more ($5 > 3$ against C, $1 > 0$
+  against D), so (D, D) is the only Nash equilibrium: from $(1, 1)$, a
+  player who switches alone to C gets $0$. Yet both players would get
+  more at (C, C).
+\end{pacman}
+
 \begin{intuition}
   A Nash equilibrium is a situation in which nobody regrets their own
   choice, given what the others do: it is stable, not necessarily good. In
@@ -41,11 +60,24 @@ policies (Fink, 1964).
 \section{Two-player zero-sum games}
 
 Zero-sum games are the multi-agent case where the single-agent theory
-extends most completely. In a matrix game with payoff matrix $A$ (the
-first player receives $x^\top A y$ for mixed strategies $x, y$), von
-Neumann's minimax theorem states that $\max_x \min_y x^\top A y = \min_y
-\max_x x^\top A y$; this common \emph{value} $\mathrm{val}(A)$ is computed
-by linear programming. Shapley (1953) extended the Bellman equations: the
+extends most completely. In a \emph{matrix game}, player 1 chooses a row
+$j$ and player 2 a column $k$, and player 1 receives $A_{jk}$ from player
+2. A \emph{mixed strategy} is a probability vector over the rows ($x$) or
+the columns ($y$); with mixed strategies, player 1's expected gain is
+$x^\top A y = \sum_{j, k} x_j A_{jk} y_k$. Von Neumann's minimax theorem
+states that
+\[
+  \max_x \min_y x^\top A y = \min_y \max_x x^\top A y:
+\]
+the best that player 1 can guarantee, whatever player 2 does (left), equals
+the least that player 2 can concede, whatever player 1 does (right). This
+common \emph{value} $\mathrm{val}(A)$ is computed by linear programming.
+In rock--paper--scissors, $A$ has $0$ on the diagonal, $+1$ where player 1
+wins and $-1$ where he loses; the uniform strategy $x = (1/3, 1/3, 1/3)$
+gains $0$ on average against every column, so it guarantees $0$, and by
+symmetry player 2 can guarantee the same: $\mathrm{val}(A) = 0$.
+
+Shapley (1953) extended the Bellman equations: the
 value of a zero-sum Markov game satisfies
 \begin{equation}
   v(s) = \mathrm{val}\Bigl[ r(s, a_1, a_2) + \gamma \sum_{s'} p(s' \mid s,
@@ -64,8 +96,12 @@ the value of the matrix game indexed by the two actions.
   We prove the contraction. First, $\mathrm{val}$ is non-expansive: if
   $\abs{A_{jk} - B_{jk}} \leq \delta$ for all $j, k$, then $x^\top A y \leq
   x^\top B y + \delta$ for all mixed strategies, since $x^\top (A - B) y$
-  is an average of entries of $A - B$; taking $\min_y$ then $\max_x$ gives
-  $\mathrm{val}(A) \leq \mathrm{val}(B) + \delta$, and symmetrically. For two
+  is an average of entries of $A - B$ (with the weights $x_j y_k$, which
+  sum to $1$). An inequality between two functions of $y$ is kept by
+  taking the minimum over $y$ on both sides, and then the maximum over $x$:
+  $\max_x \min_y x^\top A y \le \max_x \min_y x^\top B y + \delta$, that is
+  $\mathrm{val}(A) \leq \mathrm{val}(B) + \delta$; exchanging $A$ and $B$
+  gives the reverse inequality. For two
   functions $v, w$, the matrices defining $(\T v)(s)$ and $(\T w)(s)$
   differ entrywise by $\gamma \sum_{s'} p(s' \mid s, a_1, a_2) (v(s') -
   w(s'))$, at most $\gamma \norm{v - w}_\infty$ in absolute value. Hence
@@ -142,9 +178,11 @@ value function, and is a strong baseline for cooperative tasks.
 Q-function $Q_{\mathrm{tot}}(s, \mathbf{a})$ cannot be maximised by
 enumeration (the number of joint actions is exponential in $n$), and the
 agents must act on their own. VDN (Sunehag et al., 2018) writes
-$Q_{\mathrm{tot}} = \sum_i Q_i(o_i, a_i)$; QMIX (Rashid et al., 2018)
-combines the $Q_i$ with a mixing network whose weights, produced by a
-hypernetwork from the state, are non-negative.
+$Q_{\mathrm{tot}} = \sum_i Q_i(o_i, a_i)$, where $o_i$ is what agent $i$
+observes; QMIX (Rashid et al., 2018) combines the $Q_i$ with a small
+\emph{mixing} network whose weights are non-negative and are computed from
+the state by another network (a \emph{hypernetwork}), so that the way the
+agents' values are combined can depend on the situation.
 
 \begin{proposition}{Monotonic mixing}{qmix}
   If $Q_{\mathrm{tot}}(s, \mathbf{a}) = f_s(Q_1(o_1, a_1), \dots, Q_n(o_n,
