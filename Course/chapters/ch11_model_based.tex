@@ -406,7 +406,8 @@ cross-entropy
   -\sum_a \pi_t(a) \log p_a(s_t)
 \]
 between the search's visit distribution and the network's policy,
-smallest when $\mathbf{p} = \boldsymbol{\pi}_t$; the third, a \emph{weight decay}, keeps the parameters
+smallest when $\mathbf{p} = \boldsymbol{\pi}_t$; the third, a \emph{weight
+decay}, keeps the parameters
 small.
 The search is a \emph{policy improvement operator}: its visit distribution
 is better than the prior it started from, and training the network on it

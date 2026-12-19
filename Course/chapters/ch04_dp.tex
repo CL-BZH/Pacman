@@ -60,7 +60,9 @@ the synchronous variant, which is a direct consequence of the contraction.
       + \norm{v_{k+1} - v_\pi}_\infty \right)
       \leq \gamma\, \varepsilon + \gamma \norm{v_{k+1} - v_\pi}_\infty,
   \end{align*}
-  and we solve for $\norm{v_{k+1} - v_\pi}_\infty$.
+  by the triangle inequality in the second line. Moving the last term to
+  the left gives $(1 - \gamma) \norm{v_{k+1} - v_\pi}_\infty \le \gamma\,
+  \varepsilon$, and dividing by $1 - \gamma > 0$ gives the bound.
 \end{proof}
 
 \begin{intuition}
@@ -221,7 +223,10 @@ one sweep of evaluation interleaved with an improvement in every state.
   and its fixed point $v_\star$ in place of $\T^\pi$ and $v_\pi$.
 
   (iii) Since $\pi$ is greedy with respect to $v$, $\T^\pi v = \T^\star v$.
-  Then
+  Write $v_\pi - v_\star = (\T^\pi v_\pi - \T^\pi v) + (\T^\star v - \T^\star
+  v_\star)$, which holds because $v_\pi = \T^\pi v_\pi$, $\T^\pi v = \T^\star
+  v$ and $v_\star = \T^\star v_\star$ (the two middle terms cancel). By the
+  triangle inequality and the contraction of both operators,
   \begin{align*}
     \norm{v_\pi - v_\star}_\infty
     &\leq \norm{\T^\pi v_\pi - \T^\pi v}_\infty
@@ -232,8 +237,10 @@ one sweep of evaluation interleaved with an improvement in every state.
       + \norm{v_\star - v}_\infty \right) + \gamma\, \delta
     \leq \gamma \norm{v_\pi - v_\star}_\infty + 2 \gamma\, \delta,
   \end{align*}
-  using $v_\pi = \T^\pi v_\pi$ and $v_\star = \T^\star v_\star$ in the first
-  line. Solving for $\norm{v_\pi - v_\star}_\infty$ gives the result.
+  the second line by the triangle inequality $\norm{v_\pi - v}_\infty \le
+  \norm{v_\pi - v_\star}_\infty + \norm{v_\star - v}_\infty$. Moving $\gamma
+  \norm{v_\pi - v_\star}_\infty$ to the left and dividing by $1 - \gamma$
+  gives the result.
 \end{proof}
 
 \begin{intuition}

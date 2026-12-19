@@ -155,8 +155,8 @@ Ghost $i$ has an \emph{aggressiveness} $a_i$ ($a_0 = 0.74$, $a_1 = 0.64$).
 At each of its moves, when Pacman has no power:
 \begin{itemize}[nosep]
   \item with probability $a_i$ the ghost \emph{chases} Pacman: it moves to
-    the next cell of a shortest path to Pacman (computed with the A$^\star$
-    algorithm);
+    the next cell of a shortest path to Pacman through the maze (computed
+    with the A$^\star$ algorithm, a standard shortest-path search);
   \item otherwise it moves to a cell chosen uniformly among the cells it can
     reach in one move, including its own cell.
 \end{itemize}
@@ -212,7 +212,9 @@ to eat the ghosts, and avoid dying.
 
 The reward for a power cookie depends on the situation. If $c$ is Pacman's
 power credit when he eats it (after the decrease of his move) and $d \geq 1$
-is the Manhattan distance to the nearest ghost,
+is the Manhattan distance to the nearest ghost (the number of rows plus the
+number of columns between the two cells, $\abs{\Delta i} + \abs{\Delta j}$,
+ignoring the walls),
 \begin{equation}
   \label{eq:power-reward}
   r_{\text{power}} = 1.3 \left( 1 - \frac{c}{C} \right) \frac{C}{d}.
@@ -323,6 +325,9 @@ results were obtained.
     from start to finish: evaluation, diagnosis, rewards, curricula,
     search, and the lessons of a real RL project.
 \end{itemize}
+Two appendices support the whole course: \cref{app:tests} explains how to
+decide whether a difference between two agents is real, and
+\cref{app:code} how the expectations of the formulas become lines of code.
 The Pacman examples use the code of the repository; code excerpts show
 how the equations are implemented. The chapters on continuous actions,
 multi-agent RL and human feedback use other examples, as these settings do
