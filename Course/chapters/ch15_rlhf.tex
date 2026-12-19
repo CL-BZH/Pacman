@@ -52,6 +52,12 @@ The reward is only defined up to an additive function of $x$, which
 cancels in \eqref{eq:bt}; this is harmless, since the policy is compared
 on the same prompt.
 
+For example, with $r(x, y_1) = 1.5$ and $r(x, y_2) = 0.5$, the model says
+that $y_1$ is preferred with probability $\sigma(1) = 0.73$; if the
+labellers preferred $y_1$ in $73\%$ of the comparisons of these two
+answers, these rewards explain the data, and the loss is minimal for
+them (on this pair).
+
 \begin{intuition}
   This is the logic of Elo ratings in chess: each answer has a hidden
   score, and the probability that one is preferred to another depends only
@@ -88,15 +94,26 @@ fluency and the diversity of the reference model.
 \end{proposition}
 
 \begin{proof}
-  For a fixed $x$ (omitted from the notation),
+  Fix $x$ (omitted from the notation). Write the reward as a logarithm,
+  $r(y) = \beta \log e^{r(y)/\beta}$, and the KL divergence as a mean
+  under $\pi$:
   \begin{align*}
     \E_\pi[r(y)] - \beta\, \mathrm{KL}(\pi \,\|\, \pi_{\mathrm{ref}})
-    &= -\beta\, \E_{y \sim \pi}\left[ \log \frac{\pi(y)}{\pi_{\mathrm{ref}}
-      (y) e^{r(y)/\beta}} \right] \\
-    &= -\beta\, \mathrm{KL}(\pi \,\|\, \pi^\star) + \beta \log Z,
+    &= \E_{y \sim \pi}\left[ \beta \log e^{r(y)/\beta} - \beta \log
+      \frac{\pi(y)}{\pi_{\mathrm{ref}}(y)} \right]
+    = -\beta\, \E_{y \sim \pi}\left[ \log \frac{\pi(y)}{\pi_{\mathrm{ref}}
+      (y) e^{r(y)/\beta}} \right] .
   \end{align*}
-  maximal, since a KL divergence is non-negative and zero only between
-  equal distributions, at $\pi = \pi^\star$.
+  By the definition of $\pi^\star$, the denominator is $\pi_{\mathrm{ref}}(y)
+  e^{r(y)/\beta} = Z\, \pi^\star(y)$, so the logarithm is $\log
+  (\pi(y)/\pi^\star(y)) - \log Z$, and
+  \[
+    \E_\pi[r(y)] - \beta\, \mathrm{KL}(\pi \,\|\, \pi_{\mathrm{ref}}) =
+    -\beta\, \mathrm{KL}(\pi \,\|\, \pi^\star) + \beta \log Z .
+  \]
+  The last term does not depend on $\pi$, and a KL divergence is
+  non-negative and zero only between equal distributions, so the maximum
+  is reached at $\pi = \pi^\star$.
 \end{proof}
 
 \begin{intuition}
@@ -116,7 +133,12 @@ normalising constant $Z(x)$ is a sum over all possible answers, so
 with PPO (\cref{ch:ppo}). In practice the KL penalty is spread over the
 tokens: the reward of token $t$ is $-\beta \log(\pi_\theta(y_t \mid
 \cdot) / \pi_{\mathrm{ref}}(y_t \mid \cdot))$, plus $r_\phi(x, y)$ at the
-last token. A value head estimates the values, and GAE (\cref{def:gae})
+last token. The per-token terms add up to the penalty of the whole answer:
+$\log(\pi_\theta(y \mid x)/\pi_{\mathrm{ref}}(y \mid x))$ is the sum over
+the tokens of the logarithms of the per-token ratios, since both
+probabilities are products over the tokens, and its mean under
+$\pi_\theta$ is the KL divergence (this is \cref{prop:kl-chain}). A value
+head estimates the values, and GAE (\cref{def:gae})
 computes the advantages; apart from the size of the networks, this is the
 algorithm that trained the Pacman agent.
 
@@ -189,6 +211,15 @@ it expresses the reward in terms of the optimal policy,
   the policy currently ranks wrongly count most, and those already ranked
   correctly with a large margin hardly count.
 \end{intuition}
+
+The weight comes from the derivative of the loss: with $m$ the margin
+(the argument of $\sigma$ in \eqref{eq:dpo}), $\frac{d}{dm}(-\log
+\sigma(m)) = -\sigma'(m)/\sigma(m) = -(1 - \sigma(m)) = -\sigma(-m)$, using
+$\sigma' = \sigma (1 - \sigma)$ and $1 - \sigma(m) = \sigma(-m)$. So the
+gradient of the loss is $-\sigma(-m)\, \nabla_\theta m$: a step raises the
+margin with the weight $\sigma(-m)$, close to $1$ when the pair is ranked
+wrongly ($m < 0$) and close to $0$ when it is ranked right with a large
+margin.
 
 \begin{lstlisting}[caption={DPO loss (PyTorch); \code{logp} are summed token
   log-probabilities of the answers}]
