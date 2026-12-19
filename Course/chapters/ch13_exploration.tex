@@ -23,13 +23,49 @@ time exponential in the size of the problem.
   the expected number of steps to reach $n$ from $0$ is $2^{n+1} - 2$.
 \end{proposition}
 
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[
+      st/.style={draw, circle, minimum size=0.7cm, inner sep=0pt,
+        font=\small}]
+    \foreach \k/\x in {0/0, 1/1.8, 2/3.6} {
+      \node[st] (s\k) at (\x, 0) {$\k$};
+    }
+    \node (dots) at (5.4, 0) {$\cdots$};
+    \node[st, fill=pacgreen!30] (sn) at (7.2, 0) {$n$};
+    \draw[->, thick] (s0) -- node[above, font=\scriptsize] {right} (s1);
+    \draw[->, thick] (s1) -- node[above, font=\scriptsize] {right} (s2);
+    \draw[->, thick] (s2) -- (dots);
+    \draw[->, thick] (dots) -- (sn);
+    \node[font=\scriptsize, anchor=west] at (7.65, 0) {reward};
+    \foreach \k in {1, 2} {
+      \draw[->, thmred] (s\k) to[bend left=40] (s0);
+    }
+    \draw[->, thmred] (dots) to[bend left=35] (s0);
+    \node[font=\scriptsize, thmred] at (2.7, -1.45) {left: back to $0$};
+  \end{tikzpicture}
+  \caption{The chain of \cref{prop:chain}. Only $n$ \emph{right} moves in a
+    row reach the reward; any \emph{left} move returns to the start.}
+  \label{fig:chain}
+\end{figure}
+
 \begin{proof}
-  Let $T_k$ be the expected number of steps to reach $n$ from $k$, so that
-  $T_n = 0$ and $T_k = 1 + \frac{1}{2} T_{k+1} + \frac{1}{2} T_0$ for $k <
-  n$. We show by induction that $T_k = T_0 - (2^{k+1} - 2)$. It holds for
-  $k = 0$, and if it holds for $k$, then $T_{k+1} = 2 T_k - 2 - T_0 = T_0 -
-  2^{k+2} + 2$. With $k = n$, $0 = T_0 - 2^{n+1} + 2$.
+  Let $T_k$ be the expected number of steps to reach $n$ from $k$. Then
+  $T_n = 0$, and for $k < n$ one step is taken, after which the agent is
+  in $k + 1$ or in $0$ with probability $1/2$ each, so $T_k = 1 + \frac{1}{2}
+  T_{k+1} + \frac{1}{2} T_0$. Solving for $T_{k+1}$: $T_{k+1} = 2 T_k - 2 -
+  T_0$. We show by induction that $T_k = T_0 - (2^{k+1} - 2)$. For $k = 0$
+  it reads $T_0 = T_0$. If it holds for $k$, then
+  \[
+    T_{k+1} = 2 \bigl(T_0 - 2^{k+1} + 2\bigr) - 2 - T_0 = T_0 - 2^{k+2} + 2
+    = T_0 - (2^{k+2} - 2),
+  \]
+  which is the formula for $k + 1$. With $k = n$, $0 = T_n = T_0 - (2^{n+1}
+  - 2)$, so $T_0 = 2^{n+1} - 2$.
 \end{proof}
+
+With $n = 10$ the random agent needs $2046$ steps on average; with $n =
+20$, about two million; with $n = 30$, about two billion.
 
 \begin{intuition}
   To reach the reward, the agent must play \emph{right} $n$ times in a row,
@@ -39,9 +75,11 @@ time exponential in the size of the problem.
   depth at which the reward is hidden.
 \end{intuition}
 
-A greedy agent with optimistic initial values solves the same chain in
-$O(n^2)$ steps: every unvisited action looks attractive, so the agent
-tries the actions of the states it reaches systematically. This is the
+A greedy agent with optimistic initial values (all the $Q(s, a)$ start
+above any value that can be obtained) solves the same chain in $O(n^2)$
+steps: every action not yet tried looks better than those tried, so the
+agent tries the actions of the states it reaches systematically, and each
+attempt of \emph{left} costs at most a walk of $n$ steps back. This is the
 principle of the provably efficient algorithms.
 
 \section{Optimism in the face of uncertainty}
@@ -55,8 +93,12 @@ R-max, the earlier E$^3$ (Kearns and Singh, 1998) and MBIE are
 \emph{PAC-MDP} methods: they find a near-optimal policy except for a number
 of mistakes polynomial in the numbers of states and actions, in $1 / (1 -
 \gamma)$ and in the accuracy. UCRL2 (Jaksch, Ortner and Auer, 2010) gives
-instead a regret bound, of order $D S \sqrt{A T}$ up to logarithms for an
-MDP of diameter $D$ in the average-reward setting: the counterpart, for
+instead a regret bound (the reward lost against an optimal policy over $T$
+steps, as for the bandits of \cref{ch:bandits}), of order $D S \sqrt{A T}$
+up to logarithms, with $S$ states and $A$ actions, for an MDP of diameter
+$D$ (the largest, over pairs of states, of the expected number of steps
+needed to go from one to the other with the best policy for that) in the
+average-reward setting: the counterpart, for
 MDPs, of the regret analysis of UCB.
 
 \paragraph{Exploration bonuses.} A simpler form of optimism adds a bonus
@@ -96,7 +138,10 @@ defines the \emph{pseudo-count}
 \end{equation}
 used in the bonus \eqref{eq:bonus}. (From $\rho = N/n$ and $\rho' = (N +
 1)/(n + 1)$: $n = N / \rho$, so $\rho' (N/\rho + 1) = N + 1$, which gives
-$N (\rho' - \rho) = \rho (1 - \rho')$.) With a pixel density model, the
+$N (\rho' - \rho) = \rho (1 - \rho')$.) For example, a state seen once in
+$100$ observations has $\rho = 0.01$ and $\rho' = 2/101 = 0.0198$, and the
+formula gives back $\hat N = 0.01 \times 0.9802 / 0.0098 = 1.0$. With a
+pixel density model, the
 method made the first real progress on \emph{Montezuma's Revenge}, an
 Atari game where rewards are rare and DQN scored zero.
 
@@ -160,7 +205,8 @@ of each episode, and follows its optimal policy for the whole episode.
 Committing to one hypothesis for an episode produces \emph{deep}
 exploration: if the sampled MDP is optimistic about a distant state, the
 agent goes there deliberately, unlike dithering. PSRL has a regret of
-order $\tilde O(H S \sqrt{A T})$ for episodes of length $H$.
+order $\tilde O(H S \sqrt{A T})$ for episodes of length $H$ (the $\tilde O$
+hides logarithmic factors).
 
 \begin{intuition}
   PSRL behaves like a scientist who picks one plausible hypothesis about
@@ -172,8 +218,10 @@ order $\tilde O(H S \sqrt{A T})$ for episodes of length $H$.
 
 Bootstrapped DQN (Osband et al., 2016) approximates the posterior with an
 ensemble of $K$ Q-heads on a shared torso, each trained on its own
-bootstrap sample of the data (each transition is used by each head with
-probability $1/2$). At each episode one head is drawn at random and
+bootstrap sample of the data: each transition is used by each head with
+probability $1/2$, so that the heads see different data and disagree where
+the data are few, as samples from a posterior would. At each episode one
+head is drawn at random and
 followed greedily. NoisyNets (\cref{sec:rainbow}) are a cheaper relative:
 the noise of the weights is sampled once for many steps, which also gives
 temporally consistent exploration.
