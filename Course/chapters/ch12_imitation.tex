@@ -41,15 +41,29 @@ where it has no data and makes more mistakes: the errors compound.
 
 \begin{proof}
   Run the expert and the learner with the same random numbers for the
-  environment, so that their trajectories coincide as long as their actions
-  coincide. Let $D_t$ be the event that the trajectories have diverged at
-  or before step $t$. If they have not diverged before step $t$, the shared
-  state is the expert's state, distributed as $d_t$, so the probability of
-  a first disagreement at step $t$ is at most $\varepsilon$, and $\Prob(D_t)
-  \leq t \varepsilon$. At step $t$ the costs of the two trajectories are
-  equal outside $D_t$ and differ by at most $1$ on $D_t$. Summing,
-  $J(\pi) - J(\pi^\star) \leq \sum_{t=1}^T t\varepsilon \leq \varepsilon
-  T^2$.
+  environment (a \emph{coupling}), so that their trajectories coincide as
+  long as their actions coincide. Let $D_t$ be the event that the
+  trajectories have diverged at or before step $t$, that is, that the
+  learner has disagreed with the expert at one of the steps $1, \dots, t$.
+
+  \emph{The probability of having diverged.} $D_t$ is the union of the
+  events ``first disagreement at step $k$'', for $k = 1, \dots, t$. A first
+  disagreement at step $k$ requires that the trajectories agreed before
+  $k$, so the state at step $k$ is the expert's own state, distributed as
+  $d_k$; the probability that the learner then disagrees is at most
+  $\varepsilon$ by hypothesis. By the union bound, $\Prob(D_t) \leq t
+  \varepsilon$.
+
+  \emph{The cost.} At step $t$, outside $D_t$ the two trajectories are in
+  the same state and play the same action, so their costs are equal; on
+  $D_t$ the costs differ by at most $1$, since they lie in $[0, 1]$. So the
+  expected costs at step $t$ differ by at most $\Prob(D_t) \le t
+  \varepsilon$, and summing over the steps,
+  \[
+    J(\pi) - J(\pi^\star) \leq \sum_{t=1}^T t\varepsilon = \varepsilon
+    \frac{T (T + 1)}{2} \leq \varepsilon T^2 .
+    \qedhere
+  \]
 \end{proof}
 
 \begin{intuition}
@@ -64,7 +78,38 @@ where it has no data and makes more mistakes: the errors compound.
 The bound is tight up to constants: there are problems where a single
 mistake leads to states from which the learner never recovers, and the
 cost is then of order $\varepsilon T^2$, not the $\varepsilon T$ of a
-supervised learning error accumulated over $T$ steps.
+supervised learning error accumulated over $T$ steps. For example, with
+$\varepsilon = 0.01$ and $T = 100$ steps, $\varepsilon T = 1$ mistake per
+episode on average, but the bound allows a cost of $\varepsilon T^2 =
+100$, the whole episode, if the first mistake is never recovered from.
+\Cref{fig:bc-drift} illustrates the mechanism.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=1.1cm, y=0.8cm]
+    \fill[defblue!10] (0, -0.6) -- (10, -0.6) -- (10, 0.6) -- (0, 0.6) --
+      cycle;
+    \node[font=\scriptsize, defblue, anchor=west] at (7.1, 0.85) {states
+      the expert visits};
+    \draw[thick, defblue] (0, 0) -- (10, 0);
+    \node[font=\scriptsize, defblue, anchor=south west] at (0.1, 0.05)
+      {expert};
+    \draw[thick, thmred] (0, 0) -- (3, 0) -- (4, 0.5) to[out=20, in=200]
+      (7, 1.7) to[out=20, in=210] (10, 2.9);
+    \fill[thmred] (3, 0) circle (2pt);
+    \node[font=\scriptsize, thmred, anchor=north] at (3, -0.1) {one
+      mistake};
+    \node[font=\scriptsize, thmred, anchor=east, align=right] at (5.8, 2.5)
+      {learner: in states it never\\ trained on, more mistakes};
+    \draw[->] (0, -1.0) -- (10.3, -1.0) node[right, font=\scriptsize]
+      {$t$};
+  \end{tikzpicture}
+  \caption{Compounding errors of behaviour cloning. The learner was
+    trained on the states the expert visits (blue band). After one mistake
+    it leaves them, and in the unfamiliar states it makes further mistakes
+    that take it further away; every remaining step may cost.}
+  \label{fig:bc-drift}
+\end{figure}
 
 \section{DAgger}
 
@@ -86,9 +131,14 @@ that can be queried in any state.
   \end{algorithmic}
 \end{algobox}
 
-DAgger is an online learning algorithm in disguise: training on the
-aggregated data is ``follow the leader'' on the sequence of losses defined
-by the learner's own state distributions. Ross et al.\ (2011, Theorem 3.2) show,
+DAgger is an online learning algorithm in disguise. At iteration $i$, the
+learner's own states define a loss (the error on the expert's labels in
+these states); training on all the data gathered so far picks the policy
+that would have done best on all the losses so far, which is the online
+learning strategy called ``follow the leader''. A learner is
+\emph{no-regret} when its average loss over the iterations approaches that
+of the best fixed policy chosen in hindsight. Ross et al.\ (2011, Theorem
+3.2) show,
 with a no-regret learner and $N$ of order $u T$ iterations (up to logarithmic
 factors), that some policy of the sequence has a cost $J(\pi) \leq
 J(\pi^\star) + u\, T \varepsilon_N + O(1)$, where $\varepsilon_N$ is the
@@ -122,15 +172,23 @@ dynamics and explains the behaviour. The problem is ill-posed: the reward
 $r = 0$ makes every policy optimal, and adding to the reward a
 \emph{shaping} term $\gamma \Phi(s') - \Phi(s)$, for any function $\Phi$,
 changes the reward without changing the optimal policies (Ng, Harada and
-Russell, 1999).
+Russell, 1999): along a trajectory the shaping terms telescope,
+$\sum_t \gamma^t (\gamma \Phi(S_{t+1}) - \Phi(S_t)) = -\Phi(S_0)$ (with
+$\Phi = 0$ at the end), so every return from $s$ changes by the same
+amount $-\Phi(s)$, whatever the actions, and the ranking of the policies
+does not change.
 A principle is needed to choose among the rewards that explain the data.
 
 \paragraph{Maximum entropy IRL.} Ziebart et al.\ (2008) take a linear
 reward $r_\theta(\tau) = \theta^\top \phi(\tau)$ of the features $\phi(\tau)
 = \sum_t \phi(s_t, a_t)$ of a trajectory, and model the expert as choosing
 trajectories with probability $p_\theta(\tau) = \exp(\theta^\top
-\phi(\tau)) / Z(\theta)$ (for deterministic dynamics): the maximum entropy
-distribution that matches the feature expectations. The parameters are
+\phi(\tau)) / Z(\theta)$ (for deterministic dynamics), where $Z(\theta) =
+\sum_\tau \exp(\theta^\top \phi(\tau))$ makes the probabilities sum to
+$1$: trajectories with a higher reward are exponentially more likely, but
+no trajectory is excluded. Among all the distributions over trajectories
+that give the features the same means as the expert's, this is the one of
+maximum entropy, the one that assumes nothing more. The parameters are
 fitted by maximum likelihood on the demonstrations.
 
 \begin{proposition}{Gradient of maximum entropy IRL}{maxent-irl}
@@ -143,11 +201,24 @@ fitted by maximum likelihood on the demonstrations.
 \end{proposition}
 
 \begin{proof}
-  $L(\theta) = \theta^\top \bar\phi - \log Z(\theta)$ with $\bar\phi$ the
-  empirical mean of the features, and $\nabla \log Z(\theta) =
-  \sum_\tau \phi(\tau) e^{\theta^\top \phi(\tau)} / Z(\theta) =
-  \E_{p_\theta}[\phi]$. The Hessian of $\log Z$ is the covariance of $\phi$
-  under $p_\theta$, positive semi-definite, so $L$ is concave.
+  Since $\log p_\theta(\tau_i) = \theta^\top \phi(\tau_i) - \log Z(\theta)$,
+  $L(\theta) = \theta^\top \bar\phi - \log Z(\theta)$ with $\bar\phi =
+  \frac{1}{N} \sum_i \phi(\tau_i)$, the empirical mean of the features. The
+  gradient of the first term is $\bar\phi$. For the second, by the chain
+  rule,
+  \[
+    \nabla \log Z(\theta) = \frac{\nabla Z(\theta)}{Z(\theta)} = \sum_\tau
+    \phi(\tau) \frac{e^{\theta^\top \phi(\tau)}}{Z(\theta)} = \sum_\tau
+    p_\theta(\tau)\, \phi(\tau) = \E_{p_\theta}[\phi],
+  \]
+  which gives the gradient. Differentiating once more, $\nabla^2 \log
+  Z(\theta) = \sum_\tau p_\theta(\tau) \phi(\tau) \phi(\tau)^\top -
+  \E_{p_\theta}[\phi]\, \E_{p_\theta}[\phi]^\top$, the covariance matrix of
+  $\phi$ under $p_\theta$ (using $\nabla p_\theta(\tau) = p_\theta(\tau)
+  (\phi(\tau) - \E_{p_\theta}[\phi])$). A covariance matrix is positive
+  semi-definite ($\mathbf{u}^\top \mathrm{Cov}(\phi) \mathbf{u} =
+  \mathrm{Var}(\mathbf{u}^\top \phi) \ge 0$), so the Hessian of $L$, its
+  opposite, is negative semi-definite, and $L$ is concave.
 \end{proof}
 
 \begin{intuition}
@@ -166,11 +237,15 @@ an outer loop around RL, and therefore expensive.
 \paragraph{Adversarial imitation.} GAIL (Ho and Ermon, 2016) skips the
 reward: a discriminator $D_\psi(s, a)$ is trained to distinguish the
 expert's pairs from the learner's, and the policy is trained by RL (TRPO or
-PPO) with the reward $-\log(1 - D_\psi(s, a))$, so that it produces pairs
-the discriminator takes for the expert's. As in generative adversarial
-networks, at the equilibrium the occupancy measure of the learner matches
-that of the expert (the procedure minimises their Jensen--Shannon
-divergence). Unlike BC, GAIL matches distributions of states, not only
+PPO) with the reward $-\log(1 - D_\psi(s, a))$, large when the
+discriminator thinks the pair is the expert's, so that the policy produces
+pairs the discriminator takes for the expert's. As in generative
+adversarial networks, at the equilibrium the \emph{occupancy measure} of
+the learner (how often each pair $(s, a)$ is visited, with the discount)
+matches that of the expert: the procedure minimises the Jensen--Shannon
+divergence between them, $\frac{1}{2} \mathrm{KL}(P \,\|\, M) + \frac{1}{2}
+\mathrm{KL}(Q \,\|\, M)$ with $M = (P + Q)/2$, a symmetric version of the
+KL divergence. Unlike BC, GAIL matches distributions of states, not only
 actions in the expert's states, and does not suffer from compounding
 errors; but it needs interaction with the environment.
 
@@ -247,14 +322,37 @@ $\beta(a \mid s) > 0$.
 \end{proposition}
 
 \begin{proof}
-  The objective separates over the pairs $(s, a)$. For one pair, the
-  derivative with respect to $Q(s, a)$ is $\alpha (\nu(a \mid s) - \beta(a
-  \mid s)) + \beta(a \mid s) (Q(s, a) - (\T^\pi \hat Q_k)(s, a))$ (up to
-  the common factor of the state's weight); setting it to zero gives the
-  minimiser. For the inequality, $\E_\nu[\nu / \beta - 1] = \sum_a \nu(a)^2
-  / \beta(a) - 1 \geq 0$, by the Cauchy--Schwarz inequality $1 = (\sum_a
-  \nu(a))^2 \leq \sum_a \nu(a)^2 / \beta(a) \cdot \sum_a \beta(a)$.
+  Write the three expectations as sums over the pairs: with $d(s)$ the
+  weight of the state $s$ in the data, the objective is
+  \[
+    \sum_{s, a} d(s) \Bigl[ \alpha \bigl(\nu(a \mid s) - \beta(a \mid s)\bigr)
+    Q(s, a) + \frac{1}{2} \beta(a \mid s) \bigl(Q(s, a) - (\T^\pi \hat
+    Q_k)(s, a)\bigr)^2 \Bigr] .
+  \]
+  Each value $Q(s, a)$ appears in one term only, so the objective can be
+  minimised pair by pair. For one pair, the term is a parabola in $Q(s,
+  a)$ (as $\beta(a \mid s) > 0$), with derivative $d(s) [\alpha (\nu(a \mid
+  s) - \beta(a \mid s)) + \beta(a \mid s) (Q(s, a) - (\T^\pi \hat Q_k)(s,
+  a))]$. Setting it to zero and dividing by $d(s)\, \beta(a \mid s)$ gives
+  the minimiser.
+
+  For the inequality, the mean over $a \sim \nu$ of the correction is
+  $\alpha \E_\nu[\nu / \beta - 1] = \alpha (\sum_a \nu(a)^2 / \beta(a) - 1)$,
+  dropping $s$ from the notation. By the Cauchy--Schwarz inequality applied
+  to the vectors $(\nu(a)/\sqrt{\beta(a)})_a$ and $(\sqrt{\beta(a)})_a$,
+  \[
+    1 = \Bigl(\sum_a \nu(a)\Bigr)^2 = \Bigl(\sum_a
+    \frac{\nu(a)}{\sqrt{\beta(a)}} \sqrt{\beta(a)}\Bigr)^2 \leq \sum_a
+    \frac{\nu(a)^2}{\beta(a)} \cdot \sum_a \beta(a) = \sum_a
+    \frac{\nu(a)^2}{\beta(a)},
+  \]
+  so the mean correction is $\ge 0$, and it is subtracted.
 \end{proof}
+
+For example, with two actions, data $\beta = (0.9, 0.1)$ and $\nu = (0.5,
+0.5)$, the corrections are $\alpha (0.5/0.9 - 1) = -0.44 \alpha$ for the
+frequent action (its value is raised) and $\alpha (0.5/0.1 - 1) = 4
+\alpha$ for the rare one (its value is lowered a lot).
 
 The penalty is large where $\nu$ puts much more weight than the data:
 exactly the actions whose values cannot be trusted.
@@ -268,14 +366,21 @@ exactly the actions whose values cannot be trusted.
 \end{intuition}
 
 \paragraph{In-sample learning.} IQL (Kostrikov et al., 2022) never
-evaluates $Q$ at actions outside the data. It fits $V(s)$ to an upper
-expectile of $Q(s, a)$ over the actions of the data, minimising
-$\E_{(s, a) \sim \mathcal{D}}[L_\tau(Q(s, a) - V(s))]$ with $L_\tau(u) =
-\abs{\tau - \ind(u < 0)}\, u^2$ and $\tau \approx 0.7$--$0.9$, which
+evaluates $Q$ at actions outside the data. The \emph{$\tau$-expectile} of a
+random variable $X$ is the number $m$ that minimises $\E[L_\tau(X - m)]$
+with the asymmetric squared loss $L_\tau(u) = \abs{\tau - \ind(u < 0)}\,
+u^2$: errors above $m$ cost $\tau$, errors below cost $1 - \tau$. For $\tau
+= 1/2$ it is the mean; as $\tau \to 1$ it moves towards the largest value
+of $X$. IQL fits $V(s)$ to an upper expectile of $Q(s, a)$ over the actions
+of the data, minimising
+$\E_{(s, a) \sim \mathcal{D}}[L_\tau(Q(s, a) - V(s))]$ with $\tau \approx
+0.7$--$0.9$, which
 approximates a maximum over the actions supported by the data; $Q$ is
 fitted to $r + \gamma V(s')$; and the policy is extracted by
 advantage-weighted regression, maximising $\E_{\mathcal{D}}[e^{b (Q(s, a) -
-V(s))} \log \pi(a \mid s)]$: behaviour cloning weighted by the advantage.
+V(s))} \log \pi(a \mid s)]$ with a constant $b > 0$: behaviour cloning
+weighted by the exponential of the advantage, so that the actions of the
+data that did better than $V(s)$ are copied more.
 
 \begin{intuition}
   An upper expectile of $Q(s, a)$ over the actions of the data is a soft
