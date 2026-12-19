@@ -13,6 +13,9 @@
 \RequirePackage{lmodern}
 \RequirePackage{microtype}
 \RequirePackage[a4paper, margin=2.6cm]{geometry}
+% pages end where their text ends, instead of stretching the space between
+% paragraphs (many boxes and figures make the stretched pages look broken)
+\raggedbottom
 \RequirePackage{amsmath, amssymb, amsthm, mathtools}
 \RequirePackage{array}
 \RequirePackage{bm}
@@ -20,7 +23,8 @@
 \RequirePackage{booktabs}
 \RequirePackage{enumitem}
 \RequirePackage{tikz}
-\usetikzlibrary{arrows.meta, positioning, calc, shapes, fit}
+\usetikzlibrary{arrows.meta, positioning, calc, shapes, fit,
+  decorations.pathreplacing}
 \RequirePackage[most]{tcolorbox}
 \RequirePackage{algorithm}
 \RequirePackage[noend]{algpseudocode}

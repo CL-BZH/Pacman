@@ -1,31 +1,67 @@
 \chapter{Monte Carlo and temporal-difference learning}
 \label{ch:td}
 
-Dynamic programming needs the model $p$. This chapter replaces the model by
-\emph{experience}: trajectories obtained by playing. Monte Carlo methods
-average complete returns; temporal-difference (TD) methods update an
-estimate from the next reward and the current estimate of the next state,
-which is called \emph{bootstrapping}. Their control versions, SARSA and
-Q-learning, are the direct ancestors of DQN. Throughout the chapter the
-values are stored in a table, one entry per state (or state-action pair);
-\cref{ch:dqn} replaces the table by a neural network.
+Dynamic programming (\cref{ch:dp}) computes the values of a policy from the
+dynamics $p(s', r \mid s, a)$ of the MDP: it needs to know, for every state
+and action, the probability of every next state and reward. In most
+problems nobody gives us $p$. What we can do is \emph{play}: start a game,
+choose actions, and observe the rewards and states that follow. A sequence
+$S_0, A_0, R_1, S_1, A_1, R_2, \dots$ obtained by playing is called a
+\emph{trajectory}, or an \emph{episode} when it runs from the start of a
+game to its end, and everything we observe while playing is called
+\emph{experience}. This chapter learns values from experience alone.
+
+The chapter treats two problems:
+\begin{itemize}
+  \item \emph{prediction}: given a policy $\pi$, estimate its value
+    function $v_\pi$ (or $q_\pi$), as policy evaluation did in
+    \cref{ch:dp};
+  \item \emph{control}: find a good policy, as policy iteration did.
+\end{itemize}
+Two families of methods solve the prediction problem. \emph{Monte Carlo}
+methods wait until the end of an episode and average the returns observed.
+\emph{Temporal-difference} (TD) methods update after every step, using the
+reward just received and their own current estimate of the next state's
+value. Their control versions, SARSA and Q-learning, are the direct
+ancestors of DQN. Throughout the chapter the values are stored in a table,
+with one entry per state (or per state-action pair); \cref{ch:vfa}
+replaces the table by a function with parameters, and \cref{ch:dqn} by a
+neural network.
 
 \section{Monte Carlo prediction}
+\label{sec:mc}
 
-Since $v_\pi(s) = \E_\pi[G_t \mid S_t = s]$, the most direct estimate of
-$v_\pi(s)$ is the average of the returns observed after visits to $s$ in
-episodes played with $\pi$.
+By \cref{def:values}, the value of a state is a mean,
+\[
+  v_\pi(s) = \E_\pi\left[G_t \given S_t = s\right]:
+\]
+the mean of the return $G_t = R_{t+1} + \gamma R_{t+2} + \gamma^2 R_{t+3} +
+\cdots$ obtained from $s$ when $\pi$ is followed. The most direct way to
+estimate a mean is to observe many values and average them. Play many
+episodes with $\pi$; each time the state $s$ is visited, compute the return
+from that visit, and estimate $v_\pi(s)$ by the average of these returns.
+A state can be visited several times in one episode; \emph{first-visit}
+Monte Carlo uses only the first visit of each state in each episode (the
+algorithm below), \emph{every-visit} Monte Carlo uses them all.
+
+The return from a visit at time $t$ needs all the rewards until the end of
+the episode, so the algorithm waits for the end and then walks backwards
+through the episode. Walking backwards, the returns are obtained with one
+addition each, thanks to the recursion $G_t = R_{t+1} + \gamma G_{t+1}$ of
+\cref{prop:return-props}, with $G_T = 0$ at the end.
 
 \begin{algobox}{First-visit Monte Carlo prediction}
   \begin{algorithmic}[1]
     \Require policy $\pi$
     \State $V(s) \gets 0$ and $N(s) \gets 0$ for all $s$
+      \Comment{$N(s)$: number of returns averaged in $V(s)$}
     \For{each episode $S_0, A_0, R_1, \dots, S_T$ played with $\pi$}
       \State $G \gets 0$
       \For{$t = T-1, T-2, \dots, 0$}
         \State $G \gets R_{t+1} + \gamma\, G$
-          \Comment{$G = G_t$, by \cref{prop:return-props}}
+          \Comment{now $G = G_t$, by \cref{prop:return-props}}
         \If{$S_t$ does not appear in $S_0, \dots, S_{t-1}$}
+          \Comment{first visit}
           \State $N(S_t) \gets N(S_t) + 1$;\quad
             $V(S_t) \gets V(S_t) + \frac{1}{N(S_t)} \left( G - V(S_t)
             \right)$
@@ -35,51 +71,124 @@ episodes played with $\pi$.
   \end{algorithmic}
 \end{algobox}
 
+The last line does not store the returns: it updates the average in place,
+by moving $V(S_t)$ a fraction $1/N(S_t)$ of the way towards the new return
+$G$. The next proposition shows that this gives exactly the average, and
+what happens if the fraction is a constant $\alpha$ instead.
+
 \begin{proposition}{Incremental averages}{incremental}
+  Let $G_1, G_2, \dots$ be numbers and $V_0$ a starting value.
   \begin{enumerate}[nosep, label=(\roman*)]
-    \item If $V_n = V_{n-1} + \frac{1}{n} (G_n - V_{n-1})$ with $V_0$
-      arbitrary, then $V_n = \frac{1}{n} \sum_{i=1}^{n} G_i$ for $n \geq
-      1$.
+    \item If $V_n = V_{n-1} + \frac{1}{n} (G_n - V_{n-1})$ for $n \geq 1$,
+      then $V_n = \frac{1}{n} \sum_{i=1}^{n} G_i$ for $n \geq 1$.
     \item If $V_n = V_{n-1} + \alpha (G_n - V_{n-1})$ with a constant
       $\alpha \in (0, 1]$, then
       \begin{equation}
+        \label{eq:ema}
         V_n = (1 - \alpha)^n V_0 + \sum_{i=1}^{n} \alpha (1 - \alpha)^{n-i}
-        G_i,
+        G_i .
       \end{equation}
-      a weighted average in which the weight of a sample decreases
-      geometrically with its age.
   \end{enumerate}
 \end{proposition}
 
 \begin{proof}
-  (i) By induction: $V_1 = G_1$, and if $V_{n-1}$ is the mean of the first
-  $n - 1$ samples, then $V_n = \frac{n-1}{n} V_{n-1} + \frac{1}{n} G_n =
-  \frac{1}{n} \left( \sum_{i=1}^{n-1} G_i + G_n \right)$. (ii) Write
-  $V_n = (1 - \alpha) V_{n-1} + \alpha G_n$ and unroll the recursion.
+  (i) By induction on $n$. For $n = 1$, $V_1 = V_0 + (G_1 - V_0) = G_1$.
+  Suppose $V_{n-1} = \frac{1}{n-1} \sum_{i=1}^{n-1} G_i$ for some $n \ge
+  2$. Then
+  \[
+    V_n = \Bigl(1 - \frac{1}{n}\Bigr) V_{n-1} + \frac{1}{n} G_n =
+    \frac{n-1}{n} \cdot \frac{1}{n-1} \sum_{i=1}^{n-1} G_i + \frac{1}{n}
+    G_n = \frac{1}{n} \sum_{i=1}^{n} G_i .
+  \]
+  (ii) By induction on $n$. For $n = 0$, \eqref{eq:ema} reads $V_0 = V_0$
+  (the sum is empty). Suppose \eqref{eq:ema} holds for $n - 1$. Since $V_n =
+  (1 - \alpha) V_{n-1} + \alpha G_n$,
+  \[
+    V_n = (1 - \alpha) \Bigl[ (1 - \alpha)^{n-1} V_0 + \sum_{i=1}^{n-1}
+    \alpha (1 - \alpha)^{n-1-i} G_i \Bigr] + \alpha G_n
+    = (1 - \alpha)^n V_0 + \sum_{i=1}^{n} \alpha (1 - \alpha)^{n-i} G_i,
+  \]
+  the last term $\alpha G_n$ being the term $i = n$ of the sum.
 \end{proof}
+
+In \eqref{eq:ema}, the newest sample $G_n$ has weight $\alpha$, the one
+before $\alpha (1 - \alpha)$, then $\alpha (1 - \alpha)^2$, and so on: the
+weight of a sample decreases geometrically with its age. This is called an
+\emph{exponential moving average}. With $\alpha = 0.1$, a sample $10$
+updates old has weight $0.1 \times 0.9^{10} = 0.035$, a third of the
+newest one's.
 
 \begin{intuition}
   The update reads: move the estimate a fraction of the way towards the
-  new sample. With $1/n$ the estimate is the plain average, which never
-  forgets. With a constant $\alpha$ it is an exponential moving average,
-  which remembers roughly the last $1/\alpha$ samples. In RL the targets
-  change as the policy improves, so forgetting old samples is usually what
-  we want.
+  new sample. With the fraction $1/n$ the estimate is the plain average,
+  which never forgets. With a constant fraction $\alpha$ it is an
+  exponential moving average, which remembers roughly the last $1/\alpha$
+  samples. In RL the samples change as the policy improves (a return
+  observed with an old, worse policy is not a sample of the new policy's
+  value), so forgetting old samples is usually what we want.
 \end{intuition}
 
-Each first-visit return is an independent sample of $G_t$ given $S_t = s$
-(episodes are independent), with mean $v_\pi(s)$ and finite variance; by
-the strong law of large numbers, $V(s) \to v_\pi(s)$ almost surely for every
-state visited infinitely often. Monte Carlo estimates are \emph{unbiased},
-but their variance can be large: a return sums all the random rewards of
-the rest of the episode. They also require complete episodes, so that
-nothing is learnt before the end of a game.
+\paragraph{Why it works, and its weaknesses.} Fix a state $s$. In each
+episode that visits $s$, the return after the first visit is a random
+draw whose mean is $v_\pi(s)$, by the definition of $v_\pi$. Different
+episodes are independent, so these returns are independent draws of the
+same law, and $V(s)$ is their average. An estimate whose mean is the
+quantity estimated is called \emph{unbiased}; by the strong law of large
+numbers, the average of independent draws converges to their mean, so
+$V(s) \to v_\pi(s)$ with probability $1$ for every state visited in
+infinitely many episodes. Monte Carlo has two weaknesses:
+\begin{itemize}
+  \item its estimates are noisy: a return adds up all the random rewards
+    until the end of the episode, so it varies a lot from one episode to
+    the next, and many episodes are needed for the average to settle (its
+    \emph{variance} is large);
+  \item it needs complete episodes: nothing is learnt before the end of a
+    game, and nothing at all if the game never ends.
+\end{itemize}
+
+\begin{pacman}{A corridor to the power cookie}{mc-corridor}
+  Pacman walks along a corridor of three cells $s_1 \to s_2 \to s_3$ and
+  then eats the power cookie, which ends the episode. Every move gives the
+  reward $0$, except the last one, which gives $+10$; $\gamma = 0.9$. The
+  episode is $S_0 = s_1, R_1 = 0, S_1 = s_2, R_2 = 0, S_2 = s_3, R_3 = 10$,
+  and the episode ends ($T = 3$). Walking backwards:
+  \[
+    G_2 = R_3 = 10, \qquad G_1 = R_2 + \gamma G_2 = 9, \qquad G_0 = R_1 +
+    \gamma G_1 = 8.1 .
+  \]
+  After this single episode, first-visit Monte Carlo gives $V(s_3) = 10$,
+  $V(s_2) = 9$, $V(s_1) = 8.1$: the reward at the end has reached every
+  state of the episode at once.
+\end{pacman}
 
 \section{Temporal-difference learning}
+\label{sec:td}
 
-The Bellman equation $v_\pi(s) = \E_\pi[R_{t+1} + \gamma\, v_\pi(S_{t+1})
-\mid S_t = s]$ suggests replacing the return $G_t$ by the \emph{TD
-target} $R_{t+1} + \gamma V(S_{t+1})$, available after a single step.
+Monte Carlo moves $V(S_t)$ towards the return $G_t$, and must therefore
+wait until the end of the episode, where the last reward of $G_t$ is
+known. Can we find another quantity whose mean is also $v_\pi(S_t)$, but
+which is known sooner? The recursion of the return gives one. Since $G_t =
+R_{t+1} + \gamma G_{t+1}$ (\cref{prop:return-props}), the value is
+\[
+  v_\pi(s) = \E_\pi\left[G_t \given S_t = s\right] = \E_\pi\left[R_{t+1} +
+  \gamma\, G_{t+1} \given S_t = s\right] = \E_\pi\left[R_{t+1} + \gamma\,
+  v_\pi(S_{t+1}) \given S_t = s\right].
+\]
+The last equality replaces $G_{t+1}$, the return from the next state, by
+its mean given that state, $v_\pi(S_{t+1})$; this is the Bellman
+expectation equation (\cref{thm:bellman-exp}), and the step is justified in
+its proof. So $v_\pi(s)$ is also the mean of $R_{t+1} + \gamma\,
+v_\pi(S_{t+1})$, a quantity that involves only the next reward and the
+next state, both observed one step after the visit of $s$. There is one
+obstacle: $v_\pi(S_{t+1})$ is unknown, since it is what we are trying to
+estimate. TD learning uses in its place the current estimate
+$V(S_{t+1})$. The result,
+\[
+  R_{t+1} + \gamma\, V(S_{t+1}),
+\]
+is called the \emph{TD target}: it is available one step after the visit,
+and TD learning moves $V(S_t)$ towards it, as Monte Carlo moved $V(S_t)$
+towards $G_t$.
 
 \begin{definition}{TD(0) and the TD error}{td0}
   After each transition $(S_t, A_t, R_{t+1}, S_{t+1})$ played with $\pi$,
@@ -89,92 +198,260 @@ target} $R_{t+1} + \gamma V(S_{t+1})$, available after a single step.
     V(S_t) \gets V(S_t) + \alpha\, \delta_t, \qquad
     \delta_t = R_{t+1} + \gamma\, V(S_{t+1}) - V(S_t),
   \end{equation}
-  where $\alpha \in (0, 1]$ is the \emph{step size} and $\delta_t$ the
-  \emph{TD error}. If $S_{t+1}$ is terminal, $V(S_{t+1}) = 0$; if the
-  episode was truncated (\cref{rem:truncation}), $S_{t+1}$ is not terminal
-  and its estimate is used.
+  where $\alpha \in (0, 1]$ is the \emph{step size} and $\delta_t$, the
+  difference between the TD target and the current estimate, is the
+  \emph{TD error}. If $S_{t+1}$ is terminal, $V(S_{t+1}) = 0$ (no reward
+  can follow). If the episode was aborted after the maximal number of
+  moves (\cref{rem:truncation}), $S_{t+1}$ is not terminal, and its
+  estimate $V(S_{t+1})$ is used.
 \end{definition}
+
+The ``(0)'' in the name refers to the parameter $\lambda = 0$ of
+\cref{sec:nstep}. \Cref{fig:mc-td-targets} compares the two targets.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[
+      st/.style={draw, circle, minimum size=0.95cm, inner sep=0pt,
+        font=\footnotesize},
+      term/.style={draw, rectangle, fill=black, minimum size=0.3cm},
+      rw/.style={font=\scriptsize, above=1pt},
+      lab/.style={font=\small, anchor=east}]
+    % Monte Carlo
+    \node[lab] at (-0.7, 0) {Monte Carlo};
+    \node[st, fill=defblue!15] (a0) at (0, 0) {$S_t$};
+    \node[st] (a1) at (2, 0) {$S_{t+1}$};
+    \node[st] (a2) at (4, 0) {$S_{t+2}$};
+    \node (a3) at (6, 0) {$\cdots$};
+    \node[term] (a4) at (7.6, 0) {};
+    \draw[->] (a0) -- node[rw] {$R_{t+1}$} (a1);
+    \draw[->] (a1) -- node[rw] {$R_{t+2}$} (a2);
+    \draw[->] (a2) -- node[rw] {$R_{t+3}$} (a3);
+    \draw[->] (a3) -- node[rw] {$R_T$} (a4);
+    \draw[decorate, decoration={brace, amplitude=5pt, mirror}, thick,
+      defblue] (-0.3, -0.55) -- node[below=6pt, font=\scriptsize]
+      {target $G_t$: every reward until the end of the episode} (7.9,
+      -0.55);
+    % TD
+    \begin{scope}[yshift=-2.4cm]
+      \node[lab] at (-0.7, 0) {TD(0)};
+      \node[st, fill=defblue!15] (b0) at (0, 0) {$S_t$};
+      \node[st, fill=pacgreen!25] (b1) at (2, 0) {$S_{t+1}$};
+      \draw[->] (b0) -- node[rw] {$R_{t+1}$} (b1);
+      \node[font=\scriptsize, pacgreen!60!black, right] at (2.45, 0)
+        {estimate $V(S_{t+1})$ instead of the rest};
+      \draw[decorate, decoration={brace, amplitude=5pt, mirror}, thick,
+        defblue] (-0.3, -0.55) -- node[below=6pt, font=\scriptsize]
+        {target $R_{t+1} + \gamma V(S_{t+1})$} (2.3, -0.55);
+    \end{scope}
+  \end{tikzpicture}
+  \caption{The targets of the two methods, for the update of the value of
+    $S_t$ (blue). Monte Carlo uses the real rewards until the end of the
+    episode (black square): it must wait for the end. TD(0) uses one real
+    reward and, for everything after $S_{t+1}$, the current estimate
+    $V(S_{t+1})$ (green): it can update one step after the visit.}
+  \label{fig:mc-td-targets}
+\end{figure}
 
 \begin{intuition}
   $V(S_t)$ was a prediction of the future made at time $t$; one step later,
-  $R_{t+1} + \gamma V(S_{t+1})$ is a better prediction, since one real
-  reward is now known. The TD error $\delta_t$ is the \emph{surprise}
+  $R_{t+1} + \gamma V(S_{t+1})$ is a better-informed prediction, since one
+  real reward is now known. The TD error $\delta_t$ is the \emph{surprise}
   between the two: positive if things turned out better than expected,
   negative otherwise. TD learning corrects each prediction towards the next
   one, as a forecaster corrects Thursday's forecast for Sunday using
   Friday's, without waiting for Sunday. It learns a guess from a guess,
-  hence the name \emph{bootstrapping}.
+  which is called \emph{bootstrapping} (pulling oneself up by one's own
+  bootstraps).
 \end{intuition}
 
-The TD target is \emph{biased} (it uses the current estimate $V$ instead of
-$v_\pi$) but has a much smaller variance than the return: it involves one
-random transition instead of a whole episode. In expectation, TD(0) moves
-$V$ towards $\T^\pi V$:
+\begin{pacman}{The corridor with TD(0)}{td-corridor}
+  Take the corridor of \cref{pac:mc-corridor}, start from $V = 0$
+  everywhere, and use TD(0) with $\alpha = 0.5$ and $\gamma = 0.9$.
+  \begin{itemize}
+    \item \emph{Episode 1.} At $s_1$: $\delta = 0 + 0.9 \times V(s_2) -
+      V(s_1) = 0$, no change. At $s_2$: $\delta = 0 + 0.9 \times V(s_3) -
+      V(s_2) = 0$, no change. At $s_3$: the next state is terminal, so
+      $\delta = 10 + 0 - 0 = 10$ and $V(s_3) = 0 + 0.5 \times 10 = 5$.
+    \item \emph{Episode 2.} At $s_1$: $\delta = 0 + 0.9 \times 0 - 0 = 0$.
+      At $s_2$: $\delta = 0 + 0.9 \times 5 - 0 = 4.5$, so $V(s_2) = 2.25$.
+      At $s_3$: $\delta = 10 - 5 = 5$, so $V(s_3) = 7.5$.
+    \item \emph{Episode 3.} At $s_1$: $\delta = 0.9 \times 2.25 = 2.025$,
+      so $V(s_1) = 1.01$; and so on.
+  \end{itemize}
+  The reward reaches $s_3$ after one episode, $s_2$ after two and $s_1$
+  after three: the news travels back one state per episode, while Monte
+  Carlo carried it to every state at once. The values converge to those
+  of Monte Carlo, $V(s_3) = 10$, $V(s_2) = 9$, $V(s_1) = 8.1$ (here the
+  episode is always the same, so these are the true values).
+\end{pacman}
+
+\paragraph{Bias and variance.} The TD target is \emph{biased}: its mean
+is $\E[R_{t+1} + \gamma V(S_{t+1}) \mid S_t = s]$, which equals $v_\pi(s)$
+only if $V(S_{t+1})$ is replaced by the true value, and $V$ is only an
+estimate (in the corridor, the first targets were $0$, far below the true
+values). In exchange, it has a much smaller variance than the return: it
+contains one random reward and one random next state, where the return
+contains all the random rewards until the end of the episode.
+
+\paragraph{What TD(0) does on average.} Each update moves $V(S_t)$ towards
+a random target. Replace the target by its mean, in every state at once:
+given $S_t = s$, the mean of the TD target is
+\[
+  \sum_a \pi(a \mid s) \sum_{s', r} p(s', r \mid s, a) \left[r + \gamma
+  V(s')\right] = (\T^\pi V)(s),
+\]
+by the definition of the Bellman expectation operator $\T^\pi$
+(\cref{def:operators}). The averaged update is therefore
+\[
+  V \gets V + \alpha (\T^\pi V - V),
+\]
+the TD(0) update ``without the noise''. With $\alpha = 1$ it is $V \gets
+\T^\pi V$, one sweep of the policy evaluation of \cref{ch:dp}.
 
 \begin{proposition}{The expected TD(0) update is a contraction}{td-contraction}
-  For $\alpha \in (0, 1]$, define $U_\alpha V = V + \alpha (\T^\pi V - V)$,
-  the update obtained by replacing, in every state at once, the sampled
-  target by its expectation. Then $U_\alpha$ is a contraction of modulus
-  $1 - \alpha (1 - \gamma) < 1$ for $\norm{\cdot}_\infty$, and its unique
-  fixed point is $v_\pi$.
+  For $\alpha \in (0, 1]$, define the map $U_\alpha V = V + \alpha (\T^\pi
+  V - V)$. Then for all $V, W$,
+  \[
+    \norm{U_\alpha V - U_\alpha W}_\infty \le \bigl(1 - \alpha (1 -
+    \gamma)\bigr) \norm{V - W}_\infty,
+  \]
+  with $1 - \alpha (1 - \gamma) < 1$: $U_\alpha$ is a contraction. Its
+  unique fixed point is $v_\pi$.
 \end{proposition}
 
 \begin{proof}
-  Given $S_t = s$, the expectation of the target is $\sum_a \pi(a \mid s)
-  \sum_{s', r} p(s', r \mid s, a) [r + \gamma V(s')] = (\T^\pi V)(s)$.
-  Now $U_\alpha V = (1 - \alpha) V + \alpha \T^\pi V$, so
-  \begin{equation*}
-    \norm{U_\alpha V - U_\alpha W}_\infty
-    \leq (1 - \alpha) \norm{V - W}_\infty + \alpha \gamma \norm{V -
-      W}_\infty
-    = \left(1 - \alpha (1 - \gamma)\right) \norm{V - W}_\infty.
-  \end{equation*}
-  A fixed point satisfies $\alpha (\T^\pi V - V) = 0$, i.e.\ $V = \T^\pi
-  V$, whose only solution is $v_\pi$.
+  Rearranging, $U_\alpha V = (1 - \alpha) V + \alpha\, \T^\pi V$. For two
+  functions $V$ and $W$, by the triangle inequality,
+  \[
+    \norm{U_\alpha V - U_\alpha W}_\infty \le (1 - \alpha) \norm{V -
+    W}_\infty + \alpha \norm{\T^\pi V - \T^\pi W}_\infty ,
+  \]
+  using $1 - \alpha \ge 0$ and $\alpha > 0$. By \cref{lem:contraction},
+  $\T^\pi$ is a $\gamma$-contraction: $\norm{\T^\pi V - \T^\pi W}_\infty
+  \le \gamma \norm{V - W}_\infty$. Therefore
+  \[
+    \norm{U_\alpha V - U_\alpha W}_\infty \le \bigl(1 - \alpha + \alpha
+    \gamma\bigr) \norm{V - W}_\infty = \bigl(1 - \alpha (1 -
+    \gamma)\bigr) \norm{V - W}_\infty .
+  \]
+  Since $\alpha > 0$ and $\gamma < 1$, $\alpha (1 - \gamma) > 0$, so the
+  modulus is below $1$. A fixed point satisfies $V = V + \alpha (\T^\pi V -
+  V)$, that is $\alpha (\T^\pi V - V) = 0$, so $V = \T^\pi V$ (as $\alpha
+  > 0$); by \cref{thm:bellman-exp}, the only solution is $v_\pi$.
 \end{proof}
 
-The real algorithm uses samples and updates one state at a time; its
-convergence is a result of \emph{stochastic approximation}.
+So the averaged update brings any starting estimate to $v_\pi$, the error
+shrinking at least by the factor $1 - \alpha (1 - \gamma)$ at each step
+(by the contraction theorem, as for policy evaluation in \cref{ch:dp}).
+The real algorithm differs in two ways: it uses a sampled target instead
+of the mean, and it updates one state at a time. Its convergence is a
+result of \emph{stochastic approximation}, the theory of iterations
+driven by noisy samples.
 
 \begin{theorem}{Convergence of TD(0) (stated without proof)}{td-conv}
   Suppose every state is visited infinitely often, and the step size used
   for the $n$-th update of each state, $\alpha_n$, satisfies the
-  Robbins--Monro conditions
+  \emph{Robbins--Monro conditions}
   \begin{equation}
     \label{eq:robbins-monro}
-    \sum_{n} \alpha_n = \infty, \qquad \sum_{n} \alpha_n^2 < \infty
+    \sum_{n=1}^{\infty} \alpha_n = \infty, \qquad \sum_{n=1}^{\infty}
+    \alpha_n^2 < \infty .
   \end{equation}
-  (for example $\alpha_n = 1/n$). Then TD(0) converges to $v_\pi$ with
-  probability $1$.
+  Then TD(0) converges to $v_\pi$ with probability $1$.
 \end{theorem}
+
+For example, $\alpha_n = 1/n$ satisfies both conditions: $\sum_n 1/n$ is
+the harmonic series, which diverges, and $\sum_n 1/n^2 = \pi^2/6$ is
+finite. A constant step $\alpha_n = \alpha$ satisfies the first ($\sum_n
+\alpha = \infty$) but not the second ($\sum_n \alpha^2 = \infty$ too).
 
 \begin{intuition}
   The steps must be large enough in total to carry the estimates from any
-  starting point to the solution ($\sum \alpha_n = \infty$), and shrink
-  fast enough for the noise of the samples to average out ($\sum \alpha_n^2
-  < \infty$). The step $\alpha_n = 1/n$, which computes plain averages,
-  satisfies both; a constant step satisfies only the first.
+  starting point to the solution, however far it is ($\sum \alpha_n =
+  \infty$), and they must shrink fast enough for the noise of the samples
+  to average out ($\sum \alpha_n^2 < \infty$): with a step that stays
+  large, each new noisy target keeps pushing the estimate around.
 \end{intuition}
 
 The proof (Dayan, 1992; Jaakkola, Jordan and Singh, 1994; Tsitsiklis, 1994)
-combines \cref{prop:td-contraction} with martingale arguments that control
-the noise of the samples: the first condition of \eqref{eq:robbins-monro}
-lets the estimates travel arbitrarily far, the second makes the noise
-average out. In deep RL the step size is usually kept constant, and the
-estimates then fluctuate around the solution instead of converging.
+combines \cref{prop:td-contraction}, which says where the averaged update
+goes, with probabilistic arguments (martingale theory) that bound the
+effect of the noise. In deep RL the step size is usually kept constant:
+the estimates then do not converge, but keep fluctuating around the
+solution, by an amount that decreases with $\alpha$.
 
 \section{$n$-step returns and $\lambda$-returns}
+\label{sec:nstep}
 
-Monte Carlo and TD(0) are two extremes: the target uses all the rewards of
-the episode, or only the first one followed by an estimate. Between them,
+Monte Carlo and TD(0) are two extremes: the Monte Carlo target uses all the
+rewards until the end of the episode, the TD(0) target uses only the first
+reward and then an estimate. Between them, a target can use the first $n$
+rewards and then an estimate.
+
 \begin{definition}{$n$-step return}{nstep}
-  The \emph{$n$-step return} from time $t$ is
+  Let $V$ be an estimate of the values and $n \ge 1$. The \emph{$n$-step
+  return} from time $t$ is
   \begin{equation}
     G_{t:t+n} = R_{t+1} + \gamma R_{t+2} + \dots + \gamma^{n-1} R_{t+n} +
     \gamma^n V(S_{t+n}),
   \end{equation}
-  with $G_{t:t+n} = G_t$ if the episode ends before $t + n$.
+  with $G_{t:t+n} = G_t$, the complete return, if the episode ends before
+  time $t + n$.
 \end{definition}
+
+The $1$-step return $G_{t:t+1} = R_{t+1} + \gamma V(S_{t+1})$ is the TD(0)
+target, and for $n$ larger than the length of the episode the $n$-step
+return is the Monte Carlo target. \Cref{fig:nstep} shows the targets for $n
+= 1, 2, 3$. The $n$-step TD method moves $V(S_t)$ towards $G_{t:t+n}$,
+which is known at time $t + n$.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[
+      st/.style={draw, circle, minimum size=0.55cm, inner sep=0pt},
+      est/.style={st, fill=pacgreen!35},
+      lab/.style={font=\small, anchor=east},
+      rw/.style={font=\scriptsize, above=0pt}]
+    \foreach \n/\y in {1/0, 2/-1.1, 3/-2.2} {
+      \node[lab] at (-0.5, \y) {$n = \n$};
+      \node[st, fill=defblue!15] (x\n0) at (0, \y) {};
+      \foreach \k in {1, ..., \n} {
+        \pgfmathtruncatemacro{\km}{\k - 1}
+        \ifnum\k=\n
+          \node[est] (x\n\k) at (1.6 * \k, \y) {};
+        \else
+          \node[st] (x\n\k) at (1.6 * \k, \y) {};
+        \fi
+        \draw[->] (x\n\km) -- node[rw] {$R_{t+\k}$} (x\n\k);
+      }
+    }
+    \node[lab] at (-0.5, -3.3) {MC};
+    \node[st, fill=defblue!15] (m0) at (0, -3.3) {};
+    \foreach \k in {1, ..., 4} {
+      \pgfmathtruncatemacro{\km}{\k - 1}
+      \node[st] (m\k) at (1.6 * \k, -3.3) {};
+      \draw[->] (m\km) -- (m\k);
+    }
+    \node (md) at (8.0, -3.3) {$\cdots$};
+    \draw[->] (m4) -- (md);
+    \node[draw, fill=black, minimum size=0.25cm, inner sep=0pt] (me) at
+      (9.2, -3.3) {};
+    \draw[->] (md) -- (me);
+    \node[font=\scriptsize, align=left, anchor=west] at (5.4, -0.55)
+      {blue: the state updated, $S_t$\\ green: the state whose estimate
+      $V$\\ ends the target};
+  \end{tikzpicture}
+  \caption{The $n$-step targets for $n = 1, 2, 3$ and the Monte Carlo
+    target. The $n$-step return adds the first $n$ rewards and, discounted
+    by $\gamma^n$, the estimate $V(S_{t+n})$ of the state reached after
+    $n$ steps (green). Monte Carlo goes to the end of the episode (black
+    square) and uses no estimate.}
+  \label{fig:nstep}
+\end{figure}
+
+How much does the error of the estimate $V$ affect the target? The next
+proposition says that it is discounted by $\gamma^n$.
 
 \begin{proposition}{Error reduction of $n$-step returns}{nstep-error}
   For a fixed estimate $V$ with $V = 0$ at the terminal states,
@@ -185,40 +462,113 @@ the episode, or only the first one followed by an estimate. Between them,
 \end{proposition}
 
 \begin{proof}
-  $\E_\pi[G_{t:t+n} \mid S_t = s] = ((\T^\pi)^n V)(s)$: this is the
-  Bellman expectation operator applied $n$ times (by induction on $n$, as in
-  the proof of \cref{prop:v-q}; a terminal state contributes $0$ in both
-  expressions). Since $v_\pi = (\T^\pi)^n v_\pi$ and $\T^\pi$ is a
-  $\gamma$-contraction, the difference is at most $\gamma^n \norm{V -
-  v_\pi}_\infty$.
+  First, $\E_\pi[G_{t:t+n} \mid S_t = s] = ((\T^\pi)^n V)(s)$, the Bellman
+  expectation operator applied $n$ times to $V$. For $n = 1$ this is the
+  computation of the mean of the TD target above. For $n \ge 2$, write
+  $G_{t:t+n} = R_{t+1} + \gamma\, G_{t+1:t+n}$, where $G_{t+1:t+n}$, the
+  $(n-1)$-step return from time $t + 1$, has mean $((\T^\pi)^{n-1}
+  V)(S_{t+1})$ given $S_{t+1}$, by induction on $n$. Taking the mean given
+  $S_t = s$, as in the derivation of the TD target, gives $(\T^\pi
+  (\T^\pi)^{n-1} V)(s)$. (If the episode ends within the $n$ steps, the
+  terminal state contributes $0$ on both sides, since $V = 0$ there.)
+
+  Next, $v_\pi = \T^\pi v_\pi$, so $v_\pi = (\T^\pi)^n v_\pi$. Since
+  $\T^\pi$ is a $\gamma$-contraction (\cref{lem:contraction}), applying it
+  $n$ times multiplies distances by at most $\gamma^n$:
+  \[
+    \norm{(\T^\pi)^n V - v_\pi}_\infty = \norm{(\T^\pi)^n V - (\T^\pi)^n
+    v_\pi}_\infty \le \gamma^n \norm{V - v_\pi}_\infty,
+  \]
+  which is the inequality.
 \end{proof}
 
+With $\gamma = 0.99$ and $n = 3$, $\gamma^n = 0.97$: in Pacman a few steps
+reduce the error of the estimate only a little. The benefit of $n$-step
+returns is elsewhere: the speed at which a reward travels back
+(\cref{pac:nstep-repo}).
+
 \begin{intuition}
-  An $n$-step return contains $n$ real rewards and only then a guess, which
-  is discounted by $\gamma^n$: the more reality in the target, the less the
+  An $n$-step return contains $n$ real rewards and only then a guess,
+  discounted by $\gamma^n$: the more reality in the target, the less the
   error of the guess matters. The price is noise, since each real reward is
   random.
 \end{intuition}
 
-The larger $n$, the less the target depends on the (possibly wrong)
-estimate $V$, but the more random rewards it contains: $n$ trades bias for
-variance. The \emph{$\lambda$-return} averages all the $n$-step returns
-with geometric weights,
+So the larger $n$, the less the target depends on the possibly wrong
+estimate $V$ (less bias), but the more random rewards it contains (more
+variance): $n$ trades bias for variance. Rather than choosing one $n$, the
+\emph{$\lambda$-return} averages all the $n$-step returns, with weights
+that decrease geometrically:
 \begin{equation}
   \label{eq:lambda-return}
   G_t^\lambda = (1 - \lambda) \sum_{n=1}^{\infty} \lambda^{n-1}
-  G_{t:t+n}, \qquad \lambda \in [0, 1],
+  G_{t:t+n}, \qquad \lambda \in [0, 1).
 \end{equation}
-with $G_t^0 = G_{t:t+1}$ (TD(0)). In an episode ending at $T$, $G_{t:t+n} =
-G_t$ for $n \geq T - t$, and the sum becomes $(1 - \lambda) \sum_{n=1}^{T -
-t - 1} \lambda^{n-1} G_{t:t+n} + \lambda^{T - t - 1} G_t$, which gives
-$G_t^1 = G_t$ (Monte Carlo). We will
-meet it again as the generalised advantage estimator of \cref{ch:pg}.
+The weights $(1 - \lambda) \lambda^{n-1}$ sum to $1$, since $(1 - \lambda)
+\sum_{n \ge 1} \lambda^{n-1} = (1 - \lambda)/(1 - \lambda) = 1$: the
+$\lambda$-return is a weighted average of the $n$-step returns. With
+$\lambda = 0$, all the weight is on $n = 1$, so $G_t^0 = G_{t:t+1}$, the
+TD(0) target.
+
+In an episode that ends at time $T$, every $n$-step return with $n \geq T -
+t$ equals the complete return $G_t$, so the weights of all these terms
+add up:
+\[
+  (1 - \lambda) \sum_{n \ge T - t} \lambda^{n-1} = (1 - \lambda)
+  \frac{\lambda^{T - t - 1}}{1 - \lambda} = \lambda^{T - t - 1},
+\]
+and
+\begin{equation}
+  \label{eq:lambda-return-episode}
+  G_t^\lambda = (1 - \lambda) \sum_{n=1}^{T - t - 1} \lambda^{n-1}
+  G_{t:t+n} + \lambda^{T - t - 1} G_t .
+\end{equation}
+This expression also makes sense for $\lambda = 1$: all the terms of the
+sum vanish, and $G_t^1 = G_t$, the Monte Carlo target.
+\Cref{fig:lambda-weights} shows the weights.
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[x=0.8cm, y=9cm]
+    \draw[->] (0.3, 0) -- (7.2, 0) node[right, font=\scriptsize] {$n$};
+    \draw[->] (0.3, 0) -- (0.3, 0.36) node[above, font=\scriptsize]
+      {weight};
+    \foreach \y in {0.1, 0.2, 0.3} {
+      \draw (0.2, \y) -- (0.3, \y) node[left=3pt, font=\tiny] {$\y$};
+    }
+    % lambda = 0.7, episode ending T - t = 6 steps after t
+    \foreach \n in {1, ..., 5} {
+      \pgfmathsetmacro{\w}{0.3 * 0.7^(\n - 1)}
+      \fill[defblue!70] (\n - 0.3, 0) rectangle (\n + 0.3, \w);
+      \node[font=\tiny, below] at (\n, 0) {$\n$};
+    }
+    \pgfmathsetmacro{\w}{0.7^5}
+    \fill[thmred!80] (6 - 0.3, 0) rectangle (6 + 0.3, \w);
+    \node[font=\tiny, below] at (6, 0) {$6$};
+    \node[font=\scriptsize, align=left, anchor=west] at (7.8, 0.2)
+      {$\lambda = 0.7$, episode ending $6$ steps after $t$\\[2pt]
+       blue: $(1 - \lambda) \lambda^{n-1}$, the weight of $G_{t:t+n}$\\
+       red: $\lambda^{5} = 0.168$, the weight of the\\ complete return
+       $G_t$};
+  \end{tikzpicture}
+  \caption{The weights of the $\lambda$-return for $\lambda = 0.7$, in an
+    episode ending $T - t = 6$ steps after $t$. The $1$-step return gets
+    the weight $0.3$, the $2$-step return $0.3 \times 0.7 = 0.21$, and so
+    on (blue). All the $n$-step returns with $n \ge 6$ are equal to the
+    complete return $G_t$, and their weights are added together (red). All
+    the weights add up to $1$.}
+  \label{fig:lambda-weights}
+\end{figure}
+
+We will meet the $\lambda$-return again in \cref{ch:pg}, where the
+\emph{generalised advantage estimator} used by the repository's PPO agent
+is built in the same way. The next lemma writes the $\lambda$-return in a
+form that can be computed step by step.
 
 \begin{lemma}{The $\lambda$-return error is a sum of TD errors}{lambda-td}
   For an episode ending at time $T$, a fixed estimate $V$ (with $V = 0$ at
-  the terminal state) and $\delta_t = R_{t+1} + \gamma V(S_{t+1}) -
-  V(S_t)$,
+  the terminal state) and the TD errors $\delta_k = R_{k+1} + \gamma
+  V(S_{k+1}) - V(S_k)$,
   \begin{equation}
     G_t^\lambda - V(S_t) = \sum_{k=t}^{T-1} (\gamma \lambda)^{k-t}
     \delta_k.
@@ -226,17 +576,39 @@ meet it again as the generalised advantage estimator of \cref{ch:pg}.
 \end{lemma}
 
 \begin{proof}
-  The $n$-step return telescopes: $G_{t:t+n} - V(S_t) = \sum_{l=0}^{n-1}
-  \gamma^l \delta_{t+l}$ (the value terms cancel in pairs; beyond $T$ the
-  TD errors are $0$). Substituting into \eqref{eq:lambda-return},
-  \begin{equation*}
+  \emph{Step 1: an $n$-step return is a sum of TD errors.} For $n = 2$,
+  add and subtract $\gamma V(S_{t+1})$:
+  \[
+    G_{t:t+2} - V(S_t) = \bigl[R_{t+1} + \gamma V(S_{t+1}) - V(S_t)\bigr]
+    + \gamma \bigl[R_{t+2} + \gamma V(S_{t+2}) - V(S_{t+1})\bigr] =
+    \delta_t + \gamma \delta_{t+1} .
+  \]
+  In the same way, adding and subtracting $\gamma^l V(S_{t+l})$ for $l =
+  1, \dots, n-1$,
+  \[
+    G_{t:t+n} - V(S_t) = \sum_{l=0}^{n-1} \gamma^l \delta_{t+l} .
+  \]
+  If the episode ends before $t + n$, the same holds with $\delta_k = 0$
+  for $k \ge T$ (set the rewards after $T$ to $0$ and $V = 0$ at the
+  terminal state).
+
+  \emph{Step 2: the average.} For $\lambda < 1$, since the weights sum to
+  $1$, $G_t^\lambda - V(S_t) = (1 - \lambda) \sum_{n \ge 1} \lambda^{n-1}
+  (G_{t:t+n} - V(S_t))$. Substituting step 1,
+  \[
     G_t^\lambda - V(S_t) = (1 - \lambda) \sum_{n \geq 1} \lambda^{n-1}
-    \sum_{l=0}^{n-1} \gamma^l \delta_{t+l}
-    = \sum_{l \geq 0} \gamma^l \delta_{t+l}\, (1 - \lambda) \sum_{n > l}
-    \lambda^{n-1} = \sum_{l \geq 0} (\gamma \lambda)^l \delta_{t+l},
-  \end{equation*}
-  for $\lambda < 1$ (the sums are finite); for $\lambda = 1$ the identity is
-  the telescoping of the Monte Carlo return.
+    \sum_{l=0}^{n-1} \gamma^l \delta_{t+l} .
+  \]
+  Exchange the two sums (they are finite, since $\delta_{t+l} = 0$ for $t
+  + l \ge T$): the term $\gamma^l \delta_{t+l}$ appears in every $n$ with
+  $n > l$, so its total weight is
+  \[
+    (1 - \lambda) \sum_{n > l} \lambda^{n-1} = (1 - \lambda)
+    \frac{\lambda^l}{1 - \lambda} = \lambda^l,
+  \]
+  and $G_t^\lambda - V(S_t) = \sum_{l \geq 0} \gamma^l \lambda^l
+  \delta_{t+l}$, which is the formula with $k = t + l$. For $\lambda = 1$,
+  $G_t^1 = G_t$, and the formula is step 1 with $n \ge T - t$.
 \end{proof}
 
 \begin{intuition}
@@ -249,11 +621,17 @@ meet it again as the generalised advantage estimator of \cref{ch:pg}.
 
 \subsection{Eligibility traces}
 
-The $\lambda$-return needs the future of the episode (the \emph{forward
-view}). The lemma suggests an equivalent \emph{backward view}: each TD
-error $\delta_t$ is credited to the past states, with a weight decaying by
-$\gamma \lambda$ per step. The \emph{eligibility trace} $e_t(s)$ keeps
-track of these weights.
+As defined, the $\lambda$-return of time $t$ needs the whole future of the
+episode: this is the \emph{forward view}, which looks from each state
+towards the rewards that follow it. \Cref{lem:lambda-td} suggests an
+equivalent \emph{backward view}, which can be computed as the episode is
+played. The TD error $\delta_k$ of time $k$ enters the correction of every
+earlier time $t \le k$, with the weight $(\gamma \lambda)^{k - t}$. So as
+soon as $\delta_k$ is known, we can apply its share to all the states
+visited before, each with a weight that decays by the factor $\gamma
+\lambda$ per step since its visit. The \emph{eligibility trace} $e(s)$ of
+a state keeps track of this weight: it is increased by $1$ when $s$ is
+visited, and multiplied by $\gamma \lambda$ at every step.
 
 \begin{algobox}{Tabular TD($\lambda$) with accumulating traces}
   \begin{algorithmic}[1]
@@ -262,6 +640,7 @@ track of these weights.
       \For{each step $S_t \to S_{t+1}$ with reward $R_{t+1}$}
         \State $\delta \gets R_{t+1} + \gamma V(S_{t+1}) - V(S_t)$
         \State $e(S_t) \gets e(S_t) + 1$
+          \Comment{$S_t$ becomes eligible}
         \For{all $s$}: $V(s) \gets V(s) + \alpha\, \delta\, e(s)$;\quad
           $e(s) \gets \gamma \lambda\, e(s)$
         \EndFor
@@ -270,22 +649,79 @@ track of these weights.
   \end{algorithmic}
 \end{algobox}
 
+\Cref{fig:trace} shows the trace of one state along an episode.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=0.75cm, y=1.6cm]
+    \draw[->] (0, 0) -- (12.6, 0) node[right, font=\scriptsize] {$t$};
+    \draw[->] (0, 0) -- (0, 1.75) node[above, font=\scriptsize] {$e(s)$};
+    \foreach \y in {0.5, 1, 1.5} {
+      \draw (-0.1, \y) -- (0, \y) node[left=2pt, font=\tiny] {$\y$};
+    }
+    \foreach \t in {0, 2, 4, 6, 8, 10, 12} {
+      \node[font=\tiny, below] at (\t, 0) {$\t$};
+    }
+    % gamma*lambda = 0.8, visits at t = 2 and t = 5
+    \def\gl{0.8}
+    \draw[thick, defblue] (0, 0) -- (2, 0);
+    \foreach \t in {2, ..., 4} {
+      \pgfmathsetmacro{\a}{\gl^(\t - 2)}
+      \pgfmathsetmacro{\b}{\gl^(\t - 1)}
+      \fill[defblue] (\t, \a) circle (1.5pt);
+      \draw[thick, defblue] (\t, \a) -- (\t + 1, \b);
+    }
+    \foreach \t in {5, ..., 11} {
+      \pgfmathsetmacro{\a}{\gl^(\t - 2) + \gl^(\t - 5)}
+      \pgfmathsetmacro{\b}{\gl^(\t - 1) + \gl^(\t - 4)}
+      \fill[defblue] (\t, \a) circle (1.5pt);
+      \draw[thick, defblue] (\t, \a) -- (\t + 1, \b);
+    }
+    \draw[densely dotted] (2, 0) -- (2, 1);
+    \draw[densely dotted] (5, 0) -- (5, 1.512);
+    \node[font=\scriptsize, align=center] at (2, 1.35) {visit\\ ($+1$)};
+    \node[font=\scriptsize, anchor=west] at (5.25, 1.6) {second visit:
+      $0.8^3 + 1 = 1.51$};
+    \node[font=\scriptsize, anchor=west] at (8.0, 0.95) {decays by $\gamma
+      \lambda = 0.8$ per step};
+  \end{tikzpicture}
+  \caption{The eligibility trace of a state $s$ visited at $t = 2$ and $t
+    = 5$, with $\gamma \lambda = 0.8$. Each visit adds $1$; at every step
+    the trace is multiplied by $0.8$. At each step, the TD error $\delta_t$
+    changes $V(s)$ by $\alpha\, \delta_t\, e(s)$: the state shares in the
+    surprises that follow its visits, less and less as time passes.}
+  \label{fig:trace}
+\end{figure}
+
 \begin{proposition}{Forward and backward views}{traces}
-  If the updates of TD($\lambda$) are accumulated during an episode and
-  applied at its end (offline updating), the total update of each state is
-  that of the $\lambda$-return algorithm, $\alpha \sum_t (G_t^\lambda -
-  V(S_t))\, \ind[S_t = s]$.
+  Suppose the updates of TD($\lambda$) are added up during an episode and
+  applied only at its end (\emph{offline updating}), so that $V$ does not
+  change during the episode. Then the total update of each state $s$ is
+  that of the $\lambda$-return algorithm,
+  \[
+    \alpha \sum_{t=0}^{T-1} \bigl(G_t^\lambda - V(S_t)\bigr)\, \ind[S_t =
+    s],
+  \]
+  where $\ind[S_t = s]$ is $1$ if $S_t = s$ and $0$ otherwise.
 \end{proposition}
 
 \begin{proof}
-  The trace at time $t$ is $e_t(s) = \sum_{k \leq t} (\gamma
-  \lambda)^{t-k} \ind[S_k = s]$. Exchanging the sums,
-  \begin{equation*}
-    \sum_t \alpha\, \delta_t\, e_t(s) = \alpha \sum_k \ind[S_k =
-    s] \sum_{t \geq k} (\gamma \lambda)^{t-k} \delta_t = \alpha \sum_k
-    \ind[S_k = s] \left( G_k^\lambda - V(S_k) \right),
-  \end{equation*}
-  by \cref{lem:lambda-td}, $V$ being fixed during the episode.
+  The trace of $s$ just after the increment of time $t$ is
+  \[
+    e_t(s) = \sum_{k=0}^{t} (\gamma \lambda)^{t-k} \ind[S_k = s]:
+  \]
+  each visit at a time $k \le t$ added $1$, which has since been multiplied
+  $t - k$ times by $\gamma \lambda$ (a formal proof is an induction on
+  $t$). The total update of $s$ over the episode is $\sum_t \alpha\,
+  \delta_t\, e_t(s)$. Substituting the trace and exchanging the two sums
+  (the pair $(k, t)$ runs over $0 \le k \le t \le T - 1$ in both orders),
+  \[
+    \sum_{t=0}^{T-1} \alpha\, \delta_t \sum_{k=0}^{t} (\gamma
+    \lambda)^{t-k} \ind[S_k = s] = \alpha \sum_{k=0}^{T-1} \ind[S_k = s]
+    \sum_{t=k}^{T-1} (\gamma \lambda)^{t-k} \delta_t .
+  \]
+  By \cref{lem:lambda-td}, applicable because $V$ is fixed during the
+  episode, the inner sum is $G_k^\lambda - V(S_k)$.
 \end{proof}
 
 \begin{intuition}
@@ -293,86 +729,179 @@ track of these weights.
   current surprise: it jumps when the state is visited and fades with
   every step. When a surprise occurs, all the recently visited states share
   the correction in proportion to their trace. Recent and frequent states
-  get more credit, a simple answer to the \emph{credit assignment} problem.
+  get more credit: a simple answer to the \emph{credit assignment}
+  problem, the question of which past decisions deserve the credit for a
+  reward.
 \end{intuition}
 
-With online updates the equivalence is only approximate; the \emph{true
-online} TD($\lambda$) of van Seijen and Sutton (2014) makes it exactly
-equivalent to the \emph{online} $\lambda$-return algorithm (with truncated
-$\lambda$-returns). Traces cost one memory cell per state (or per feature
-with function approximation, \cref{ch:vfa}, where $\mathbf{e} \gets
-\gamma \lambda \mathbf{e} + \nabla_{\mathbf{w}} \hat v(S_t;
-\mathbf{w})$), and give the benefits of $\lambda$-returns without
-waiting for the end of the episode.
+If $V$ is updated at every step (\emph{online updating}), the targets of
+later steps use the already updated values, and the equivalence is only
+approximate; the \emph{true online} TD($\lambda$) of van Seijen and Sutton
+(2014) modifies the trace so that it holds exactly, for a version of the
+$\lambda$-return cut at the current time. Traces cost one number per
+state, and give the benefits of $\lambda$-returns without waiting for the
+end of the episode. With function approximation (\cref{ch:vfa}) there is
+one trace per parameter instead, updated by $\mathbf{e} \gets \gamma
+\lambda \mathbf{e} + \nabla_{\mathbf{w}} \hat v(S_t; \mathbf{w})$.
 
 \begin{pacman}{$n$-step returns in the repository}{nstep-repo}
   The DQN agent of the repository uses $3$-step returns, and the A2C/PPO
-  agent uses the advantage version of the $\lambda$-return with
-  $\lambda = 0.95$. In Pacman the important rewards are rare and large
-  (eating a ghost, dying, winning): with a $1$-step target, the news of a
-  death travels back one state per update; with a $3$-step target it
-  reaches three moves back at once.
+  agent uses the advantage version of the $\lambda$-return with $\lambda =
+  0.95$ (\cref{ch:pg}). In Pacman the important rewards are rare and large
+  (eating a ghost, dying, winning). With a $1$-step target, the news of a
+  death travels back one state per update, as in the corridor of
+  \cref{pac:td-corridor}; with a $3$-step target it reaches three moves
+  back at once.
 \end{pacman}
 
 \section{Control: SARSA and Q-learning}
+\label{sec:sarsa-q}
 
-To \emph{improve} the policy without a model, we estimate action values:
-by \cref{rem:opt-meaning}, acting greedily with respect to $q$ needs no
-model. Two issues must be solved: exploration, and the choice of the
-target.
+The methods so far estimate the value of a \emph{given} policy. To
+\emph{improve} the policy, policy iteration (\cref{ch:dp}) alternates two
+steps: estimate the values of the current policy, then make the policy
+greedy with respect to them. Without a model, the greedy step needs
+action values. With state values, the greedy action in $s$ is
+\[
+  \argmax_a \sum_{s', r} p(s', r \mid s, a) \left[ r + \gamma V(s')
+  \right],
+\]
+which needs $p$; with action values, it is simply $\argmax_a Q(s, a)$
+(\cref{rem:opt-meaning}). So the control methods learn a table $Q(s, a)$,
+with one entry per state and action. Two questions must be answered: how
+to explore, and which target to use.
 
-\paragraph{Exploration.} A greedy agent may never try the action that would
-reveal itself to be the best. The simplest remedy is the
-\emph{$\varepsilon$-greedy} policy: with probability $1 - \varepsilon$ play
-a greedy action of $Q$, otherwise an action chosen uniformly at random.
+\paragraph{Exploration.} An agent that always plays the action with the
+highest estimate $Q(s, a)$ may never try an action whose estimate happens
+to be low, and so never discover that this action is in fact the best.
+The simplest remedy is the \emph{$\varepsilon$-greedy} policy: with
+probability $1 - \varepsilon$, play a greedy action (one with the highest
+$Q(s, a)$); with probability $\varepsilon$, play an action chosen uniformly
+at random among the $m = \abs{\Actions}$ actions. The random choice can
+also pick the greedy action, so, with a single greedy action $a^\star$,
+\[
+  \pi(a \mid s) = \frac{\varepsilon}{m} + (1 - \varepsilon)\,
+  \ind[a = a^\star] .
+\]
+Every action has probability at least $\varepsilon/m$; a policy with this
+property is called \emph{$\varepsilon$-soft}. Does exploring cost the
+improvement of policy iteration? No, as long as we compare
+$\varepsilon$-soft policies:
 
 \begin{proposition}{$\varepsilon$-greedy improvement}{eps-greedy}
-  Let $\pi$ be \emph{$\varepsilon$-soft} ($\pi(a \mid s) \geq \varepsilon /
-  \abs{\Actions}$ for all $s, a$) and let $\pi'$ be $\varepsilon$-greedy
-  with respect to $q_\pi$. Then $v_{\pi'} \geq v_\pi$.
+  Let $\pi$ be $\varepsilon$-soft ($\pi(a \mid s) \geq \varepsilon / m$
+  for all $s, a$) and let $\pi'$ be $\varepsilon$-greedy with respect to
+  $q_\pi$. Then $v_{\pi'} \geq v_\pi$.
 \end{proposition}
 
 \begin{proof}
-  Let $m = \abs{\Actions}$. For every $s$,
+  Fix a state $s$. By the formula above, $\pi'$ gives every action the
+  probability $\varepsilon/m$ and the greedy action $a^\star \in \argmax_a
+  q_\pi(s, a)$ the extra probability $1 - \varepsilon$, so
+  \[
+    \sum_a \pi'(a \mid s)\, q_\pi(s, a) = \frac{\varepsilon}{m} \sum_a
+    q_\pi(s, a) + (1 - \varepsilon) \max_a q_\pi(s, a) .
+  \]
+  Now consider the numbers $w_a = (\pi(a \mid s) - \varepsilon / m) / (1 -
+  \varepsilon)$. They are nonnegative, because $\pi$ is
+  $\varepsilon$-soft, and they sum to $1$, because $\sum_a (\pi(a \mid s)
+  - \varepsilon/m) = 1 - \varepsilon$. A weighted average with such weights
+  is at most the maximum: $\sum_a w_a\, q_\pi(s, a) \le \max_a q_\pi(s,
+  a)$. Therefore
   \begin{align*}
     \sum_a \pi'(a \mid s)\, q_\pi(s, a)
-    &= \frac{\varepsilon}{m} \sum_a q_\pi(s, a)
-      + (1 - \varepsilon) \max_a q_\pi(s, a) \\
     &\geq \frac{\varepsilon}{m} \sum_a q_\pi(s, a) + (1 - \varepsilon)
       \sum_a \frac{\pi(a \mid s) - \varepsilon / m}{1 - \varepsilon}\,
       q_\pi(s, a) \\
     &= \sum_a \pi(a \mid s)\, q_\pi(s, a) = v_\pi(s),
   \end{align*}
-  because the weights $(\pi(a \mid s) - \varepsilon / m) / (1 -
-  \varepsilon)$ are nonnegative and sum to $1$, so the weighted average is
-  at most the maximum. \cref{thm:pi-improvement} concludes.
+  the last equality by \eqref{eq:v-from-q}. This is the hypothesis of
+  \cref{thm:pi-improvement}, which gives $v_{\pi'} \geq v_\pi$.
 \end{proof}
 
-\paragraph{SARSA (on-policy).} The TD update for action values, using the
-action actually played next:
+\paragraph{SARSA (on-policy).} SARSA applies TD(0) to action values. After
+playing $A_t$ in $S_t$, observing $R_{t+1}$ and $S_{t+1}$, and choosing the
+next action $A_{t+1}$ with the same $\varepsilon$-greedy policy, it updates
 \begin{equation}
   Q(S_t, A_t) \gets Q(S_t, A_t) + \alpha \left[ R_{t+1} + \gamma\,
   Q(S_{t+1}, A_{t+1}) - Q(S_t, A_t) \right].
 \end{equation}
-Its name lists the quintuple $(S_t, A_t, R_{t+1}, S_{t+1}, A_{t+1})$ it
-uses. With an $\varepsilon$-greedy policy, SARSA estimates the values of
-the $\varepsilon$-greedy policy itself, exploration included.
+Its name lists the five quantities it uses: $(S_t, A_t, R_{t+1}, S_{t+1},
+A_{t+1})$. The target is a sample of the Bellman equation for $q_\pi$
+\eqref{eq:bellman-q}, where $\pi$ is the policy being played, so SARSA
+estimates the values of the $\varepsilon$-greedy policy itself,
+exploration included. Since that policy is $\varepsilon$-greedy with
+respect to the current $Q$, it improves as $Q$ changes: estimation and
+improvement are interleaved at every step. A method that learns the
+values of the policy it plays is called \emph{on-policy}.
 
-\paragraph{Q-learning (off-policy).} Watkins' Q-learning uses the best next
-action instead of the one played:
+\paragraph{Q-learning (off-policy).} Watkins' Q-learning uses, in the
+target, the best next action instead of the one played:
 \begin{equation}
   \label{eq:q-learning}
   Q(S_t, A_t) \gets Q(S_t, A_t) + \alpha \left[ R_{t+1} + \gamma \max_{a'}
   Q(S_{t+1}, a') - Q(S_t, A_t) \right].
 \end{equation}
-The target is a sample of the Bellman optimality operator for action
-values, $(\T^\star Q)(s, a) = \sum_{s', r} p(s', r \mid s, a) [r + \gamma
-\max_{a'} Q(s', a')]$, which is a $\gamma$-contraction with fixed point
-$q_\star$ (same proof as \cref{lem:contraction}, using
-\eqref{eq:max-ineq}). Q-learning therefore learns $q_\star$ \emph{whatever
-the policy that generates the data}, provided it explores: it is
+\Cref{fig:sarsa-q} shows the difference. Given $S_t = s$ and $A_t = a$,
+the mean of the Q-learning target is
+\[
+  (\T^\star Q)(s, a) = \sum_{s', r} p(s', r \mid s, a) \left[r + \gamma
+  \max_{a'} Q(s', a')\right],
+\]
+the Bellman optimality operator for action values. Like $\T^\star$ for
+state values, it is a $\gamma$-contraction (same proof as
+\cref{lem:contraction}, using \eqref{eq:max-ineq}), and its fixed point is
+$q_\star$, by the Bellman optimality equation \eqref{eq:bellman-q-opt}. So
+Q-learning learns $q_\star$, the values of the optimal policy,
+\emph{whatever the policy that generates the data}, provided that policy
+keeps trying every action in every state. A method that learns about a
+policy (here the optimal one) different from the one it plays is called
 \emph{off-policy}. This property is what allows DQN to learn from a replay
-memory of old transitions (\cref{ch:dqn}).
+memory of transitions played by older policies (\cref{ch:dqn}).
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[
+      st/.style={draw, circle, minimum size=0.9cm, inner sep=0pt,
+        font=\footnotesize},
+      ac/.style={draw, fill=black, circle, minimum size=0.15cm, inner
+        sep=0pt},
+      lab/.style={font=\scriptsize, anchor=west}]
+    \foreach \y/\name/\ttl in {0/sarsa/SARSA, -2.9/ql/Q-learning} {
+      \begin{scope}[yshift=\y cm]
+        \node[font=\small\bfseries, anchor=east] at (-0.7, 0) {\ttl};
+        \node[st] (s\name) at (0, 0) {$S_t$};
+        \node[ac] (a\name) at (1.5, 0) {};
+        \node[font=\scriptsize, above=2pt] at (a\name) {$A_t$};
+        \node[st] (n\name) at (3.6, 0) {$S_{t+1}$};
+        \draw[->] (s\name) -- (a\name);
+        \draw[->] (a\name) -- node[above, font=\scriptsize] {$R_{t+1}$}
+          (n\name);
+        \foreach \dy/\k in {0.9/1, 0.3/2, -0.3/3, -0.9/4} {
+          \node[ac, fill=gray!50, draw=gray!50] (b\name\k) at (5.6, \dy)
+            {};
+          \draw[->, gray!60] (n\name) -- (b\name\k);
+        }
+      \end{scope}
+    }
+    % SARSA: the action played
+    \node[ac] at (bsarsa3) {};
+    \draw[->, very thick] (nsarsa) -- (bsarsa3);
+    \node[lab] at (5.85, -0.3) {$A_{t+1}$, the action played next};
+    % Q-learning: the best action
+    \node[ac, fill=thmred, draw=thmred] at (bql1) {};
+    \draw[->, very thick, thmred] (nql) -- (bql1);
+    \node[lab, thmred] at (5.85, -2.0) {$\argmax_{a'} Q(S_{t+1}, a')$, the
+      best action};
+  \end{tikzpicture}
+  \caption{The two targets. Both use the reward $R_{t+1}$ and the next
+    state $S_{t+1}$, then the value of one action in $S_{t+1}$. SARSA
+    takes $Q(S_{t+1}, A_{t+1})$, the value of the action the agent will
+    actually play (sometimes a random one). Q-learning takes the largest
+    value, $\max_{a'} Q(S_{t+1}, a')$, as if the agent always played its
+    best action from then on, whatever it actually plays.}
+  \label{fig:sarsa-q}
+\end{figure}
 
 \begin{intuition}
   SARSA learns how good its actual behaviour is, exploration mistakes
@@ -384,16 +913,19 @@ memory of old transitions (\cref{ch:dqn}).
   the agent it is trying to become.
 \end{intuition}
 
-\paragraph{Expected SARSA.} Replacing the sampled next action of SARSA by
-its expectation under the policy gives
+\paragraph{Expected SARSA.} The SARSA target depends on the random choice
+of $A_{t+1}$. Replacing $Q(S_{t+1}, A_{t+1})$ by its mean over that
+choice, $\sum_{a'} \pi(a' \mid S_{t+1})\, Q(S_{t+1}, a')$, gives
 \begin{equation}
   Q(S_t, A_t) \gets Q(S_t, A_t) + \alpha \left[ R_{t+1} + \gamma \sum_{a'}
   \pi(a' \mid S_{t+1})\, Q(S_{t+1}, a') - Q(S_t, A_t) \right],
 \end{equation}
-which removes the variance due to the choice of $A_{t+1}$. With $\pi$
-greedy with respect to $Q$, expected SARSA is Q-learning; with the
-$\varepsilon$-greedy behaviour policy, it is SARSA in expectation. It can
-also be used off-policy, with any target policy $\pi$.
+which removes the noise due to the choice of $A_{t+1}$: its target is the
+mean of the SARSA target over $A_{t+1}$, so the two have the same mean
+update. If $\pi$ is greedy with respect to $Q$, the sum is $\max_{a'}
+Q(S_{t+1}, a')$ and expected SARSA is Q-learning. The policy $\pi$ in the
+sum need not be the one played, so expected SARSA can also learn
+off-policy.
 
 \begin{theorem}{Convergence of Q-learning (stated without proof)}{q-conv}
   If every state-action pair is updated infinitely often and the step sizes
@@ -403,12 +935,14 @@ also be used off-policy, with any target policy $\pi$.
 
 \begin{pacman}{Learning the reduced game from experience}{td-escape}
   We return to the reduced game of \cref{pac:dp-escape} (one ghost, reach
-  the power cookie), now \emph{without} using the transition probabilities:
-  the agents only sample transitions. Each episode starts from a random
-  state; the agents use $\varepsilon = 0.1$ and a constant $\alpha = 0.2$
-  (script \code{Course/code/td\_escape.py}). We measure the success
-  probability of the \emph{greedy} policy of $Q$, computed exactly as in
-  \cref{ch:dp}, averaged over all the starting states:
+  the power cookie, $5929$ states), now \emph{without} using the transition
+  probabilities: the agents only sample transitions, by playing. Each
+  episode starts from a random state; the agents use $\varepsilon = 0.1$ and
+  a constant $\alpha = 0.2$ (script \code{Course/code/td\_escape.py}).
+  After some episodes we take the \emph{greedy} policy of $Q$ (no
+  exploration), and compute exactly, with the transition probabilities as
+  in \cref{ch:dp}, its probability of reaching the cookie, averaged over all
+  the starting states:
   \begin{center}
     \begin{tabular}{@{}lcccc@{}}
       \toprule
@@ -419,10 +953,11 @@ also be used off-policy, with any target policy $\pi$.
       \bottomrule
     \end{tabular}
   \end{center}
-  Both learn an optimal behaviour within a few thousand games (about
-  $12$ moves each), against $0.679$ for the shortest path. Their values
-  differ, as the theory predicts: after $200\,000$ episodes the mean
-  distance between $\max_a Q(s, a)$ and $v_\star(s)$ is $1.2$ for
+  Both learn an optimal behaviour within a few thousand games (of about
+  $12$ moves each); the shortest path to the cookie, which ignores the
+  ghost, succeeds with probability $0.679$ (\cref{fig:td-escape}). Their
+  values differ, as the theory predicts: after $200\,000$ episodes the
+  mean distance between $\max_a Q(s, a)$ and $v_\star(s)$ is $1.2$ for
   Q-learning, which estimates $q_\star$, and $3.7$ for SARSA, which
   estimates the value of its $\varepsilon$-greedy policy: with
   probability $0.1$ that policy plays a random move, sometimes into the
@@ -431,6 +966,26 @@ also be used off-policy, with any target policy $\pi$.
   (\cref{thm:q-conv} requires decreasing steps).
 \end{pacman}
 
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.72\textwidth]{../Media/td_escape_curve.png}
+  \caption{The success probability of the greedy policy of $Q$ during
+    learning, for Q-learning and SARSA on the reduced game
+    (\cref{pac:td-escape}; script \code{Course/code/td\_escape\_curve.py},
+    the same runs as the table). The dashed line is the shortest path to
+    the cookie, which ignores the ghost. The success of the greedy policy
+    can change a lot between close checkpoints: for Q-learning it goes
+    from $0.315$ after $1000$ episodes to $0.765$ after $1054$, probably
+    because a few changed actions open the way to the cookie from many
+    states at once. SARSA's greedy policy also falls back twice ($0.672$
+    after $1898$ episodes, $0.864$ after $2811$) before it settles.}
+  \label{fig:td-escape}
+\end{figure}
+
+The two updates differ by one line of the script. A transition of the
+game is drawn with \code{sample}, which returns the reward and the next
+state, $-1$ when the episode ends:
+\needspace{13\baselineskip}
 \begin{lstlisting}[caption={The SARSA and Q-learning updates
   (\code{Course/code/td\_escape.py}, excerpt)}]
 r, k2 = sample(k, a)                  # one transition of the game
@@ -446,11 +1001,27 @@ Q[k, a] += alpha * (target - Q[k, a])
 \end{lstlisting}
 
 \section{Off-policy Monte Carlo and importance sampling}
+\label{sec:is}
 
-Q-learning learns about the greedy policy while following another one
-thanks to the max in its target. Monte Carlo methods have no such
-shortcut: a return obtained with a \emph{behaviour} policy $b$ is a sample
-of the wrong expectation. Importance sampling corrects it.
+Q-learning learns about the greedy policy while following another one,
+thanks to the max in its target. Monte Carlo methods have no such shortcut.
+Suppose we want $v_\pi$, the values of a \emph{target} policy $\pi$, but
+the episodes were played with another policy $b$, the \emph{behaviour}
+policy (for instance an older policy, or a more exploratory one). The
+returns observed are samples of $v_b$, not of $v_\pi$: their average
+estimates the wrong quantity. \emph{Importance sampling} corrects this by
+reweighting each return.
+
+The idea is simplest on a single draw. Let $X$ take the value $x$ with
+probability $p(x)$ under one law and $q(x)$ under another, with $q(x) > 0$
+whenever $p(x) > 0$. Then, for any function $f$,
+\[
+  \E_{X \sim p}[f(X)] = \sum_x p(x) f(x) = \sum_x q(x) \frac{p(x)}{q(x)}
+  f(x) = \E_{X \sim q}\Bigl[\frac{p(X)}{q(X)} f(X)\Bigr]:
+\]
+a mean under $p$ can be estimated from draws made under $q$, by weighting
+each draw by the ratio $p(X)/q(X)$. A trajectory is a draw, and its ratio
+is a product, as the next proposition shows.
 
 \begin{proposition}{Importance sampling of returns}{is-returns}
   Let $\pi$ (target) and $b$ (behaviour) be two policies with $b(a \mid s) >
@@ -463,15 +1034,26 @@ of the wrong expectation. Importance sampling corrects it.
 \end{proposition}
 
 \begin{proof}
-  Given $S_t = s$, the probability of a continuation $A_t, S_{t+1}, \dots,
-  S_T$ under a policy $\mu$ is $\prod_{k=t}^{T-1} \mu(A_k \mid S_k)\,
-  p(S_{k+1}, R_{k+1} \mid S_k, A_k)$. The ratio of these probabilities for
-  $\pi$ and $b$ is $\rho_{t:T-1}$: the transition probabilities cancel.
-  Hence $\E_b[\rho_{t:T-1} G_t \mid S_t = s] = \sum_{\text{cont.}}
-  P_b(\text{cont.})\, \rho_{t:T-1}\, G_t = \sum_{\text{cont.}}
-  P_\pi(\text{cont.})\, G_t = v_\pi(s)$, the sum running over the
-  continuations of positive probability under $b$, which include those of
-  positive probability under $\pi$.
+  Call \emph{continuation} the rest of the episode after $S_t = s$, $c =
+  (A_t, R_{t+1}, S_{t+1}, \dots, S_T)$. Under a policy $\mu$, its
+  probability is the product of the probabilities of each choice of action
+  and each transition:
+  \[
+    P_\mu(c) = \prod_{k=t}^{T-1} \mu(A_k \mid S_k)\, p(S_{k+1}, R_{k+1}
+    \mid S_k, A_k) .
+  \]
+  In the ratio $P_\pi(c)/P_b(c)$, the transition probabilities $p$ are the
+  same in the numerator and the denominator and cancel, leaving
+  $\rho_{t:T-1}$. Therefore, summing over the continuations of positive
+  probability under $b$,
+  \[
+    \E_b[\rho_{t:T-1} G_t \mid S_t = s] = \sum_{c} P_b(c)\,
+    \frac{P_\pi(c)}{P_b(c)}\, G_t(c) = \sum_{c} P_\pi(c)\, G_t(c) =
+    v_\pi(s),
+  \]
+  where $G_t(c)$ is the return of the continuation $c$. The last sum
+  includes every continuation of positive probability under $\pi$, since
+  these have positive probability under $b$ (by the hypothesis on $b$).
 \end{proof}
 
 \begin{intuition}
@@ -483,18 +1065,30 @@ of the wrong expectation. Importance sampling corrects it.
   either tiny or huge: the source of the variance.
 \end{intuition}
 
-Averaging $\rho_{t:T-1} G_t$ over the visits of $s$ (\emph{ordinary}
-importance sampling) is unbiased, but the products of ratios can be huge,
-and the variance even infinite. \emph{Weighted} importance sampling divides
-by the sum of the ratios instead of the number of visits: it is biased (the
-bias vanishes asymptotically) but its variance is bounded, and it is
-usually preferred. The same ratios, truncated to a single step, appear in
-the surrogate objective of PPO (\cref{ch:ppo}).
+Let $\mathcal{T}(s)$ be the set of times at which $s$ was visited, over
+all the episodes played. Two averages are used:
+\[
+  V_{\mathrm{ord}}(s) = \frac{\sum_{t \in \mathcal{T}(s)} \rho_{t:T-1}
+  G_t}{\abs{\mathcal{T}(s)}}, \qquad
+  V_{\mathrm{w}}(s) = \frac{\sum_{t \in \mathcal{T}(s)} \rho_{t:T-1}
+  G_t}{\sum_{t \in \mathcal{T}(s)} \rho_{t:T-1}} .
+\]
+\emph{Ordinary} importance sampling, $V_{\mathrm{ord}}$, is unbiased by
+\cref{prop:is-returns}, but the products of ratios can be huge, and its
+variance can even be infinite. \emph{Weighted} importance sampling,
+$V_{\mathrm{w}}$, divides by the sum of the ratios instead of the number of
+visits: it is a weighted average of the observed returns, so it always
+lies between the smallest and the largest return. It is biased (with a
+single visit, $V_{\mathrm{w}}(s) = G_t$, a sample of $v_b$), but the bias
+vanishes as the visits accumulate, and it is usually preferred. The same
+ratios, cut to a single step, appear in the objective of PPO
+(\cref{ch:ppo}).
 
 \section{The maximisation bias}
+\label{sec:max-bias}
 
-The target of Q-learning takes the maximum of noisy estimates, which is
-biased upwards.
+The target of Q-learning takes the maximum of noisy estimates. Even if
+each estimate is right on average, their maximum is too high on average.
 
 \begin{proposition}{Maximisation bias}{max-bias}
   Let $X_1, \dots, X_m$ be random variables with finite means. Then
@@ -505,13 +1099,30 @@ biased upwards.
 \end{proposition}
 
 \begin{proof}
-  For every $j$, $\max_i X_i \geq X_j$, so $\E[\max_i X_i] \geq \E[X_j]$;
-  take the maximum over $j$. Equality for some $j$ means $\E[\max_i X_i -
-  X_j] = 0$ with a nonnegative integrand, that is $\max_i X_i = X_j$ almost
-  surely; conversely, that gives equality. (The function $x \mapsto
-  \max_i x_i$ is convex, and the inequality is an instance of Jensen's
-  inequality.)
+  For every $j$, $\max_i X_i \geq X_j$, so $\E[\max_i X_i] \geq \E[X_j]$.
+  This holds for every $j$, so also for the $j$ with the largest mean:
+  $\E[\max_i X_i] \geq \max_j \E[X_j]$.
+
+  Equality means $\E[\max_i X_i] = \E[X_j]$ for that $j$, that is $\E[\max_i
+  X_i - X_j] = 0$. The variable $\max_i X_i - X_j$ is nonnegative, and a
+  nonnegative variable with mean $0$ is $0$ almost surely: $\max_i X_i =
+  X_j$ almost surely. Conversely, if $\max_i X_i = X_j$ almost surely, then
+  $\E[\max_i X_i] = \E[X_j] \le \max_i \E[X_i]$, and with the first part,
+  equality holds. Finally, if two indices $j \ne j'$ are each the unique
+  maximiser with positive probability, then no single index attains the
+  maximum almost surely, so the inequality is strict.
 \end{proof}
+
+\begin{pacman}{Five equal actions}{max-bias-example}
+  In a state where the $5$ actions of Pacman are all worth $0$, suppose
+  each estimate $Q(s', a')$ is right on average but has an independent
+  error with the standard normal law ($\mathcal{N}(0, 1)$). The true
+  $\max_{a'} q(s', a')$ is $0$, but the mean of $\max_{a'} Q(s', a')$ is
+  the mean of the maximum of $5$ independent standard normal variables,
+  $1.16$. Q-learning's target overestimates by more than one standard
+  deviation of the errors, and the next update of the previous state
+  inherits this overestimate.
+\end{pacman}
 
 \begin{intuition}
   This is the ``winner's curse'': among many noisy estimates, the largest
@@ -522,14 +1133,21 @@ biased upwards.
   made the choice does not inflate the value.
 \end{intuition}
 
-If the estimates $Q(s', a')$ are unbiased but noisy, $\max_{a'} Q(s', a')$
-overestimates $\max_{a'} q(s', a')$, and Q-learning propagates the
-overestimation through bootstrapping. \emph{Double Q-learning} (van
-Hasselt, 2010) keeps two estimates: one chooses the best action, the
-other evaluates it, which removes the upward bias when their errors are
-independent (it may slightly underestimate instead). Its deep version,
-double DQN, is one of the improvements of the DQN agent of the repository
-(\cref{ch:dqn}).
+Q-learning propagates the overestimation through bootstrapping: the
+target of each state uses the overestimated maximum of the next state.
+\emph{Double Q-learning} (van Hasselt, 2010) keeps two tables, $Q_A$ and
+$Q_B$. At each step one of them, say $Q_A$ (chosen at random), is
+updated, with the action chosen by $Q_A$ and evaluated by $Q_B$:
+\[
+  Q_A(S_t, A_t) \gets Q_A(S_t, A_t) + \alpha \Bigl[ R_{t+1} + \gamma\,
+  Q_B\bigl(S_{t+1}, \argmax_{a'} Q_A(S_{t+1}, a')\bigr) - Q_A(S_t, A_t)
+  \Bigr] .
+\]
+If the errors of $Q_B$ are independent of the choice made by $Q_A$, the
+action chosen by $Q_A$ is evaluated without the luck that made $Q_A$
+choose it, and the upward bias disappears (Double Q-learning may slightly
+underestimate instead). Its deep version, double DQN, is one of the
+improvements of the DQN agent of the repository (\cref{ch:dqn}).
 
 \section{Summary}
 
@@ -539,10 +1157,12 @@ double DQN, is one of the improvements of the DQN agent of the repository
   \item TD methods bootstrap from the current estimate: biased, low
     variance, learn after every step; their expected update is a
     contraction towards the Bellman fixed point.
-  \item $n$-step and $\lambda$-returns interpolate between the two.
+  \item $n$-step and $\lambda$-returns interpolate between the two;
+    eligibility traces compute the $\lambda$-return step by step.
   \item SARSA (on-policy) learns the value of the policy it follows;
     Q-learning (off-policy) learns $q_\star$ from any exploratory data,
-    but overestimates through the maximisation bias.
+    but overestimates through the maximisation bias, which Double
+    Q-learning removes.
   \item On a reduced Pacman game with $5929$ states, both learn an
     optimal behaviour in a few thousand games. The full game, with its
     $10^{32}$ states, needs generalisation: the subject of the next
