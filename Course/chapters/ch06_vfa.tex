@@ -1,67 +1,232 @@
 \chapter{Value function approximation}
 \label{ch:vfa}
 
-When the states are too many for a table, the value function is
-represented by a parametrised function $\hat v(s; \mathbf{w})$ with far
-fewer parameters than states. This chapter studies the simplest and best
-understood case, \emph{linear} approximation, where the theory is complete:
-it shows what TD learning converges to, how far this is from the best
-possible approximation, and why off-policy learning can diverge. Deep
-networks (\cref{ch:dqn}) have no such guarantees, but the phenomena
-identified here explain much of their behaviour.
+The methods of \cref{ch:td} store one number per state in a table. The full
+Pacman game has about $10^{32}$ states (\cref{pac:n-states}): no table can
+hold them, and most states are never visited, so their entries would never
+be learnt. What is needed is \emph{generalisation}: what is learnt in the
+states visited must say something about similar states never seen. This is
+obtained by representing the value function by a function with a few
+parameters, $\hat v(s; \mathbf{w})$, where $\mathbf{w} \in \R^m$ is a
+vector of $m$ parameters, with $m$ far smaller than the number of states.
+Changing $\mathbf{w}$ to fit the value of one state changes the values of
+all the states at once.
+
+This chapter studies the simplest and best understood case, \emph{linear}
+approximation, where the theory is complete: it shows what TD learning
+converges to, how far this is from the best possible approximation, and
+why off-policy learning can diverge. Deep networks (\cref{ch:dqn}) have no
+such guarantees, but the phenomena identified here explain much of their
+behaviour.
 
 \section{The prediction objective}
+\label{sec:vfa-objective}
 
-We approximate the value $v_\pi$ of a fixed policy. Errors in different
-states cannot all be made small, so we weight them by a distribution $d$
-over states, usually the frequency with which the policy visits them.
+We approximate the value $v_\pi$ of a fixed policy $\pi$, as in the
+prediction problem of \cref{ch:td}.
 
-\begin{definition}{Linear approximation and weighted norm}{linear-fa}
+\paragraph{Features.} A linear approximation first describes each state
+by a few numbers, its \emph{features}. In Pacman, a state could be
+described by the maze distance from Pacman to the nearest ghost, the
+distance to the nearest cookie, and the number of cookies left: three
+numbers for a state of the game. The approximate value is a weighted sum
+of the features, the weights being the parameters.
+
+\begin{definition}{Linear approximation}{linear-fa}
   A \emph{feature map} $\mathbf{x} : \States \to \R^m$ assigns to each state
-  a vector of $m$ features; the approximation is $\hat v(s; \mathbf{w}) =
-  \mathbf{w}^\top \mathbf{x}(s)$. Let $X \in \R^{\abs{\States} \times m}$ be
-  the matrix whose rows are the $\mathbf{x}(s)^\top$ (assumed of full column
-  rank) and $D = \mathrm{diag}(d)$, with $d(s) > 0$ for every state (in an
-  episodic task, the states are the non-terminal ones, and $P_\pi$ below is
-  restricted to them, a sub-stochastic matrix). The weighted norm and the
-  \emph{value error} are
-  \begin{equation}
-    \norm{u}_D = \sqrt{\sum_s d(s)\, u(s)^2}, \qquad
-    \overline{\mathrm{VE}}(\mathbf{w}) = \norm{X \mathbf{w} - v_\pi}_D^2.
-  \end{equation}
-  The \emph{projection} $\Pi$ onto the span of the features is $\Pi u = X
-  \mathbf{w}_u$ with $\mathbf{w}_u = \argmin_{\mathbf{w}} \norm{X
-  \mathbf{w} - u}_D$, i.e.\ $\Pi = X (X^\top D X)^{-1} X^\top D$.
+  $s$ a vector $\mathbf{x}(s) = (x_1(s), \dots, x_m(s))$ of $m$ features.
+  The \emph{linear approximation} with parameters $\mathbf{w} \in \R^m$ is
+  \[
+    \hat v(s; \mathbf{w}) = \mathbf{w}^\top \mathbf{x}(s) = \sum_{i=1}^{m}
+    w_i\, x_i(s) .
+  \]
 \end{definition}
+
+Two states with the same features get the same value, whatever else
+distinguishes them: the features are all that the approximation ``sees''
+of a state. A table is the special case of \emph{one-hot} features: $m$ is
+the number of states, and $\mathbf{x}(s)$ is the vector with a $1$ at the
+position of $s$ and $0$ elsewhere, so that $\hat v(s; \mathbf{w}) =
+w_s$, one free parameter per state.
+
+\paragraph{The matrix of features.} Number the states $1, \dots, n$
+(here $n = \abs{\States}$) and stack the feature vectors as the rows of a
+matrix,
+\[
+  X = \begin{pmatrix} \mathbf{x}(1)^\top \\ \vdots \\ \mathbf{x}(n)^\top
+  \end{pmatrix} \in \R^{n \times m} .
+\]
+Then the vector of all the approximate values is the product $X
+\mathbf{w} \in \R^n$, whose entry $s$ is $\mathbf{x}(s)^\top \mathbf{w}$.
+For example, with $n = 3$ states and the two features ``$1$'' and
+``distance to the ghost'', equal to $1$, $2$ and $5$ in the three states,
+\[
+  X = \begin{pmatrix} 1 & 1 \\ 1 & 2 \\ 1 & 5 \end{pmatrix}, \qquad
+  X \mathbf{w} = \begin{pmatrix} w_1 + w_2 \\ w_1 + 2 w_2 \\ w_1 + 5 w_2
+  \end{pmatrix}:
+\]
+whatever $\mathbf{w}$, the three values lie on a straight line as a
+function of the distance. The set of all the vectors $X \mathbf{w}$ is the
+\emph{span} of the columns of $X$, a subspace of dimension $m$ of $\R^n$
+(we assume the columns linearly independent, that is $X$ of \emph{full
+column rank}: no feature is a combination of the others). The true value
+$v_\pi \in \R^n$ is in general outside this subspace, and the question is
+which point of the subspace to choose.
+
+\paragraph{Where errors matter.} Since the approximation cannot be exact
+everywhere, we must say which errors matter most. They are weighted by a
+probability distribution $d$ over the states, usually the frequency with
+which the policy visits them: an error in a state that is visited often
+costs more than an error in a state that is almost never visited.
+
+\begin{definition}{Weighted norm, value error and projection}{weighted-norm}
+  Let $d$ be a distribution over the states with $d(s) > 0$ for every
+  state, and $D = \mathrm{diag}(d)$, the diagonal matrix with the
+  $d(s)$ on its diagonal. For $u \in \R^n$, the \emph{weighted norm} and
+  the corresponding inner product are
+  \[
+    \norm{u}_D = \sqrt{\sum_s d(s)\, u(s)^2}, \qquad \langle u, u'
+    \rangle_D = \sum_s d(s)\, u(s)\, u'(s) = u^\top D u' .
+  \]
+  The \emph{value error} of $\mathbf{w}$ is $\overline{\mathrm{VE}}
+  (\mathbf{w}) = \norm{X \mathbf{w} - v_\pi}_D^2$, the mean squared error
+  of the approximation over the states drawn from $d$. The
+  \emph{projection} $\Pi u$ of a vector $u \in \R^n$ is the closest point
+  to $u$ in the span of the features: $\Pi u = X \mathbf{w}_u$ with
+  $\mathbf{w}_u = \argmin_{\mathbf{w}} \norm{X \mathbf{w} - u}_D$.
+\end{definition}
+
+In an episodic task the terminal states, whose value is $0$, are left out:
+the states $1, \dots, n$ are the non-terminal ones.
+
+\begin{proposition}{The projection matrix}{projection}
+  $\Pi = X (X^\top D X)^{-1} X^\top D$. Moreover, for every $u$, the error
+  $u - \Pi u$ is orthogonal (for $\langle \cdot, \cdot \rangle_D$) to every
+  vector of the span, and $\norm{\Pi u}_D \le \norm{u}_D$.
+\end{proposition}
+
+\begin{proof}
+  The function $f(\mathbf{w}) = \norm{X \mathbf{w} - u}_D^2 = (X \mathbf{w}
+  - u)^\top D (X \mathbf{w} - u)$ is a quadratic function of $\mathbf{w}$.
+  Its gradient is
+  \[
+    \nabla f(\mathbf{w}) = 2 X^\top D (X \mathbf{w} - u) .
+  \]
+  The matrix $X^\top D X$ is invertible: if $X^\top D X \mathbf{z} = 0$,
+  then $\mathbf{z}^\top X^\top D X \mathbf{z} = \norm{X \mathbf{z}}_D^2 =
+  0$, so $X \mathbf{z} = 0$ (all the $d(s)$ are positive), so $\mathbf{z}
+  = 0$ (full column rank). Since $f$ is convex, its minimiser is where its
+  gradient vanishes: $X^\top D X \mathbf{w} = X^\top D u$ (the \emph{normal
+  equations}), that is $\mathbf{w}_u = (X^\top D X)^{-1} X^\top D u$, and
+  $\Pi u = X \mathbf{w}_u$ is the formula.
+
+  The normal equations say $X^\top D (u - \Pi u) = 0$: every column of
+  $X$ is orthogonal to $u - \Pi u$, hence so is every vector $X \mathbf{z}$
+  of the span. In particular $\Pi u$ is orthogonal to $u - \Pi u$, and by
+  Pythagoras $\norm{u}_D^2 = \norm{\Pi u}_D^2 + \norm{u - \Pi u}_D^2 \ge
+  \norm{\Pi u}_D^2$.
+\end{proof}
+
+\Cref{fig:projection} shows this geometry: $\Pi u$ is the foot of the
+perpendicular from $u$ to the span, $\Pi v_\pi$ is the best approximation
+of $v_\pi$ that the features allow, and its value error
+$\overline{\mathrm{VE}}$ is the smallest possible.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[scale=1.0]
+    % the plane (span of the features)
+    \fill[defblue!8] (0, 0) -- (6, 0) -- (7.6, 1.6) -- (1.6, 1.6) -- cycle;
+    \draw[defblue!60] (0, 0) -- (6, 0) -- (7.6, 1.6) -- (1.6, 1.6) --
+      cycle;
+    \node[font=\scriptsize, defblue, anchor=west] at (6.1, 0.25)
+      {span of the features};
+    \node[font=\scriptsize, defblue, anchor=west] at (6.1, -0.05)
+      {$\{X \mathbf{w}\}$};
+    % v_pi and its projection
+    \coordinate (v) at (2.6, 3.3);
+    \coordinate (pv) at (2.6, 0.8);
+    \fill (v) circle (1.6pt) node[above] {$v_\pi$};
+    \fill (pv) circle (1.6pt) node[below left] {$\Pi v_\pi$};
+    \draw[densely dashed] (v) -- (pv);
+    \draw (2.6, 1.0) -- (2.8, 1.0) -- (2.8, 0.8);
+    % TD fixed point and its look-ahead
+    \coordinate (vtd) at (5.0, 0.9);
+    \coordinate (tv) at (5.0, 3.0);
+    \fill[thmred] (vtd) circle (1.6pt) node[below] {$v_{\mathrm{TD}}$};
+    \fill[thmred] (tv) circle (1.6pt) node[above] {$\T^\pi v_{\mathrm{TD}}$};
+    \draw[->, thmred, densely dashed, shorten >=2pt] (tv) -- (vtd);
+    \node[font=\scriptsize, thmred, anchor=east] at (4.95, 2.0) {project
+      ($\Pi$)};
+    \draw[->, thmred, shorten >=2pt] (vtd) to[bend right=50] node[right,
+      font=\scriptsize] {look ahead ($\T^\pi$)} (tv);
+  \end{tikzpicture}
+  \caption{The geometry of linear approximation. The approximations $X
+    \mathbf{w}$ form a subspace (blue). The best approximation $\Pi
+    v_\pi$ is the foot of the perpendicular from $v_\pi$. The TD fixed
+    point $v_{\mathrm{TD}}$ (red, \cref{sec:td-fixed-point}) is another
+    point of the subspace: looking one step ahead with $\T^\pi$ leaves the
+    subspace, and projecting back with $\Pi$ returns to the same point.}
+  \label{fig:projection}
+\end{figure}
 
 \begin{intuition}
   With far fewer parameters than states, the approximation cannot be right
   everywhere, so we must say where errors matter: the weights $d(s)$ make
-  the frequently visited states count most. The features are all that the
-  approximation ``sees'' of a state: two states with the same features get
-  the same value. $\Pi u$ is the best that can be done for $u$ with these
-  features, the closest point to $u$ in the space they span.
+  the frequently visited states count most. $\Pi u$ is the best that can be
+  done for $u$ with these features: the closest point to $u$ among all the
+  functions they can represent.
 \end{intuition}
 
-A table is the special case of one-hot features ($m = \abs{\States}$, $X =
-I$). Classical feature constructions include polynomials, Fourier bases,
-radial basis functions and \emph{tile coding} (several overlapping grids,
-each state activating one tile per grid); a neural network can be seen as
-a feature map that is learnt together with the last linear layer.
+\paragraph{Choosing features.} Classical constructions include
+polynomials of a few measured quantities (in the example above, adding
+the square of the distance lets the values follow a parabola),
+\emph{radial basis functions} (one feature per reference point, large near
+it and small far from it), and \emph{tile coding}: several grids laid over
+the space of the measured quantities, slightly shifted from one another,
+each state switching on the one tile of each grid it falls in, so that
+nearby states share most of their tiles. A neural network can be seen as a
+feature map that is learnt, followed by a linear last layer: its last
+hidden layer gives the features, and its last layer the weights.
 
 \section{Gradient Monte Carlo and semi-gradient TD}
+\label{sec:semi-gradient}
 
-Stochastic gradient descent on $\overline{\mathrm{VE}}$ would need
-$v_\pi(S_t)$. Monte Carlo replaces it by the return $G_t$, an unbiased
-sample:
+\paragraph{Gradient Monte Carlo.} The best $\mathbf{w}$ minimises the
+value error, a mean over the states drawn from $d$:
+\[
+  \overline{\mathrm{VE}}(\mathbf{w}) = \sum_s d(s) \left(v_\pi(s) -
+  \mathbf{w}^\top \mathbf{x}(s)\right)^2 = \E_{S \sim d}\left[\left(v_\pi(S)
+  - \mathbf{w}^\top \mathbf{x}(S)\right)^2\right] .
+\]
+\emph{Stochastic gradient descent} minimises such a mean by taking, at
+each step, one state $S_t$ drawn from $d$ and a small step against the
+gradient of its own term. The gradient of $\frac{1}{2}(v_\pi(S_t) -
+\mathbf{w}^\top \mathbf{x}(S_t))^2$ with respect to $\mathbf{w}$ is
+$-(v_\pi(S_t) - \mathbf{w}^\top \mathbf{x}(S_t))\, \mathbf{x}(S_t)$, by the
+chain rule, since the gradient of $\mathbf{w}^\top \mathbf{x}(S_t)$ is
+$\mathbf{x}(S_t)$. The step would be
+\[
+  \mathbf{w} \gets \mathbf{w} + \alpha \left( v_\pi(S_t) - \mathbf{w}^\top
+  \mathbf{x}(S_t) \right) \mathbf{x}(S_t),
+\]
+but $v_\pi(S_t)$ is unknown. Monte Carlo replaces it by the return $G_t$,
+whose mean given $S_t$ is $v_\pi(S_t)$:
 \begin{equation}
   \mathbf{w} \gets \mathbf{w} + \alpha \left( G_t - \mathbf{w}^\top
-  \mathbf{x}(S_t) \right) \mathbf{x}(S_t),
+  \mathbf{x}(S_t) \right) \mathbf{x}(S_t) .
 \end{equation}
-a true stochastic gradient step, which converges (under the Robbins--Monro
-conditions) to the minimiser of $\overline{\mathrm{VE}}$ when the states
-are sampled from $d$. Semi-gradient TD(0) uses the TD target instead,
-treating it as a constant:
+Given $S_t$, the mean of this step is the step with $v_\pi(S_t)$, so it is
+still a stochastic gradient step on $\overline{\mathrm{VE}}$, only
+noisier. When the states are drawn from $d$ and the step sizes satisfy the
+Robbins--Monro conditions \eqref{eq:robbins-monro}, it converges to the
+minimiser of $\overline{\mathrm{VE}}$, that is to the best approximation
+$\Pi v_\pi$. With one-hot features, $\mathbf{x}(S_t)$ has a single $1$,
+and the step changes only $w_{S_t}$: it is the tabular Monte Carlo update
+of \cref{sec:mc}.
+
+\paragraph{Semi-gradient TD.} TD(0) replaces $v_\pi(S_t)$ by the TD target
+$R_{t+1} + \gamma\, \hat v(S_{t+1}; \mathbf{w})$:
 \begin{equation}
   \label{eq:linear-td}
   \mathbf{w} \gets \mathbf{w} + \alpha\, \delta_t\, \mathbf{x}(S_t),
@@ -69,6 +234,12 @@ treating it as a constant:
   \delta_t = R_{t+1} + \gamma\, \mathbf{w}^\top \mathbf{x}(S_{t+1}) -
   \mathbf{w}^\top \mathbf{x}(S_t).
 \end{equation}
+The TD target depends on $\mathbf{w}$ too, through $\hat v(S_{t+1};
+\mathbf{w})$, but the update treats it as a constant: it uses the gradient
+of the prediction $\mathbf{w}^\top \mathbf{x}(S_t)$ only, not of the
+target. It is therefore not the gradient of any objective, and is called a
+\emph{semi-gradient} method. Its convergence cannot be deduced from that of
+gradient descent; the next sections study it directly.
 
 \begin{intuition}
   The update moves the prediction for $S_t$ towards the target, through the
@@ -80,9 +251,19 @@ treating it as a constant:
   fit the past, which is not what we want.
 \end{intuition}
 
+To study where the update goes, we compute its mean, as we did for
+tabular TD(0) in \cref{ch:td}. Recall from \cref{prop:matrix} the vector of
+expected rewards and the matrix of transition probabilities of the policy,
+\[
+  r_\pi(s) = \sum_a \pi(a \mid s)\, r(s, a), \qquad P_\pi(s, s') = \sum_a
+  \pi(a \mid s)\, p(s' \mid s, a) .
+\]
+In an episodic task, $P_\pi$ is restricted to the non-terminal states: its
+rows sum to $1$ minus the probability of ending the episode, and the matrix
+is called \emph{sub-stochastic}.
+
 \begin{proposition}{Expected TD update}{td-expected}
-  Let $P_\pi$ and $r_\pi$ be as in \cref{prop:matrix}. If $S_t \sim d$ and
-  the transition follows $\pi$, then
+  If $S_t \sim d$ and the transition from $S_t$ follows $\pi$, then
   \begin{equation}
     \E\left[\delta_t\, \mathbf{x}(S_t)\right] = \mathbf{b} - A \mathbf{w},
     \qquad A = X^\top D (I - \gamma P_\pi) X, \qquad \mathbf{b} = X^\top D
@@ -91,72 +272,143 @@ treating it as a constant:
 \end{proposition}
 
 \begin{proof}
-  Conditioning on $S_t = s$,
-  \begin{equation*}
-    \E[\delta_t \mathbf{x}(S_t)] = \sum_s d(s)\, \mathbf{x}(s) \left(
-    r_\pi(s) + \gamma \sum_{s'} P_\pi(s, s')\, \mathbf{x}(s')^\top
-    \mathbf{w} - \mathbf{x}(s)^\top \mathbf{w} \right),
-  \end{equation*}
-  which is the stated matrix expression.
+  Fix $S_t = s$. The mean of $R_{t+1}$ is $r_\pi(s)$, and the mean of
+  $\mathbf{w}^\top \mathbf{x}(S_{t+1})$ is
+  \[
+    \sum_{s'} P_\pi(s, s')\, \mathbf{w}^\top \mathbf{x}(s') = (P_\pi X
+    \mathbf{w})(s)
+  \]
+  (a terminal
+  next state contributes $0$, which is why $P_\pi$ can be restricted to the
+  non-terminal states). So
+  \[
+    \E[\delta_t \mid S_t = s] = r_\pi(s) + \gamma (P_\pi X \mathbf{w})(s)
+    - (X \mathbf{w})(s) = \bigl(r_\pi - (I - \gamma P_\pi) X
+    \mathbf{w}\bigr)(s) .
+  \]
+  Averaging over $S_t \sim d$,
+  \[
+    \E[\delta_t\, \mathbf{x}(S_t)] = \sum_s d(s)\, \mathbf{x}(s)\, \E[\delta_t
+    \mid S_t = s] = X^\top D \bigl(r_\pi - (I - \gamma P_\pi) X
+    \mathbf{w}\bigr),
+  \]
+  since $\sum_s d(s)\, \mathbf{x}(s)\, u(s) = X^\top D u$ for every vector
+  $u$ (the columns of $X^\top$ are the $\mathbf{x}(s)$). This is $\mathbf{b}
+  - A \mathbf{w}$.
 \end{proof}
 
-If TD converges, it is to a point where the expected update vanishes: the
-\emph{TD fixed point} $\mathbf{w}_{\mathrm{TD}} = A^{-1} \mathbf{b}$. It is
-generally \emph{not} the minimiser of $\overline{\mathrm{VE}}$.
+So, on average, semi-gradient TD performs the iteration $\mathbf{w}
+\gets \mathbf{w} + \alpha (\mathbf{b} - A \mathbf{w})$. If it converges,
+it is to a point where the mean update vanishes, $A \mathbf{w} =
+\mathbf{b}$: the \emph{TD fixed point} $\mathbf{w}_{\mathrm{TD}} = A^{-1}
+\mathbf{b}$ (when $A$ is invertible, as shown below). It is generally
+\emph{not} the minimiser of $\overline{\mathrm{VE}}$, as
+\cref{sec:td-fixed-point} shows.
 
 \section{The TD fixed point}
+\label{sec:td-fixed-point}
+
+The convergence of the mean iteration depends on how the states are
+weighted. The key property is that $P_\pi$ does not increase the
+weighted norm, when the weights are those of the policy's visits.
 
 \begin{lemma}{$P_\pi$ is non-expansive in $\norm{\cdot}_D$}{p-nonexpansive}
-  If $d P_\pi \leq d$ componentwise (true if $d$ is the stationary
-  distribution of $P_\pi$, or the expected number of visits of each state
-  in an episodic task), then $\norm{P_\pi u}_D \leq \norm{u}_D$ for every
-  $u$.
+  Suppose $d P_\pi \leq d$ componentwise, where $d P_\pi$ is the row vector
+  with entries $(d P_\pi)(s') = \sum_s d(s) P_\pi(s, s')$. Then
+  $\norm{P_\pi u}_D \leq \norm{u}_D$ for every $u$.
 \end{lemma}
 
+The quantity $(d P_\pi)(s')$ is the probability of being in $s'$ one step
+after a state drawn from $d$. The hypothesis says that one step of the
+policy does not increase the probability of any state. It holds in two
+cases:
+\begin{itemize}
+  \item in a task that never ends, if $d$ is the \emph{stationary
+    distribution} of the policy, the distribution that one step of the
+    policy leaves unchanged: $d P_\pi = d$;
+  \item in an episodic task, if $d(s)$ is proportional to the expected
+    number of visits of $s$ in an episode. A visit of $s'$ is either the
+    start of the episode or a step from a visited state, so $d(s') =
+    \mu_0(s') + (d P_\pi)(s')$, where $\mu_0(s')$ is the probability of
+    starting in $s'$ (up to the same normalising factor); since $\mu_0 \ge
+    0$, $d P_\pi \le d$.
+\end{itemize}
+
 \begin{proof}
-  Each row of $P_\pi$ is a (sub-)probability vector, so by Jensen's
-  inequality (convexity of $x \mapsto x^2$, and the missing mass counting
-  as a value $0$) $\left( \sum_{s'} P_\pi(s, s') u(s') \right)^2 \leq
-  \sum_{s'} P_\pi(s, s')\, u(s')^2$. Hence
+  Fix a state $s$. The numbers $P_\pi(s, s')$ are nonnegative and sum to
+  at most $1$. For any such weights, $\left( \sum_{s'} P_\pi(s, s')\,
+  u(s') \right)^2 \leq \sum_{s'} P_\pi(s, s')\, u(s')^2$: if they sum to
+  $1$, this is Jensen's inequality for the convex function $x \mapsto x^2$
+  (the square of a mean is at most the mean of the squares); if they sum to
+  $c < 1$, add a last value $0$ with weight $1 - c$, which changes neither
+  side. Therefore
   \begin{equation*}
-    \norm{P_\pi u}_D^2 \leq \sum_s d(s) \sum_{s'} P_\pi(s, s')\, u(s')^2 =
-    \sum_{s'} (d P_\pi)(s')\, u(s')^2 \leq \sum_{s'} d(s')\, u(s')^2.
-    \qedhere
+    \norm{P_\pi u}_D^2 = \sum_s d(s) \Bigl(\sum_{s'} P_\pi(s, s')\,
+    u(s')\Bigr)^2 \leq \sum_s d(s) \sum_{s'} P_\pi(s, s')\, u(s')^2 =
+    \sum_{s'} (d P_\pi)(s')\, u(s')^2,
   \end{equation*}
+  exchanging the two sums in the last step. By the hypothesis $(d
+  P_\pi)(s') \le d(s')$, the last sum is at most $\sum_{s'} d(s')\,
+  u(s')^2 = \norm{u}_D^2$.
 \end{proof}
 
+A square matrix $A$, symmetric or not, is called \emph{positive definite}
+if $\mathbf{z}^\top A \mathbf{z} > 0$ for every vector $\mathbf{z} \ne
+0$. For the iteration $\mathbf{w} \gets \mathbf{w} + \alpha (\mathbf{b} - A
+\mathbf{w})$, this means that the step $-\alpha A \mathbf{z}$ applied to
+the error $\mathbf{z} = \mathbf{w} - \mathbf{w}_{\mathrm{TD}}$ always has
+a negative component along $\mathbf{z}$: it always points towards the
+fixed point.
+
 \begin{theorem}{Convergence of on-policy linear TD}{linear-td}
-  Under the assumption of \cref{lem:p-nonexpansive}, the matrix $A$ is
+  Under the hypothesis of \cref{lem:p-nonexpansive}, the matrix $A$ is
   positive definite: $\mathbf{w}^\top A \mathbf{w} \geq (1 - \gamma)
-  \norm{X \mathbf{w}}_D^2 > 0$ for $\mathbf{w} \neq 0$. Consequently the
-  expected update $\mathbf{w}_{k+1} = \mathbf{w}_k + \alpha (\mathbf{b} - A
-  \mathbf{w}_k)$ converges to $\mathbf{w}_{\mathrm{TD}}$ for every small
-  enough $\alpha > 0$.
+  \norm{X \mathbf{w}}_D^2 > 0$ for $\mathbf{w} \neq 0$. Consequently $A$ is
+  invertible, and the mean iteration $\mathbf{w}_{k+1} = \mathbf{w}_k +
+  \alpha (\mathbf{b} - A \mathbf{w}_k)$ converges to
+  $\mathbf{w}_{\mathrm{TD}}$ for every small enough $\alpha > 0$.
 \end{theorem}
 
 \begin{proof}
-  Let $\mathbf{y} = X \mathbf{w}$. By Cauchy--Schwarz in the inner product
-  $\langle u, v \rangle_D = u^\top D v$ and \cref{lem:p-nonexpansive},
-  \begin{equation*}
-    \mathbf{w}^\top A \mathbf{w} = \norm{\mathbf{y}}_D^2 - \gamma
-    \langle \mathbf{y}, P_\pi \mathbf{y} \rangle_D
-    \geq \norm{\mathbf{y}}_D^2 - \gamma \norm{\mathbf{y}}_D \norm{P_\pi
-    \mathbf{y}}_D \geq (1 - \gamma) \norm{\mathbf{y}}_D^2,
-  \end{equation*}
-  and $\mathbf{y} \neq 0$ when $\mathbf{w} \neq 0$ ($X$ has full column
-  rank and $d > 0$). Let $\kappa > 0$ be the smallest eigenvalue of the
-  symmetric part $(A + A^\top)/2$, so that $\mathbf{z}^\top A \mathbf{z}
-  \geq \kappa \norm{\mathbf{z}}^2$. The error $\mathbf{z}_k = \mathbf{w}_k -
-  \mathbf{w}_{\mathrm{TD}}$ satisfies $\mathbf{z}_{k+1} = (I - \alpha A)
-  \mathbf{z}_k$, so
+  \emph{Positive definiteness.} Let $\mathbf{y} = X \mathbf{w}$. Then
+  \[
+    \mathbf{w}^\top A \mathbf{w} = \mathbf{y}^\top D (I - \gamma P_\pi)
+    \mathbf{y} = \norm{\mathbf{y}}_D^2 - \gamma \langle \mathbf{y}, P_\pi
+    \mathbf{y} \rangle_D .
+  \]
+  By the Cauchy--Schwarz inequality for $\langle \cdot, \cdot \rangle_D$
+  and \cref{lem:p-nonexpansive}, $\langle \mathbf{y}, P_\pi \mathbf{y}
+  \rangle_D \le \norm{\mathbf{y}}_D \norm{P_\pi \mathbf{y}}_D \le
+  \norm{\mathbf{y}}_D^2$. Therefore $\mathbf{w}^\top A \mathbf{w} \ge (1 -
+  \gamma) \norm{\mathbf{y}}_D^2$. If $\mathbf{w} \neq 0$, then $\mathbf{y}
+  \ne 0$ ($X$ has full column rank) and $\norm{\mathbf{y}}_D > 0$ (all the
+  $d(s)$ are positive), so $\mathbf{w}^\top A \mathbf{w} > 0$. A positive
+  definite matrix is invertible: if $A \mathbf{z} = 0$, then
+  $\mathbf{z}^\top A \mathbf{z} = 0$, so $\mathbf{z} = 0$.
+
+  \emph{Convergence.} The quantity $\mathbf{z}^\top A \mathbf{z}$ equals
+  $\mathbf{z}^\top \frac{A + A^\top}{2} \mathbf{z}$, the symmetric part of
+  $A$; that symmetric matrix has real eigenvalues, all positive since $A$
+  is positive definite. Let $\kappa > 0$ be the smallest; then
+  $\mathbf{z}^\top A \mathbf{z} \geq \kappa \norm{\mathbf{z}}^2$ for every
+  $\mathbf{z}$. The error $\mathbf{z}_k = \mathbf{w}_k -
+  \mathbf{w}_{\mathrm{TD}}$ satisfies, since $\mathbf{b} = A
+  \mathbf{w}_{\mathrm{TD}}$,
+  \[
+    \mathbf{z}_{k+1} = \mathbf{z}_k + \alpha (A \mathbf{w}_{\mathrm{TD}} - A
+    \mathbf{w}_k) = (I - \alpha A) \mathbf{z}_k .
+  \]
+  Expanding the squared Euclidean norm, and writing $\norm{A}$ for the
+  largest factor by which $A$ can multiply the norm of a vector,
   \begin{equation*}
     \norm{\mathbf{z}_{k+1}}^2 = \norm{\mathbf{z}_k}^2 - 2 \alpha
     \mathbf{z}_k^\top A \mathbf{z}_k + \alpha^2 \norm{A \mathbf{z}_k}^2
     \leq \left( 1 - 2 \alpha \kappa + \alpha^2 \norm{A}^2 \right)
-    \norm{\mathbf{z}_k}^2,
+    \norm{\mathbf{z}_k}^2 .
   \end{equation*}
-  and the factor is less than $1$ for $0 < \alpha < 2 \kappa /
-  \norm{A}^2$.
+  For $0 < \alpha < 2 \kappa / \norm{A}^2$, the factor $1 - \alpha (2
+  \kappa - \alpha \norm{A}^2)$ is in $[0, 1)$, so $\norm{\mathbf{z}_k}$
+  decreases geometrically to $0$.
 \end{proof}
 
 \begin{intuition}
@@ -168,14 +420,17 @@ generally \emph{not} the minimiser of $\overline{\mathrm{VE}}$.
   corrected.
 \end{intuition}
 
-The stochastic algorithm \eqref{eq:linear-td}, with decreasing step sizes,
-converges to $\mathbf{w}_{\mathrm{TD}}$ with probability $1$ (Tsitsiklis and
-Van Roy, 1997). How good is the fixed point?
+The real algorithm \eqref{eq:linear-td} uses samples instead of the mean;
+with step sizes satisfying the Robbins--Monro conditions, it converges to
+$\mathbf{w}_{\mathrm{TD}}$ with probability $1$ (Tsitsiklis and Van Roy,
+1997). How good is the fixed point? The next theorem characterises it
+without reference to the iteration, and compares it to the best
+approximation.
 
 \begin{theorem}{Projected Bellman equation and error bound}{td-bound}
-  Under the same assumption, $v_{\mathrm{TD}} = X \mathbf{w}_{\mathrm{TD}}$
-  is the unique solution of the \emph{projected Bellman equation} $v = \Pi
-  \T^\pi v$, and
+  Under the hypothesis of \cref{lem:p-nonexpansive}, $v_{\mathrm{TD}} = X
+  \mathbf{w}_{\mathrm{TD}}$ is the unique solution in the span of the
+  \emph{projected Bellman equation} $v = \Pi \T^\pi v$, and
   \begin{equation}
     \label{eq:td-bound}
     \norm{v_{\mathrm{TD}} - v_\pi}_D \leq \frac{1}{\sqrt{1 - \gamma^2}}\,
@@ -184,94 +439,187 @@ Van Roy, 1997). How good is the fixed point?
 \end{theorem}
 
 \begin{proof}
-  $\mathbf{b} - A \mathbf{w} = X^\top D (r_\pi + \gamma P_\pi X \mathbf{w} -
-  X \mathbf{w}) = X^\top D (\T^\pi v - v)$ with $v = X \mathbf{w}$. It
-  vanishes iff $\T^\pi v - v$ is $D$-orthogonal to the span of $X$, i.e.\
-  iff $\Pi(\T^\pi v - v) = 0$, i.e.\ $v = \Pi \T^\pi v$ since $\Pi v = v$.
-  The map $\Pi \T^\pi$ is a $\gamma$-contraction in $\norm{\cdot}_D$
-  ($\Pi$ is an orthogonal projection, hence non-expansive, and $\norm{\T^\pi
-  u - \T^\pi u'}_D = \gamma \norm{P_\pi (u - u')}_D \leq \gamma \norm{u -
-  u'}_D$), which gives uniqueness. For the bound, $v_\pi - \Pi v_\pi$ is
-  orthogonal to the span, which contains $\Pi v_\pi - v_{\mathrm{TD}}$; by
-  Pythagoras and the contraction, using $v_\pi = \T^\pi v_\pi$,
-  \begin{align*}
-    \norm{v_\pi - v_{\mathrm{TD}}}_D^2
-    &= \norm{v_\pi - \Pi v_\pi}_D^2 + \norm{\Pi \T^\pi v_\pi - \Pi \T^\pi
-      v_{\mathrm{TD}}}_D^2 \\
-    &\leq \norm{v_\pi - \Pi v_\pi}_D^2 + \gamma^2 \norm{v_\pi -
-      v_{\mathrm{TD}}}_D^2,
-  \end{align*}
-  and we solve for $\norm{v_\pi - v_{\mathrm{TD}}}_D^2$.
+  \emph{Step 1: the fixed point solves the projected equation.} For $v =
+  X \mathbf{w}$, the Bellman operator is $\T^\pi v = r_\pi + \gamma P_\pi
+  v$ (\cref{prop:matrix}), so
+  \[
+    \mathbf{b} - A \mathbf{w} = X^\top D (r_\pi + \gamma P_\pi X \mathbf{w}
+    - X \mathbf{w}) = X^\top D (\T^\pi v - v) .
+  \]
+  By \cref{prop:projection}, $\Pi u = X (X^\top D X)^{-1} X^\top D u$ is
+  zero exactly when $X^\top D u = 0$ (the matrix $X (X^\top D
+  X)^{-1}$ has full column rank). So $\mathbf{b} - A \mathbf{w} = 0$ if
+  and only if $\Pi (\T^\pi v - v) = 0$, that is $\Pi \T^\pi v = \Pi v = v$,
+  since $v$ is already in the span.
+
+  \emph{Step 2: uniqueness.} For two vectors $u, u'$, $\T^\pi u - \T^\pi u'
+  = \gamma P_\pi (u - u')$; by \cref{lem:p-nonexpansive}, $\norm{\T^\pi u -
+  \T^\pi u'}_D \le \gamma \norm{u - u'}_D$, and $\Pi$ does not increase the
+  norm (\cref{prop:projection}, applied to $\T^\pi u - \T^\pi u'$, as
+  $\Pi$ is linear). So $\Pi \T^\pi$ is a $\gamma$-contraction for
+  $\norm{\cdot}_D$, and it has at most one fixed point: if $v = \Pi \T^\pi
+  v$ and $v' = \Pi \T^\pi v'$, then $\norm{v - v'}_D \le \gamma \norm{v -
+  v'}_D$, so $v = v'$.
+
+  \emph{Step 3: the bound.} Split $v_\pi - v_{\mathrm{TD}} = (v_\pi - \Pi
+  v_\pi) + (\Pi v_\pi - v_{\mathrm{TD}})$. The first term is orthogonal to
+  the span (\cref{prop:projection}), and the second is in the span, so by
+  Pythagoras
+  \[
+    \norm{v_\pi - v_{\mathrm{TD}}}_D^2 = \norm{v_\pi - \Pi v_\pi}_D^2 +
+    \norm{\Pi v_\pi - v_{\mathrm{TD}}}_D^2 .
+  \]
+  Since $v_\pi = \T^\pi v_\pi$ and $v_{\mathrm{TD}} = \Pi \T^\pi
+  v_{\mathrm{TD}}$, the second term is, by step 2,
+  \[
+    \norm{\Pi \T^\pi v_\pi - \Pi \T^\pi v_{\mathrm{TD}}}_D^2 \le \gamma^2
+    \norm{v_\pi - v_{\mathrm{TD}}}_D^2 .
+  \]
+  Therefore
+  \[
+    (1 - \gamma^2) \norm{v_\pi - v_{\mathrm{TD}}}_D^2 \le \norm{v_\pi - \Pi
+    v_\pi}_D^2,
+  \]
+  and taking square roots gives \eqref{eq:td-bound}.
 \end{proof}
 
 \begin{intuition}
   TD never sees $v_\pi$: it only sees its own predictions one step ahead.
   Looking one step ahead ($\T^\pi$) produces a function that the features
   may not represent, so it is projected back ($\Pi$); the TD solution is the
-  function that this look-then-project operation leaves unchanged. It is
-  generally not the best fit $\Pi v_\pi$, because the approximation errors
-  of the next states feed into the targets. The bound says that this
-  compounding costs at most a factor $1 / \sqrt{1 - \gamma^2}$ ($7$ for
-  $\gamma = 0.99$), and often much less.
+  function that this look-then-project operation leaves unchanged
+  (\cref{fig:projection}). It is generally not the best fit $\Pi v_\pi$,
+  because the approximation errors of the next states feed into the
+  targets. The bound says that this compounding costs at most a factor $1 /
+  \sqrt{1 - \gamma^2}$ ($7.1$ for $\gamma = 0.99$), and often much less.
 \end{intuition}
 
 \begin{pacman}{Linear features for the reduced game}{vfa-escape}
   We approximate the value $v_\star$ of the optimal policy of the reduced
-  game of \cref{pac:dp-escape} ($5776$ non-terminal states) with $8$
-  features of the board: a constant, the maze distances from Pacman to the
-  power cookie, from Pacman to the ghost and from the ghost to the cookie,
-  the square of the first, the distance to the ghost capped at $6$, and
-  two indicators (ghost within $2$ cells; ghost closer to the cookie than
-  Pacman). The weighting $d$ is the expected number of visits from a
-  uniform start, normalised to a probability distribution, which satisfies
-  $d P_\pi \leq d$. The script
-  \code{Course/code/vfa\_escape.py} computes exactly:
+  game of \cref{pac:dp-escape} ($5776$ non-terminal states) with $m = 8$
+  features of the board:
+  \begin{itemize}[nosep]
+    \item a constant $1$;
+    \item the maze distances from Pacman to the power cookie, from Pacman
+      to the ghost, and from the ghost to the cookie;
+    \item the square of the distance from Pacman to the cookie;
+    \item the distance from Pacman to the ghost, capped at $6$;
+    \item two indicators ($1$ or $0$): the ghost is within $2$ cells of
+      Pacman; the ghost is closer to the cookie than Pacman.
+  \end{itemize}
+  The weighting $d$ is the expected number of visits of each state from a
+  uniformly random start, normalised to sum to $1$, which satisfies $d
+  P_\pi \leq d$. The script \code{Course/code/vfa\_escape.py} computes
+  everything exactly, from the transition probabilities:
   \begin{center}
     \begin{tabular}{@{}lc@{}}
       \toprule
       Quantity & Value \\
       \midrule
-      $\norm{v_\star}_D$ & $8.261$ \\
-      best approximation $\norm{\Pi v_\star - v_\star}_D$ & $0.245$ \\
-      TD fixed point $\norm{v_{\mathrm{TD}} - v_\star}_D$ & $0.262$ \\
-      bound \eqref{eq:td-bound} & $1.734$ \\
+      size of the values, $\norm{v_\star}_D$ & $8.261$ \\
+      best approximation, $\norm{\Pi v_\star - v_\star}_D$ & $0.245$ \\
+      TD fixed point, $\norm{v_{\mathrm{TD}} - v_\star}_D$ & $0.262$ \\
+      bound \eqref{eq:td-bound}, $0.245/\sqrt{1 - 0.99^2}$ & $1.734$ \\
       \bottomrule
     \end{tabular}
   \end{center}
-  Eight numbers summarise $5776$ values to within $3\%$, and the TD fixed
-  point is almost as good as the best approximation: the bound, which must
-  hold for every problem, is pessimistic here. The smallest eigenvalue of
-  the symmetric part of $A$ is $0.005$, positive as
-  \cref{thm:linear-td} predicts.
+  Eight numbers summarise $5776$ values with an error of about $3\%$ of
+  their size ($0.262/8.261 = 0.032$), and the TD fixed point is almost as
+  good as the best approximation: the bound, which must hold for every
+  problem, is pessimistic here. The smallest eigenvalue of the symmetric
+  part of $A$ is $0.005$, positive as \cref{thm:linear-td} predicts.
 \end{pacman}
 
+\Cref{fig:vfa-escape} compares the TD fixed point with the exact values,
+state by state.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.6\textwidth]{../Media/vfa_escape_scatter.png}
+  \caption{The TD fixed point of \cref{pac:vfa-escape} against the exact
+    value $v_\star(s)$, one point per state (script
+    \code{Course/code/vfa\_escape.py -{}-figure}). The more visited half of
+    the states (blue) lie closer to the diagonal than the less visited half
+    (grey), as the weighting $d$ asks: their mean absolute errors are
+    $0.21$ and $0.32$. The largest error, $2.5$, is in a rarely visited
+    state.}
+  \label{fig:vfa-escape}
+\end{figure}
+
 \section{Least-squares TD}
+\label{sec:lstd}
 
 Since $\mathbf{w}_{\mathrm{TD}} = A^{-1} \mathbf{b}$, one can estimate $A$
-and $\mathbf{b}$ from data and solve the linear system directly
-(LSTD, Bradtke and Barto, 1996):
+and $\mathbf{b}$ from data and solve the linear system directly, instead
+of taking many small steps (LSTD, Bradtke and Barto, 1996). By the proof of
+\cref{prop:td-expected}, $A$ and $\mathbf{b}$ are means over transitions:
+for $S_t \sim d$ and a transition played with $\pi$,
+\[
+  A = \E\left[\mathbf{x}(S_t) \bigl(\mathbf{x}(S_t) - \gamma\,
+  \mathbf{x}(S_{t+1})\bigr)^\top\right], \qquad \mathbf{b} =
+  \E\left[R_{t+1}\, \mathbf{x}(S_t)\right],
+\]
+with $\mathbf{x}(S_{t+1}) = 0$ when $S_{t+1}$ is terminal. LSTD replaces
+the means by sums over the observed transitions:
 \begin{equation}
   \hat A = \sum_t \mathbf{x}(S_t) \left( \mathbf{x}(S_t) - \gamma\,
   \mathbf{x}(S_{t+1}) \right)^\top + \varepsilon I, \qquad
   \hat{\mathbf{b}} = \sum_t R_{t+1}\, \mathbf{x}(S_t), \qquad
   \mathbf{w} = \hat A^{-1} \hat{\mathbf{b}}.
 \end{equation}
-LSTD has no step size and uses the data optimally, at a cost of $O(m^2)$
-per step (with incremental inverses) instead of $O(m)$; it is attractive
-for moderate numbers of features.
+Sums rather than means are fine: dividing both $\hat A$ and
+$\hat{\mathbf{b}}$ by the number of transitions does not change $\hat
+A^{-1} \hat{\mathbf{b}}$. The small term $\varepsilon I$ keeps $\hat A$
+invertible when there are still few transitions. LSTD has no step size
+and uses each transition fully, at a cost of $O(m^2)$ operations per
+transition (the inverse of $\hat A$ can be updated after each transition
+by the Sherman--Morrison formula, which handles the addition of a
+matrix of rank one) instead of $O(m)$ for TD; it is attractive for
+moderate numbers of features.
 
 \section{Off-policy divergence}
+\label{sec:off-policy-divergence}
 
 The proof of \cref{thm:linear-td} used $d P_\pi \leq d$: the states must be
 weighted as the policy being evaluated visits them. With another weighting
 (off-policy learning, or a replay memory filled by other policies), $A$ can
-fail to be positive definite and TD can diverge. \cref{prop:divergence}
-gives a two-state example; the classical one is \emph{Baird's
+fail to be positive definite, and TD can diverge: the parameters grow
+without bound. Two states are enough to see it.
+
+\begin{proposition}{Divergence of semi-gradient TD}{divergence}
+  Two states $s_1, s_2$ have the single features $x(s_1) = 1$ and $x(s_2) =
+  2$, and values $\hat v(s) = w\, x(s)$ with a single parameter $w$. The
+  transition $s_1 \to s_2$ gives the reward $0$. If the semi-gradient
+  TD(0) update is applied repeatedly to this transition only (an
+  off-policy distribution of updates), then
+  \begin{equation*}
+    w_{k+1} = \left(1 + \alpha (2 \gamma - 1)\right) w_k,
+  \end{equation*}
+  and $\abs{w_k} \to \infty$ for every $w_0 \neq 0$ as soon as $\gamma >
+  1/2$ and $\alpha > 0$.
+\end{proposition}
+
+\begin{proof}
+  The TD error of the transition is $\delta = 0 + \gamma\, \hat v(s_2) -
+  \hat v(s_1) = 2 \gamma w - w = (2 \gamma - 1) w$, and the update
+  \eqref{eq:linear-td} is $w \gets w + \alpha\, \delta\, x(s_1) = w +
+  \alpha (2 \gamma - 1) w$. So $w_k = (1 + \alpha (2 \gamma - 1))^k w_0$,
+  and the factor exceeds $1$ when $\gamma > 1/2$ and $\alpha > 0$.
+\end{proof}
+
+Each update tries to raise $\hat v(s_1) = w$ towards $\gamma \hat v(s_2) =
+2 \gamma w$. Since $s_2$ shares the parameter and has a larger feature, its
+value rises even more, and so does the target. The transition from $s_2$,
+which would bring its value back down, is never used: the weighting is not
+that of the policy's visits. Here $d$ puts all its weight on $s_1$, and
+$(d P_\pi)(s_2) = 1 > d(s_2) = 0$, which violates the hypothesis of
+\cref{lem:p-nonexpansive}. The classical larger example is \emph{Baird's
 counterexample} (1995): seven states, linear features with more parameters
 than needed, uniform off-policy updates, and the weights diverge for every
 positive step size, although an exact representation exists. This is the
-\emph{deadly triad} of function approximation, bootstrapping and
-off-policy learning.
+\emph{deadly triad} (Sutton and Barto): \emph{function approximation},
+\emph{bootstrapping} and \emph{off-policy} learning. Any two of them can be
+combined safely; all three together can make the parameters diverge.
 
 \begin{intuition}
   In the off-policy case, some states are updated often while the states
@@ -284,38 +632,57 @@ off-policy learning.
 
 Two families of remedies exist. \emph{Gradient TD} methods (GTD2, TDC,
 Sutton et al., 2009) perform true stochastic gradient descent on the
-\emph{mean squared projected Bellman error}
+\emph{mean squared projected Bellman error}, the squared distance between
+an approximation and its look-then-project image:
 \begin{equation}
   \overline{\mathrm{PBE}}(\mathbf{w}) = \norm{\Pi \T^\pi X \mathbf{w} - X
   \mathbf{w}}_D^2 = (\mathbf{b} - A \mathbf{w})^\top (X^\top D X)^{-1}
-  (\mathbf{b} - A \mathbf{w}),
+  (\mathbf{b} - A \mathbf{w}).
 \end{equation}
-estimating the matrix product with a second set of weights; they converge
+The second form follows from step 1 of the proof of \cref{thm:td-bound}:
+with $v = X \mathbf{w}$, $\Pi \T^\pi v - v = \Pi(\T^\pi v - v) = X (X^\top
+D X)^{-1} (\mathbf{b} - A \mathbf{w})$, and $\norm{X \mathbf{u}}_D^2 =
+\mathbf{u}^\top X^\top D X \mathbf{u}$ with $\mathbf{u} = (X^\top D
+X)^{-1} (\mathbf{b} - A \mathbf{w})$. Its minimum, $0$, is reached at the
+TD fixed point. These methods estimate the product $(X^\top D X)^{-1}
+(\mathbf{b} - A \mathbf{w})$ with a second set of weights, and converge
 off-policy. \emph{Emphatic} TD (Sutton, Mahmood and White, 2016) reweights
-the updates so that the effective weighting is an on-policy distribution
-of the discounted problem, which again makes $A$ positive definite (by a
-variant of \cref{lem:p-nonexpansive}). Deep RL
-mostly relies instead on the stabilisers of DQN (target networks, replay
-memories close to on-policy), which weaken the triad without removing it.
+the updates so that the effective weighting satisfies a variant of the
+hypothesis of \cref{lem:p-nonexpansive}, which again makes $A$ positive
+definite. Deep RL mostly relies instead on the stabilisers of DQN (target
+networks, replay memories close to on-policy, \cref{ch:dqn}), which weaken
+the triad without removing it.
 
 \section{Control with function approximation}
+\label{sec:vfa-control}
 
-For control, $\hat q(s, a; \mathbf{w})$ is learnt with the semi-gradient
-versions of SARSA or Q-learning. Semi-gradient SARSA with linear features
-can oscillate but stays bounded (Gordon, 2001); Q-learning with linear
-features can diverge, being off-policy. In practice, the combination of
-Q-learning with deep networks requires the techniques of the next chapter.
+For control, the action values are approximated, $\hat q(s, a;
+\mathbf{w}) = \mathbf{w}^\top \mathbf{x}(s, a)$ with features of the pair
+(state, action), and learnt with the semi-gradient versions of SARSA or
+Q-learning. For Q-learning,
+\[
+  \mathbf{w} \gets \mathbf{w} + \alpha \Bigl[ R_{t+1} + \gamma \max_{a'}
+  \hat q(S_{t+1}, a'; \mathbf{w}) - \hat q(S_t, A_t; \mathbf{w}) \Bigr]\,
+  \mathbf{x}(S_t, A_t) .
+\]
+Semi-gradient SARSA with linear features can oscillate but stays bounded
+(Gordon, 2001). Q-learning with linear features can diverge, since it is
+off-policy: its target is about the greedy policy, while the states are
+those of the exploring policy. In practice, the combination of Q-learning
+with deep networks requires the techniques of the next chapter.
 
 \section{Summary}
 
 \begin{itemize}[nosep]
   \item Linear approximation represents values as $\mathbf{w}^\top
     \mathbf{x}(s)$; the error is measured in the norm weighted by the
-    state distribution.
-  \item On-policy, semi-gradient TD converges to the TD fixed point, the
+    state distribution, and the best approximation is the projection $\Pi
+    v_\pi$.
+  \item Gradient Monte Carlo converges to the best approximation.
+    On-policy, semi-gradient TD converges to the TD fixed point, the
     solution of the projected Bellman equation, within a factor $1 /
     \sqrt{1 - \gamma^2}$ of the best approximation; LSTD computes it
     directly.
-  \item Off-policy, TD can diverge (deadly triad); gradient TD methods
+  \item Off-policy, TD can diverge (the deadly triad); gradient TD methods
     converge, and deep RL relies on target networks and replay memories.
 \end{itemize}

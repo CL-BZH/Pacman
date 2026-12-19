@@ -59,3 +59,30 @@ print(f"bound ||Pi v - v||_D / sqrt(1 - gamma^2) = "
 sym = (A + A.T) / 2
 print(f"smallest eigenvalue of the symmetric part of A: "
       f"{np.linalg.eigvalsh(sym).min():.4f} (> 0)")
+
+# Figure of the course (chapter 6): the TD fixed point against the exact
+# values, one point per state; python3 vfa_escape.py --figure <file.png>
+import sys
+if "--figure" in sys.argv:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    out = sys.argv[sys.argv.index("--figure") + 1]
+    big = D > np.median(D)                 # the more visited half of the states
+    fig, ax = plt.subplots(figsize=(4.6, 3.6))
+    ax.scatter(v[~big], (X @ w_td)[~big], s=3, color="#bbbbbb", lw=0,
+               label="less visited half of the states")
+    ax.scatter(v[big], (X @ w_td)[big], s=3, color="#4c78a8", lw=0,
+               label="more visited half")
+    lo, hi = min(v.min(), (X @ w_td).min()), max(v.max(), (X @ w_td).max())
+    ax.plot([lo, hi], [lo, hi], color="#e45756", lw=1, label="exact ($y = x$)")
+    ax.set_xlabel("exact value $v_\\star(s)$")
+    ax.set_ylabel("TD fixed point $\\hat v(s; \\mathbf{w}_{TD})$")
+    ax.legend(frameon=False, fontsize=7, loc="upper left", markerscale=3)
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(out, dpi=150)
+    print("saved", out)
+    print(f"weights of the TD fixed point: {np.round(w_td, 3)}")
+    print(f"weights of the best approximation: {np.round(w_proj, 3)}")
+    print(f"v range {v.min():.2f} {v.max():.2f}; max |error| TD {np.abs(X @ w_td - v).max():.2f}")

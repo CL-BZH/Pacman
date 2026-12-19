@@ -31,34 +31,13 @@ state changes the values of all the others, including the target.
 
 \subsection{The deadly triad}
 
-Sutton and Barto call the combination of \emph{function approximation},
-\emph{bootstrapping} and \emph{off-policy} learning the \emph{deadly
-triad}: any two of them can be combined safely, all three together can
-make the parameters diverge. A two-state example shows the mechanism.
-
-\begin{proposition}{Divergence of semi-gradient TD}{divergence}
-  Two states $s_1, s_2$ have features $x(s_1) = 1$ and $x(s_2) = 2$, and
-  values $V_w(s) = w\, x(s)$ with a single parameter $w$. The transition
-  $s_1 \to s_2$ gives reward $0$. If the semi-gradient TD(0) update is
-  applied repeatedly to this transition only (an off-policy distribution of
-  updates), then
-  \begin{equation*}
-    w_{k+1} = \left(1 + \alpha (2 \gamma - 1)\right) w_k,
-  \end{equation*}
-  and $\abs{w_k} \to \infty$ for every $w_0 \neq 0$ as soon as $\gamma >
-  1/2$ and $\alpha > 0$.
-\end{proposition}
-
-\begin{proof}
-  The update is $w \gets w + \alpha [0 + \gamma\, V_w(s_2) - V_w(s_1)]\,
-  \nabla_w V_w(s_1) = w + \alpha (2 \gamma w - w) \cdot 1$. The factor $1 +
-  \alpha (2 \gamma - 1)$ exceeds $1$ when $\gamma > 1/2$.
-\end{proof}
-
-Each update tries to raise $V(s_1)$ towards $\gamma V(s_2)$; since $s_2$
-shares the parameter and has a larger feature, its value rises even more,
-and so does the target. The transition from $s_2$, which would correct
-this, is never used. DQN does not remove the deadly triad, but its two key
+The deadly triad of \cref{sec:off-policy-divergence}, the combination of
+\emph{function approximation}, \emph{bootstrapping} and \emph{off-policy}
+learning, is fully present in Q-learning with a network: the network
+approximates, the target bootstraps, and the target is about the greedy
+policy while the data come from an exploring one, often an older one.
+The two-state example of \cref{prop:divergence} shows how the parameters
+can then diverge. DQN does not remove the deadly triad, but its two key
 ingredients make such feedback loops much weaker.
 
 \section{DQN}
