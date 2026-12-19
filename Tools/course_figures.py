@@ -265,8 +265,9 @@ def agreement(out):
 
 def plateau(out):
     '''The last four checkpoints of runs 9 to 15 on the same 3000 games (README tables), and the
-    fine-tuning of run 6 with the search as teacher (run 17) and without it (run 18), and the
-    second round of the teacher (run 19, run 17 + 15M steps).'''
+    fine-tuning of run 6 with the search as teacher (run 17) and without it (run 18), the
+    second round of the teacher (run 19, run 17 + 15M steps) and the stronger teacher (run 20,
+    run 6 + 15M steps).'''
     runs = [("run 9\n1 frame", [60.4, 60.8, 62.9, 65.8]),
             ("run 10\nγ = 0.995", [57.4, 61.7, 60.8, 59.2]),
             ("run 11\n= run 9", [58.4, 62.6, 60.5, 61.4]),
@@ -277,10 +278,11 @@ def plateau(out):
     swa = {3: 63.9, 4: 64.3, 6: 63.5}   # runs 12, 13, 15 (README, "Averaging the last checkpoints")
     # Run 6 fine-tuned for 15M steps (README, "The search as teacher inside PPO"): 13M, 14M, 15M
     tuned = [("run 18\nno teacher", [64.9]), ("run 17\nsearch as\nteacher", [68.2, 68.0, 69.1]),
-             ("run 19\nsecond\nround", [69.6, 67.8, 67.7])]   # run 17 + 15M steps, new targets
+             ("run 19\nsecond\nround", [69.6, 67.8, 67.7]),   # run 17 + 15M steps, new targets
+             ("run 20\nstronger\nteacher", [69.3, 69.3, 70.3])]   # run 6 + 15M, 400 simulations
     fig, ax = plt.subplots(figsize=(9.6, 3.4))
     ax.axhspan(60, 64, color="#eeeeee", zorder=0)
-    ax.text(-0.45, 64.2, "60–64%", ha="left", va="bottom", fontsize=8, color=MUTED)
+    ax.text(5.0, 64.2, "60–64%", ha="center", va="bottom", fontsize=8, color=MUTED)
     for k, (name, vals) in enumerate(runs):
         v = [x for x in vals if x is not None]
         ax.plot([k] * len(v), v, "o", ms=6, color="#4c78a8", mec="white", mew=1, zorder=3,
@@ -294,7 +296,7 @@ def plateau(out):
     ax.axvline(x0 - 0.5, color=MUTED, lw=0.8, ls=":")
     for j, (name, vals) in enumerate(tuned):
         ax.plot([x0 + j] * len(vals), vals, "s", ms=6, color="#54a24b", mec="white", mew=1, zorder=3,
-                label="+15M steps (runs 17 and 19: 13M to 15M; run 18: 15M)" if j == 1 else None)
+                label="+15M steps (runs 17, 19, 20: 13M to 15M; run 18: 15M)" if j == 1 else None)
         m = np.mean(vals)
         ax.plot([x0 + j - 0.25, x0 + j + 0.25], [m, m], color=INK, lw=2, zorder=4)
     # The expert-iteration agent (the default of game v2), on the same games

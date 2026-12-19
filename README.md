@@ -20,7 +20,7 @@ exact numbers and the tests):
 | first PPO agent (curriculum, 30M steps) | 50% |
 | better diagnosis and rewards, late starts, longer training (runs 3 to 6) | 54% to 66% |
 | every other change of the training (runs 7 to 15: frames, death starts, γ, reward shaping, a larger network, distance inputs) | 53% to 64% |
-| the agent taught by the search: expert iteration, or PPO pulled towards the fair search's choices (run 17) | 67% to 69% |
+| the agent taught by the search: expert iteration, or PPO pulled towards the fair search's choices (runs 17 and 20) | 67% to 70% |
 | the agent with a search that knows the ghosts' rules (MCTS) | 78% to 82% |
 | the agent with a fair search: a ghost model learned from watched games | 73% |
 
@@ -35,7 +35,9 @@ What came out of it:
   Taught to the network, it lifts the agent alone by 1 to 4 points: pure imitation (expert
   iteration) gained a little, and keeping the PPO training with a term that pulls the policy
   towards the fair search's choices gained 4 points over the same training without it (run 17,
-  the figure above, right); a second round of it gained nothing more (run 19).
+  the figure above, right); a second round of it gained nothing more (run 19), and a stronger
+  teacher (400 simulations, eight times more positions) reached 70.3%, not shown better than
+  run 17 (run 20).
 * **A fair search needs a good model, judged by the planner.** A ghost model estimated within one
   game gave no gain; a model learned from 1000 watched games predicts the ghosts almost as well as
   their code, and the search's decisions with it match those made with the rules within the
@@ -1196,19 +1198,51 @@ model learned from watched games"). In its training games, run 19 won 51.0% of t
 from the beginning (run 17: 49.5%, run 18 without a teacher: 57.1%). The network of run 19 is not
 kept.
 
-**A third round, a stronger teacher (in progress).** The same fair teacher made stronger without
+**A third round, a stronger teacher (run 20).** The same fair teacher made stronger without
 knowing the ghosts' rules: 400 simulations instead of 100, at every search position instead of a
-quarter, on new games of run 6 (seeds 71001 and up), collected in 4.8 hours on a Kaggle GPU by
-the C++ engine (`ROUND = 3` in `Tools/teacher_data_kaggle.ipynb`; 885 games started, 757
-finished, the others stopped by the deadline and kept as far as they went). 165,166 positions,
-eight times the first round's, on 18,782 of which (11.4%, against 8.2% in the first round) the
-search's most visited move differs from run 6's (`Trainings/A2C/PPO_v2/teacher_round3`). On
-30,000 of these positions, run 6 has a weighted KL of 0.49 nat to the new targets and agrees
-with the search's choice on 87.9% of them; the network taught in the first round (run 17), which
-never saw these games, 0.29 nat and 90.5%, and it already makes 42.3% of the search's
-corrections. The next step is run 6 + 15M steps with these targets, the first round's settings
-otherwise, a tenth of the games held out (the configuration is in the comment of
-`Tools/train_kaggle.ipynb`).
+quarter, on new games of run 6 (seeds 71001 and up), collected in 4.8 hours on a Kaggle GPU by the
+C++ engine (`ROUND = 3` in `Tools/teacher_data_kaggle.ipynb`; 885 games started, 757 finished,
+the others stopped by the deadline and kept as far as they went). 165,166 positions, eight times
+the first round's, on 18,782 of which (11.4%, against 8.2% in the first round) the search's most
+visited move differs from run 6's (`Trainings/A2C/PPO_v2/teacher_round3`). Run 20 continues run 6
+for 15M steps with these targets, run 17's settings otherwise, a tenth of the games (88 games,
+16,531 positions) kept out of the training. On the same 3000 games (played by the C++ engine, the
+same games as the Python code, checked on 200 games of run 6):
+
+| Same 3000 games | 13M | 14M | 15M | Mean |
+|---|---|---|---|---|
+| run 17 (first round, 100 simulations) | 68.2% | 68.0% | 69.1% | 68.4% |
+| run 20 (stronger teacher, 400 simulations) | 69.3% | 69.3% | 70.3% | 69.6% |
+
+Run 20's final network is the best agent alone so far, but not shown better than run 17's: 632
+games won only by run 20, 595 only by run 17 (p = 0.30), and the means of the three checkpoints
+differ by 1.2 points, within the spread of one run (two identical runs differ by up to 4 points).
+It is clearly above run 6 (743 / 582, p = 1e-5), run 18 without a teacher (753 / 591, p = 1e-5)
+and the expert iteration agent (679 / 585, p = 0.009), which run 17 was not (p = 0.12).
+
+The held-out games show that more of this teacher carried over. With the KL weighted as in the
+training, the overrides being the positions where the search differs from run 6, which played
+these games:
+
+| Network | Held-out positions (88 games): KL, agreement (overrides) | Trained positions (20,000) |
+|---|---|---|
+| run 6 | 0.49 nat, 88.3% (0.1%) | 0.49 nat, 87.6% |
+| run 17 (first round) | 0.29 nat, 90.5% (40.4%) | 0.29 nat, 90.3% (42.0%) |
+| run 20, 13M | 0.19 nat, 91.6% (51.9%) | 0.042 nat, 97.3% (88.5%) |
+| run 20, 15M | 0.19 nat, 91.6% (52.6%) | 0.039 nat, 97.5% (90.4%) |
+
+On positions it never trained on, run 20 makes 53% of the stronger search's corrections (run 17,
+taught by the weaker search, 40%), and the KL falls from 0.29 to 0.19; it had stopped falling by
+13M steps. The gap with the trained positions (90% of the corrections) is still large: part of the
+targets was learnt by heart. The closer imitation did not show as a clearly larger gain. A likely
+reading, not tested: the agent alone is now near its teacher's level (the fair search with 100
+simulations, on top of run 6, won 73% of 310 games), and the corrections it does not carry over
+are particular to their positions. In its training games, run 20 won 50.0% of the games started
+from the beginning (run 17: 49.5%, run 18: 57.1%), and ate 1.4 ghosts per game (1.6 and 2.0).
+
+The network is saved as `Trainings/A2C/PPO_v2/pacman_a2c_teacher_r3.pth`:
+
+    python pacman_play.py -g v2 -c Trainings/A2C/PPO_v2/pacman_a2c_teacher_r3.pth -n 1000
 
 #### Death starts (run 8)
 
@@ -1599,9 +1633,10 @@ with the Huber loss, and updates the target network with $`\theta' \leftarrow \t
 <li> The search as teacher inside PPO, further (run 17 gained 4 points with one set of 20,404
 positions of run 6's games and a coefficient of 1; a second round on run 17's games gained
 nothing, run 19): a stronger teacher (400 simulations, whose corrections a second search repeats
-more often), a smaller coefficient, and a repeated run. In progress: a third round with the fair
-teacher made stronger (400 simulations, every search position; the targets are collected, the
-training is next) </li>
+more often), a smaller coefficient, and a repeated run. A stronger teacher (400 simulations,
+eight times more positions, run 20) carried over better but did not win clearly more (70.3%
+against 69.1%). Next: the fair search on top of the taught network (does a better prior make the
+search stronger than 73%?), with the C++ engine </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target, lower it when well above) instead of the fixed linear decay (see the course,
 chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with

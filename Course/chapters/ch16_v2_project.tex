@@ -1003,12 +1003,73 @@ positions; part of them is also the noise of a $100$-simulation search,
 whose overrides a second search repeats only about two times in three
 (\cref{pac:planner-agreement}).
 
+The teacher can be made stronger without giving it the ghosts' rules: more
+simulations make its advice less noisy, and labelling every position where
+the search would be used, from more games, gives the network more positions
+to learn from. The C++ engine of the second course (\emph{Pacman in C++})
+makes both affordable: on a GPU, a search of $400$ simulations takes about
+$0.12$ s there, against several seconds in Python.
+
+\begin{pacman}{A stronger teacher}{teacher-round3}
+  Run~6 played new games, and the fair search, with $400$ simulations,
+  labelled every position where it would be used: $165\,166$ positions of
+  $885$ games, collected in $4.8$ hours on a Kaggle GPU ($757$ games
+  finished, the others stopped by the deadline and kept as far as they
+  went), eight times the first round's. On $18\,782$ of them ($11.4\%$,
+  against $8.2\%$ in the first round) the search's most visited move
+  differs from run~6's. Run~20 continues run~6 for $15$M steps with these
+  targets, run~17's settings otherwise, $88$ of the games ($16\,531$
+  positions) held out. On the same $3000$ games:
+  \begin{center}
+    \begin{tabular}{@{}lcccc@{}}
+      \toprule
+      Same $3000$ games & $13$M & $14$M & $15$M & mean \\
+      \midrule
+      run~17 ($100$ simulations) & $68.2\%$ & $68.0\%$ & $69.1\%$ & $68.4\%$ \\
+      run~20 ($400$ simulations) & $69.3\%$ & $69.3\%$ & $70.3\%$ & $69.6\%$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  Final networks: $632$ games won only by run~20, $595$ only by run~17
+  ($p = 0.30$); against the expert iteration agent, $679$ and $585$
+  ($p = 0.009$). On the held-out positions, the overrides being those where
+  the search differs from run~6, which played these games:
+  \begin{center}
+    \begin{tabular}{@{}lccc@{}}
+      \toprule
+      Network & KL (nat) & agreement & on the overrides \\
+      \midrule
+      run~6 & $0.49$ & $88.3\%$ & $0.1\%$ \\
+      run~17 (first round) & $0.29$ & $90.5\%$ & $40.4\%$ \\
+      run~20 & $0.19$ & $91.6\%$ & $52.6\%$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  On $20\,000$ of the positions it trained on, run~20 reaches a KL of
+  $0.039$ nat and an agreement of $97.5\%$ ($90.4\%$ on the overrides).
+\end{pacman}
+
+More of this teacher carried over: on positions it never trained on, run~20
+makes $53\%$ of the search's corrections, where run~17, taught by the
+weaker search, makes $40\%$, and the KL falls from $0.29$ to $0.19$ nat.
+The gap with the trained positions ($90\%$ of the corrections) is still
+large: part of the targets was learnt by heart. The closer imitation did
+not show as a clearly larger gain: run~20's final network, at $70.3\%$, is
+the best agent alone measured, but the difference with run~17 is within the
+noise ($p = 0.30$), and the means of the last three checkpoints differ by
+$1.2$ points, less than the spread between two identical runs, whose final
+networks ended $4.4$ points apart (\cref{pac:two-runs}). Unlike run~17,
+it is clearly above the expert iteration agent. A likely reading, not
+tested: the agent alone is now close to its teacher's own level (the fair search with $100$
+simulations, on top of run~6, won $73\%$ of $310$ games), and the
+corrections it does not carry over are particular to their positions.
+
 \section{The methods}
 
 The agents of this chapter, each evaluated on $3000$ games that played no
 part in its choice (the agents with the search on fewer games, as noted;
-for runs 9 to 15, the mean of the last four checkpoints; for runs 17 and 19,
-their last three):
+for runs 9 to 15, the mean of the last four checkpoints; for runs 17, 19
+and 20, their last three):
 \begin{center}
   \begin{tabular}{@{}lc@{}}
     \toprule
@@ -1026,6 +1087,8 @@ their last three):
     run 14: a deeper and wider network & $53$--$55\%$ \\
     run 17: run 6 $+15$M, PPO with the fair search as teacher & $68$--$69\%$ \\
     run 19: run 17 $+15$M, a second round of the teacher & $68$--$70\%$ \\
+    run 20: run 6 $+15$M, a stronger teacher ($400$ simulations)
+      & $69$--$70\%$ \\
     \midrule
     agent with the MCTS (slow, knows the ghosts' rules) & $78$--$82\%$ \\
     agent with the MCTS, ghosts estimated (fair, $60$ games) & no gain \\
@@ -1046,7 +1109,8 @@ the ghosts' rules or with a model of them learnt by watching, went beyond it.
 The agent alone went above it when the search taught it: a little by expert
 iteration, and $4$ points, against a control, when the search's choices were
 added to the PPO training rather than replacing it
-(\cref{sec:v2-teacher-ppo}); a second round of it added nothing.
+(\cref{sec:v2-teacher-ppo}); a second round of it added nothing, and a
+stronger teacher carried over better without a clearly larger gain.
 
 \begin{figure}[ht]
   \centering
@@ -1059,7 +1123,9 @@ added to the PPO training rather than replacing it
     continued for $15$M steps without a teacher (run~18, final network) and
     with the search as teacher (run~17, at $13$M, $14$M and $15$M,
     \cref{pac:teacher-ppo}), and run~17 continued with a second round of
-    the teacher (run~19, \cref{pac:teacher-round2}); the dashed line is the
+    the teacher (run~19, \cref{pac:teacher-round2}), and run~6 continued
+    with a stronger teacher (run~20, \cref{pac:teacher-round3}; its $13$M
+    and $14$M checkpoints both won $69.3\%$); the dashed line is the
     expert iteration agent.}
   \label{fig:v2-plateau}
 \end{figure}
