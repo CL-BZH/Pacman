@@ -1635,8 +1635,9 @@ positions of run 6's games and a coefficient of 1; a second round on run 17's ga
 nothing, run 19): a stronger teacher (400 simulations, whose corrections a second search repeats
 more often), a smaller coefficient, and a repeated run. A stronger teacher (400 simulations,
 eight times more positions, run 20) carried over better but did not win clearly more (70.3%
-against 69.1%). Next: the fair search on top of the taught network (does a better prior make the
-search stronger than 73%?), with the C++ engine </li>
+against 69.1%). Next: the fair search on top of the taught network (does a better network make the
+search stronger than 73%?), with the C++ engine: `Tools/search_nets.py`,
+`Tools/search_nets_kaggle.ipynb` </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target, lower it when well above) instead of the fixed linear decay (see the course,
 chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with
