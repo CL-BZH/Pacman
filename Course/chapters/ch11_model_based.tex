@@ -37,8 +37,14 @@ learnt from the transitions observed, by supervised learning.
   \end{algorithmic}
 \end{algobox}
 
-Each real transition is reused through the model many times, propagating
-values much faster than with Q-learning alone. \emph{Prioritised sweeping}
+Here the model is a table that remembers, for each pair $(s, a)$ already
+played, the last reward and next state observed (exact for a deterministic
+game; a stochastic game needs a model that stores or samples several
+outcomes). Each real transition is reused through the model many times,
+propagating values much faster than with Q-learning alone: in the corridor
+of \cref{pac:td-corridor}, the reward that needed three episodes to reach
+the first cell reaches it after one episode and a few planning steps.
+\emph{Prioritised sweeping}
 chooses the simulated updates where they matter: when a value changes, the
 predecessors of the state are queued with a priority equal to the size of
 the change they would undergo.
@@ -61,18 +67,35 @@ effect of model errors on values.
 \end{lemma}
 
 \begin{proof}
-  With the matrix notation of \cref{prop:matrix}, $v = r_\pi + \gamma P_\pi
-  v$ and $\hat v = \hat r_\pi + \gamma \hat P_\pi \hat v$, so
+  With the matrix notation of \cref{prop:matrix}, write $v = v^\pi_M$ and
+  $\hat v = v^\pi_{\hat M}$. The Bellman equations are $v = r_\pi + \gamma
+  P_\pi v$ and $\hat v = \hat r_\pi + \gamma \hat P_\pi \hat v$. Subtract
+  them, and add and subtract $\gamma \hat P_\pi v$:
   \begin{equation*}
     v - \hat v = (r_\pi - \hat r_\pi) + \gamma (P_\pi - \hat P_\pi) v +
     \gamma \hat P_\pi (v - \hat v).
   \end{equation*}
-  Each row of $P_\pi - \hat P_\pi$ has $\ell_1$ norm at most
-  $\varepsilon_p$ and $\norm{v}_\infty \leq R_{\max} / (1 - \gamma)$
-  (\cref{prop:return-props}), and $\hat P_\pi$ is stochastic. Taking sup
-  norms, $\norm{v - \hat v}_\infty \leq \varepsilon_r + \gamma
+  Bound each term of the right side in the sup norm.
+  \begin{itemize}
+    \item $r_\pi(s) - \hat r_\pi(s) = \sum_a \pi(a \mid s) (r(s, a) - \hat
+      r(s, a))$, an average of numbers of size at most $\varepsilon_r$, so
+      its size is at most $\varepsilon_r$.
+    \item Row $s$ of $(P_\pi - \hat P_\pi) v$ is $\sum_{s'} (P_\pi(s, s') -
+      \hat P_\pi(s, s')) v(s')$, at most $\sum_{s'} \abs{P_\pi(s, s') - \hat
+      P_\pi(s, s')} \cdot \norm{v}_\infty \le \varepsilon_p\, R_{\max}/(1 -
+      \gamma)$, since the row has $\ell_1$ norm (sum of the absolute
+      values) at most $\varepsilon_p$ (an average over the actions of the
+      hypothesis) and $\norm{v}_\infty \leq R_{\max} / (1 - \gamma)$
+      (\cref{prop:return-props}).
+    \item $\hat P_\pi$ is stochastic, so each row of $\hat P_\pi (v - \hat
+      v)$ is an average of entries of $v - \hat v$, at most $\norm{v - \hat
+      v}_\infty$.
+  \end{itemize}
+  Therefore $\norm{v - \hat v}_\infty \leq \varepsilon_r + \gamma
   \varepsilon_p R_{\max} / (1 - \gamma) + \gamma \norm{v - \hat
-  v}_\infty$; solve.
+  v}_\infty$. Move the last term to the left, $(1 - \gamma) \norm{v - \hat
+  v}_\infty \le \varepsilon_r + \gamma \varepsilon_p R_{\max} / (1 -
+  \gamma)$, and divide by $1 - \gamma$.
 \end{proof}
 
 \begin{intuition}
@@ -113,9 +136,11 @@ play for at most $H$ moves, and score the simulation by
   \label{eq:rollout-return}
   \hat G = \sum_{k=0}^{m-1} \gamma^k R_{k+1} + \gamma^m\, V(S_m),
 \end{equation}
-where $m \leq H + 1$ is the number of moves simulated and $V(S_m) = 0$ if
-the game ended. Averaging $N$ independent simulations gives an estimate
-$\hat q(s, a)$.
+where $m \leq H + 1$ is the number of moves simulated (the move $a$, then at
+most $H$ moves of the rollout policy), the time being counted from $s$,
+$V$ is a value estimate, and $V(S_m) = 0$ if the game ended. This is the
+$n$-step return of \cref{def:nstep} with $n = m$. Averaging $N$ independent
+simulations gives an estimate $\hat q(s, a)$.
 
 \begin{proposition}{What a rollout estimates}{rollout}
   If $V = v_\pi$, then $\E[\hat G] = q_\pi(s, a)$ for every horizon $H$,
@@ -125,10 +150,13 @@ $\hat q(s, a)$.
 \end{proposition}
 
 \begin{proof}
-  $\E[\hat G]$ is $(\T^\pi)^{H} V$ applied after the first move, as in
-  \cref{prop:nstep-error}; with $V = v_\pi$ every application of $\T^\pi$
-  leaves $v_\pi$ unchanged, so $\E[\hat G] = \E[R_1 + \gamma v_\pi(S_1)
-  \mid s, a] = q_\pi(s, a)$. The variance of a mean of $N$ independent
+  After the first move, the simulation is an $H$-step return of $\pi$
+  from $S_1$, whose mean given $S_1$ is $((\T^\pi)^H V)(S_1)$, as in the
+  proof of \cref{prop:nstep-error}. With $V = v_\pi$, every application of
+  $\T^\pi$ leaves $v_\pi$ unchanged ($\T^\pi v_\pi = v_\pi$), so this mean is
+  $v_\pi(S_1)$, and $\E[\hat G] = \E[R_1 + \gamma v_\pi(S_1) \mid S_0 = s,
+  A_0 = a] = q_\pi(s, a)$ by \eqref{eq:q-from-v}. The variance of a mean of
+  $N$ independent
   copies is the variance divided by $N$. The last claim is the policy
   improvement theorem (\cref{thm:pi-improvement}) applied to the policy
   that plays the maximising action in $s$ and follows $\pi$ elsewhere.
@@ -150,7 +178,10 @@ same random numbers. For two estimates $X$ and $Y$,
 \end{equation}
 and simulations that share the ghosts' random draws are positively
 correlated, so their \emph{difference}, which decides the move, is much
-less noisy than each of them.
+less noisy than each of them. For example, if each estimate has standard
+deviation $3$ and their correlation is $0.8$, the difference has variance
+$9 + 9 - 2 \times 0.8 \times 9 = 3.6$, a standard deviation of $1.9$,
+against $\sqrt{18} = 4.2$ for independent simulations.
 
 \subsection{Two ways of choosing the move}
 
@@ -233,19 +264,86 @@ $\hat q(s, a)$.
   \end{algorithmic}
 \end{algobox}
 
-After the simulations, the move played is the most visited action of the
-root. The UCT selection rule (Kocsis and Szepesv\'ari, 2006) treats each
-node as a bandit and applies UCB1 (\cref{def:ucb1}):
+\Cref{fig:mcts-phases} shows the four phases. After the simulations, the
+move played is the most visited action of the root. The UCT selection rule
+(Kocsis and Szepesv\'ari, 2006) treats each node as a bandit and applies
+UCB1 (\cref{def:ucb1}):
 \begin{equation}
   a = \argmax_{a} \left( \hat q(s, a) + c \sqrt{\frac{\ln N(s)}{N(s,
   a)}} \right),
 \end{equation}
-with $N(s) = \sum_a N(s, a)$. Kocsis and Szepesv\'ari proved that, with
+with $N(s) = \sum_a N(s, a)$ the number of simulations through the node and
+$c > 0$ a constant that sets how much to explore. The first term favours
+the moves that have done well so far; the second is large for the moves
+tried rarely compared with their siblings, and grows slowly (like the
+logarithm of $N(s)$) for a move that is not tried, so that every move is
+eventually tried again. Kocsis and Szepesv\'ari proved that, with
 suitable $c$, the probability of choosing a wrong move at the root tends
 to $0$ as the number of simulations grows. In a stochastic game such as
 Pacman, the tree is built over sequences of the agent's moves
 (``open-loop'' MCTS), each simulation replaying the sequence on a fresh
 copy of the game, or the tree also branches on chance outcomes.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[
+      nd/.style={draw, circle, minimum size=0.32cm, inner sep=0pt,
+        fill=white},
+      new/.style={nd, fill=pacgreen!40},
+      path/.style={very thick, thmred},
+      lvl/.style={level distance=0.85cm},
+      ttl/.style={font=\scriptsize\bfseries}]
+    \foreach \dx/\ttl in {0/selection, 3.6/expansion, 7.2/evaluation,
+        10.8/backup} {
+      \begin{scope}[xshift=\dx cm]
+        \node[ttl] at (0, 0.55) {\ttl};
+        \node[nd] (r) at (0, 0) {};
+        \node[nd] (a) at (-0.7, -0.85) {};
+        \node[nd] (b) at (0.7, -0.85) {};
+        \node[nd] (c) at (0.25, -1.7) {};
+        \node[nd] (d) at (1.15, -1.7) {};
+        \node[nd] (e) at (-0.7, -1.7) {};
+        \draw (r) -- (a); \draw (r) -- (b); \draw (b) -- (c);
+        \draw (b) -- (d); \draw (a) -- (e);
+      \end{scope}
+    }
+    % selection: path root -> b -> c
+    \draw[path, ->] (0, -0.15) -- (0.6, -0.72);
+    \draw[path, ->] (0.62, -1.0) -- (0.33, -1.56);
+    % expansion: new child of c
+    \begin{scope}[xshift=3.6cm]
+      \draw[path] (0, 0) -- (0.7, -0.85) -- (0.25, -1.7);
+      \node[new] (n) at (0.25, -2.55) {};
+      \draw (0.25, -1.7) ++(0, -0.16) -- (n);
+    \end{scope}
+    % evaluation: rollout or value network from the new node
+    \begin{scope}[xshift=7.2cm]
+      \node[new] (n) at (0.25, -2.55) {};
+      \draw (0.25, -1.86) -- (n);
+      \draw[decorate, decoration={snake, amplitude=1.5pt, segment
+        length=5pt}, ->] (0.25, -2.72) -- (0.25, -3.5);
+      \node[font=\scriptsize, anchor=west] at (0.4, -3.15) {rollout or
+        $v$};
+    \end{scope}
+    % backup
+    \begin{scope}[xshift=10.8cm]
+      \node[new] (n) at (0.25, -2.55) {};
+      \draw (0.25, -1.86) -- (n);
+      \draw[path, ->] (0.25, -2.4) -- (0.25, -1.88);
+      \draw[path, ->] (0.33, -1.56) -- (0.62, -1.0);
+      \draw[path, ->] (0.6, -0.72) -- (0, -0.15);
+      \node[font=\scriptsize, anchor=west, align=left] at (0.85, -2.5)
+        {update\\ $N$ and $\hat q$};
+    \end{scope}
+  \end{tikzpicture}
+  \caption{One simulation of MCTS. \emph{Selection}: from the root,
+    follow the selection rule down the tree (red). \emph{Expansion}: add
+    a child to the node reached (green). \emph{Evaluation}: estimate the
+    value of the new node, by a rollout or by a value network.
+    \emph{Backup}: add the result to the statistics of every node of the
+    path.}
+  \label{fig:mcts-phases}
+\end{figure}
 
 \begin{intuition}
   MCTS places a bandit at every node of the tree. Moves that look good are
@@ -288,8 +386,13 @@ outputs a prior policy and a value. MCTS uses them through the PUCT rule
   a = \argmax_a \left( \hat q(s, a) + c\, p_a(s) \frac{\sqrt{N(s)}}{1 +
   N(s, a)} \right),
 \end{equation}
-which explores first the moves the network finds promising, and evaluates
-the leaves with $v$ instead of rollouts. The games of self-play provide the
+where $p_a(s)$ is the network's probability of the move $a$ (the
+\emph{prior}) and $c$ a constant. The bonus is proportional to the prior,
+so the search explores first the moves the network finds promising, and it
+decreases as $1 / (1 + N(s, a))$ as the move is tried; the factor
+$\sqrt{N(s)}$ makes the bonus of the rarely tried moves grow as the node is
+visited, so that they are eventually tried. The leaves are evaluated with
+$v$ instead of rollouts. The games of self-play provide the
 training data: the network is trained to predict the visit distribution of
 the search, $\boldsymbol{\pi}_t \propto N(s_t, \cdot)$, and the final
 result $z$ of the game,
@@ -297,6 +400,14 @@ result $z$ of the game,
   \ell(\theta) = (z - v)^2 - \boldsymbol{\pi}_t^\top \log \mathbf{p} + c
   \norm{\theta}^2.
 \end{equation}
+The first term is the squared error of the value head; the second is the
+cross-entropy
+\[
+  -\sum_a \pi_t(a) \log p_a(s_t)
+\]
+between the search's visit distribution and the network's policy,
+smallest when $\mathbf{p} = \boldsymbol{\pi}_t$; the third, a \emph{weight decay}, keeps the parameters
+small.
 The search is a \emph{policy improvement operator}: its visit distribution
 is better than the prior it started from, and training the network on it
 is \emph{expert iteration} (Anthony et al., 2017). The network then makes
@@ -364,9 +475,22 @@ observes (positions, power) and the rules for Pacman himself.
 \begin{proof}
   A move goes towards Pacman either because the ghost chases (probability
   $p$) or because it moves randomly (probability $1 - p$) and picks one of
-  the $m$ cells out of $n$. The moves are independent given $p$, and the
-  posterior is the prior density $\propto p(1 - p)$ times the likelihood.
+  the $m$ cells out of $n$ (probability $m/n$): in total $p + (1 - p) m/n$.
+  A move away from Pacman requires a random move to one of the other $n -
+  m$ cells: probability $(1 - p)(1 - m/n)$. The moves are independent given
+  $p$, so the probability of all the observed moves (the
+  \emph{likelihood}) is the product of these factors. By Bayes' rule, the
+  posterior density of $p$ is proportional to the prior density times the
+  likelihood, and the density of the prior $\mathrm{Beta}(2, 2)$ is $6 p (1
+  - p)$ on $[0, 1]$, proportional to $p (1 - p)$.
 \end{proof}
+
+The prior $\mathrm{Beta}(2, 2)$ is a mild preference for values of $p$
+away from $0$ and $1$, which keeps the estimate sensible after few moves.
+For example, after a single move towards Pacman with $q = 1/2$, the
+posterior is proportional to $p (1 - p) (1 + p)/2$; its maximum, where the
+derivative $1 - 3 p^2$ of $p (1 - p)(1 + p) = p - p^3$ vanishes, is at $p =
+1/\sqrt{3} = 0.58$, a little above the prior's maximum $0.5$.
 
 \begin{intuition}
   A move towards Pacman is evidence that the ghost chases, but weak
@@ -547,9 +671,11 @@ the PUCT rule of AlphaZero, with the PPO agent's policy as prior,
 \begin{equation*}
   \mathrm{score}(a) = \hat q(a) / 35 + 1.5\, p_a \sqrt{N + 1} / (1 + N_a),
 \end{equation*}
-($\hat q = 0$ for an unvisited move; the scale $35$, the penalty for being
-caught, brings the returns to the order of the prior term, without which
-PUCT would almost ignore the prior), and short rollouts: after a new node the
+where $N$ is the number of simulations through the node, $N_a$ those
+through the move $a$, and $p_a$ the agent's probability of $a$ ($\hat q =
+0$ for an unvisited move; the scale $35$, the penalty for being caught,
+brings the returns to the order of the prior term, without which PUCT
+would almost ignore the prior), and short rollouts: after a new node the
 agent plays greedily for $H = 10$ moves, then its value estimates the rest of
 the game. The simulations copy the real game
 (\code{env.clone()}) and move the ghosts with the game's own code, with
@@ -566,7 +692,9 @@ elsewhere the agent plays alone.
     \For{each of the $B$ simulations of the wave}
       \State copy the real game; take the simulation's own random state
       \State descend the tree with PUCT, playing each chosen move on the
-        copy; add a \emph{virtual loss} to each move taken
+        copy; add a \emph{virtual loss} to each move taken (count one more
+        visit and subtract a fixed loss from its total return, until the
+        backup)
       \State stop at a node not yet expanded, or when the game ends
     \EndFor
     \For{$h = 0, \dots, H$} \Comment{one batched network call per step}
@@ -818,10 +946,16 @@ moves, and the divergences add up.
 
 \begin{proof}
   The probability of a trajectory is the product of the probabilities of
-  its steps, so the logarithm of the ratio of the two laws is the sum
-  $\sum_t \ln[p(X_t \mid h_{t-1}) / q(X_t \mid h_{t-1})]$. Taking the
-  expectation under $P$ and conditioning each term on $h_{t-1}$ gives the
-  sum of the expected divergences of the steps. A step whose law is the same
+  its steps, $P_{1:T}(x_{1:T}) = \prod_t p(x_t \mid h_{t-1})$, and likewise
+  for $Q$, so the logarithm of the ratio of the two laws is the sum
+  $\sum_t \ln[p(X_t \mid h_{t-1}) / q(X_t \mid h_{t-1})]$. By the
+  definition of the KL divergence, $\mathrm{KL}(P_{1:T} \,\|\, Q_{1:T})$
+  is the mean of this sum under $P$, that is the sum of the means of its
+  terms. For the term $t$, condition on the history $h_{t-1}$ (tower
+  property): given $h_{t-1}$, $X_t$ is drawn from $p(\cdot \mid h_{t-1})$,
+  and the mean of $\ln[p(X_t \mid h_{t-1}) / q(X_t \mid h_{t-1})]$ is
+  $\mathrm{KL}(P(\cdot \mid h_{t-1}) \,\|\, Q(\cdot \mid h_{t-1}))$; then
+  average over $h_{t-1}$. A step whose law is the same
   in $P$ and $Q$ (a move of the agent) has a zero divergence. This is the
   chain rule of the KL divergence, applied $T - 1$ times (see, e.g.,
   Murphy, \emph{Probabilistic Machine Learning: Advanced Topics},
@@ -868,7 +1002,9 @@ moves, and the divergences add up.
 \end{pacman}
 
 Per move near Pacman, the learnt model is $0.010$ nat from the true rules
-($0.022$ for the estimated model). A simulation (the walk down the tree,
+($0.022$ for the estimated model); a \emph{nat} is the unit of a KL
+divergence computed with the natural logarithm. A simulation (the walk
+down the tree,
 then $10$ moves of the agent) holds some $30$ ghost moves: by
 \cref{prop:kl-chain}, about $0.3$ nat between the simulated futures and the
 real ones, if the simulated boards resemble the real ones. That is not small
@@ -946,7 +1082,9 @@ mean return of each move, and the \emph{regret} of a choice is the return
 lost against the best of them (in game reward units: a lost game costs
 $-35$ and misses the $+30$ of a win); elsewhere every search has the same
 regret. On the same positions, the agent's choices lose $1.21$ more than the
-exact search's ($95\%$ interval $0.67$ to $1.94$, Wilcoxon $p < 0.001$):
+exact search's ($95\%$ interval $0.67$ to $1.94$, Wilcoxon $p < 0.001$;
+the Wilcoxon signed-rank test compares paired differences through their
+ranks, without assuming a normal law):
 the search's gain is clear. The learnt model's choices lose $0.14$ more
 ($-0.14$ to $+0.43$, $p = 0.51$): at most about a third of the search's
 gain, as far as these positions can tell. With $400$ simulations, the
