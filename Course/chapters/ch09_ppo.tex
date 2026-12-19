@@ -288,7 +288,10 @@ policy_loss = -torch.min(
 value_loss = 0.5 * (returns[idx] - values).pow(2).mean()
 loss = (policy_loss + self.value_loss_coef * value_loss
         - self.entropy_coef * entropy)
-\end{lstlisting} Two quantities monitor the
+\end{lstlisting}
+\Cref{app:code} explains how each line of this loss estimates an
+expectation of the formulas above: which levels are summed exactly, which
+are sampled, and what each substitution costs. Two quantities monitor the
 size of the updates; the repository prints both during training.
 
 \begin{proposition}{An estimator of the KL divergence}{kl-estimator}

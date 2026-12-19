@@ -1,0 +1,417 @@
+\chapter{From an expectation to the code}
+\label{app:code}
+
+The objectives and losses of the course are expectations, often nested:
+over the states the policy visits, over the actions it draws in each
+state, over the futures that follow an action. The code computes none of
+them exactly. It replaces each expectation by one of three things: an exact
+sum, an average over the samples it has, or a single sample. This appendix
+says which, for every quantity the repository computes, why the
+substitution is allowed, and what it costs (noise, or bias).
+
+\section{Three substitutions}
+\label{sec:app-substitutions}
+
+Let $X$ be a random variable with mean $\mu = \E[X]$ and variance
+$\sigma^2$. Its \emph{Monte Carlo estimate} from $B$ independent copies
+$X_1, \dots, X_B$ is the sample mean $\bar X = \frac{1}{B} \sum_{i=1}^B
+X_i$. By linearity, $\E[\bar X] = \mu$, and, the copies being
+independent, $\operatorname{Var}(\bar X) = \sigma^2/B$: the estimate is
+unbiased and its standard deviation decreases as $1/\sqrt{B}$.
+
+The quantities of PPO have the form $\E_{S \sim d}\bigl[\E_{A \sim
+\pi(\cdot \mid S)}[f(S, A)]\bigr]$: an outer expectation over the states,
+$d$ being the distribution of the states the policy visits, and an inner
+one over the action drawn in each state (\cref{fig:app-nested}).
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[
+      st/.style={draw, circle, minimum size=0.62cm, inner sep=0pt,
+        font=\scriptsize},
+      act/.style={draw, rectangle, minimum size=0.5cm, inner sep=1pt,
+        font=\scriptsize},
+      sam/.style={very thick, defblue},
+      oth/.style={gray!60},
+      lab/.style={font=\scriptsize, align=left, anchor=west}]
+    % states
+    \node[st, oth] (s1) at (0, 0) {$s$};
+    \node[st, very thick, draw=defblue] (s2) at (2.4, 0) {$S_i$};
+    \node[st, oth] (s3) at (4.8, 0) {$s$};
+    \node (d) at (2.4, 0.95) {$d$};
+    \draw[oth] (d) -- (s1); \draw[sam] (d) -- (s2); \draw[oth] (d) -- (s3);
+    % actions of the sampled state
+    \foreach \x/\a in {-0.2/E, 1.1/N, 2.4/W, 3.7/S, 5.0/stay} {
+      \node[act] (a\a) at (\x, -1.2) {\a};
+    }
+    \foreach \a in {E, N, S, stay} { \draw[oth] (s2) -- (a\a); }
+    \draw[sam] (s2) -- (aW);
+    \node[act, very thick, draw=defblue] at (2.4, -1.2) {W};
+    % futures of the sampled action
+    \node[st, oth] (f1) at (1.4, -2.4) {$s'$};
+    \node[st, very thick, draw=defblue] (f2) at (2.4, -2.4) {$S'_i$};
+    \node[st, oth] (f3) at (3.4, -2.4) {$s'$};
+    \draw[oth] (aW) -- (f1); \draw[sam] (aW) -- (f2); \draw[oth] (aW) -- (f3);
+    \node (dots) at (2.4, -3.2) {$\vdots$};
+    \draw[sam] (f2) -- (dots);
+    \node[font=\scriptsize] at (2.4, -3.75) {$\dots\ V(S_{i+n})$};
+    % explanations on the right
+    \node[lab] at (6.3, 0) {states: sampled (the mini-batch)};
+    \node[lab] at (6.3, -1.2) {actions: an exact sum of $5$ terms\\
+      (entropy, teacher), or the one\\ action played (advantage, $\rho$)};
+    \node[lab] at (6.3, -2.4) {ghosts' moves: the one future\\ played};
+    \node[lab] at (6.3, -3.6) {after the rollout: the critic};
+  \end{tikzpicture}
+  \caption{The nested expectations of PPO. Each level is a random choice:
+    the state (drawn from the distribution $d$ of the visited states), the
+    action (drawn from the policy), the ghosts' moves. The blue path is
+    the one sample the code has for a transition $i$; grey branches are
+    the choices that were not drawn. The trajectory stops where the
+    rollout ends, $n$ steps later, and the critic's value $V(S_{i+n})$
+    stands for the rest.}
+  \label{fig:app-nested}
+\end{figure}
+
+The code treats the levels differently:
+\begin{itemize}
+  \item the \emph{states} are always sampled: the mini-batch holds the
+    states visited by the $16$ environments, and the outer expectation
+    becomes an average over them;
+  \item the \emph{actions} are summed exactly when the quantity only needs
+    the policy's probabilities (the entropy, the teacher's cross-entropy:
+    $5$ terms), and sampled, one per state, when it needs what happened
+    after the action (the advantage);
+  \item the \emph{future} after an action is a single trajectory, cut by
+    the critic's value where it stops.
+\end{itemize}
+
+One sample per inner level is enough for an unbiased estimate of the
+whole, and computing a level exactly when possible can only reduce the
+noise:
+
+\begin{proposition}{Nested expectations from one sample}{app-nested}
+  Let $S \sim d$ and, given $S$, $A \sim \pi(\cdot \mid S)$; let $f$ be a
+  function with $\E[f(S, A)^2] < \infty$ and $g(S) = \E[f(S, A) \mid S] =
+  \sum_a \pi(a \mid S) f(S, a)$.
+  \begin{enumerate}[nosep, label=(\roman*)]
+    \item One draw $(S, A)$ gives an unbiased estimate of the nested
+      expectation: $\E[f(S, A)] = \E_S\bigl[\E_A[f(S, A) \mid S]\bigr]$.
+    \item Summing the inner level exactly does not increase the variance:
+      $\operatorname{Var}(g(S)) = \operatorname{Var}(f(S, A)) -
+      \E\bigl[\operatorname{Var}(f(S, A) \mid S)\bigr] \le
+      \operatorname{Var}(f(S, A))$.
+  \end{enumerate}
+\end{proposition}
+
+\begin{proof}
+  (i) is the tower property of conditional expectation, $\E[f(S, A)] =
+  \E\bigl[\E[f(S, A) \mid S]\bigr]$. (ii) is the law of total variance,
+  $\operatorname{Var}(f) = \E[\operatorname{Var}(f \mid S)] +
+  \operatorname{Var}(\E[f \mid S])$, whose first term is nonnegative.
+\end{proof}
+
+\begin{pacman}{The entropy, exact or from one action}{app-entropy}
+  The entropy bonus of PPO is $\E_S[\mathcal{H}(\pi(\cdot \mid S))]$, with
+  $\mathcal{H}(\pi(\cdot \mid s)) = \E_{A \sim \pi(\cdot \mid s)}[-\log
+  \pi(A \mid s)]$. The code sums the inner level exactly
+  (\code{dist.entropy()}, $5$ terms) and averages it over the states of
+  the mini-batch. On $5911$ states of $20$ games played by run~6 (moves
+  drawn from its policy), the exact entropies have mean $0.385$ and
+  standard deviation $0.458$; the one-sample estimates $-\log \pi(A \mid
+  s)$, with $A$ drawn from the policy, have the same mean ($0.385$) and a
+  standard deviation of $0.767$, a variance $2.8$ times larger. On a
+  mini-batch of $512$ states, if they were independent, the standard
+  deviation of the mean would be $0.458/\sqrt{512} = 0.020$ against
+  $0.767/\sqrt{512} = 0.034$.
+\end{pacman}
+
+\section{A loss whose gradient is the estimate}
+\label{sec:app-surrogate}
+
+The code never computes a gradient formula. It writes a \emph{loss}, a
+number computed from the mini-batch, whose gradient by automatic
+differentiation is the estimate wanted. Two rules make this work.
+
+\paragraph{The gradient of a mean is the mean of the gradients.} For a
+mini-batch $(x_1, \dots, x_B)$ and per-sample losses $\ell_\theta(x_i)$,
+$\nabla_\theta \frac{1}{B} \sum_i \ell_\theta(x_i) = \frac{1}{B} \sum_i
+\nabla_\theta \ell_\theta(x_i)$ (a finite sum). So the gradient of the
+mini-batch loss is the Monte Carlo estimate of the gradient of the
+expected loss, unbiased when the $x_i$ are drawn from the distribution of
+the expectation.
+
+\paragraph{What is not differentiated is a constant.} The policy gradient
+\eqref{eq:pg} with a baseline is $\E[\nabla_\theta \log \pi_\theta(A \mid
+S)\, \hat A]$. The advantage $\hat A$ depends on $\theta$ too (through the
+critic and the rewards that followed), but the theorem holds it fixed.
+The code computes the advantages before the update, as numbers
+(\code{compute\_gae} works on numpy arrays), so that
+\[
+  L(\theta) = -\frac{1}{B} \sum_{i=1}^B \log \pi_\theta(a_i \mid s_i)\,
+  \hat A_i
+  \quad\text{has}\quad
+  \nabla_\theta L(\theta) = -\frac{1}{B} \sum_{i=1}^B \nabla_\theta \log
+  \pi_\theta(a_i \mid s_i)\, \hat A_i,
+\]
+minus the estimate of the policy gradient. DQN's target is a constant in
+the same way: it is computed under \code{torch.no\_grad()}, so that the
+step moves $Q_\theta(s, a)$ towards the target and not the target towards
+$Q_\theta(s, a)$ (the semi-gradient of \eqref{eq:semi-gradient}).
+
+PPO's loss uses the ratio $\rho$ instead of the logarithm. At the start of
+an update, the two give the same gradient:
+
+\begin{proposition}{PPO's first step is a policy gradient step}{app-ppo-grad}
+  Let $\rho_i(\theta) = \pi_\theta(a_i \mid s_i)/\pi_{\theta_{\mathrm{old}}}
+  (a_i \mid s_i)$, the denominators being constants. At $\theta =
+  \theta_{\mathrm{old}}$,
+  \[
+    \nabla_\theta \frac{1}{B} \sum_{i=1}^B \ell^{\mathrm{CLIP}}(\rho_i(\theta),
+    \hat A_i) = \frac{1}{B} \sum_{i=1}^B \nabla_\theta \log
+    \pi_\theta(a_i \mid s_i)\, \hat A_i .
+  \]
+\end{proposition}
+
+\begin{proof}
+  At $\theta_{\mathrm{old}}$, $\rho_i = 1$, which lies inside the interval
+  $(1 - \epsilon, 1 + \epsilon)$. On a neighbourhood of
+  $\theta_{\mathrm{old}}$, $\rho_i$ stays inside it by continuity, so
+  $\mathrm{clip}(\rho_i, 1 - \epsilon, 1 + \epsilon) = \rho_i$ and
+  $\ell^{\mathrm{CLIP}}(\rho_i, \hat A_i) = \rho_i \hat A_i$ there.
+  Therefore $\nabla_\theta \ell^{\mathrm{CLIP}} = \hat A_i \nabla_\theta
+  \rho_i$, and $\nabla_\theta \rho_i = \rho_i \nabla_\theta \log
+  \pi_\theta(a_i \mid s_i)$, which equals $\nabla_\theta \log \pi_\theta(a_i
+  \mid s_i)$ at $\rho_i = 1$.
+\end{proof}
+
+After the first step, $\theta$ differs from $\theta_{\mathrm{old}}$ and the
+next steps follow the clipped surrogate of \cref{def:ppo-clip}; the ratio
+corrects for the actions having been drawn by $\pi_{\theta_{\mathrm{old}}}$
+rather than by the current policy. In the code, the log-probabilities of
+the actions under $\pi_{\theta_{\mathrm{old}}}$ are stored when the actions
+are played (\code{A2C.act}) and the ratio is the exponential of a
+difference of logarithms:
+\begin{lstlisting}[caption={The policy term (\code{algorithms.py},
+  \code{A2C.update})}]
+log_probs = dist.log_prob(actions[idx])          # log pi_theta(a_i | s_i)
+log_ratio = log_probs - old_log_probs[idx]       # old: numbers, no gradient
+ratio = log_ratio.exp()                          # rho_i
+policy_loss = -torch.min(ratio * adv,
+    ratio.clamp(1 - self.clip_eps, 1 + self.clip_eps) * adv).mean()
+\end{lstlisting}
+
+\paragraph{The normalised advantages.} Each mini-batch replaces its
+advantages by $(\hat A_i - m)/(s + 10^{-8})$, where $m$ and $s$ are their
+mean and standard deviation in the mini-batch. Subtracting a constant from
+all the advantages does not change the expected gradient, since
+$\E_{A \sim \pi_\theta(\cdot \mid s)}[\nabla_\theta \log \pi_\theta(A \mid
+s)] = \sum_a \nabla_\theta \pi_\theta(a \mid s) = \nabla_\theta 1 = 0$
+(\cref{prop:baseline}). Here the constant $m$ is computed from the same
+samples, which makes the estimate slightly biased, by an amount that
+vanishes as the mini-batch grows; dividing by $s$ rescales the whole step,
+as a learning rate that depends on the mini-batch would.
+
+\section{The critic: one noisy target per state}
+\label{sec:app-critic}
+
+The critic should predict $v(s)$, an expectation over all the futures from
+$s$. It is trained on one target per visited state, the
+$\lambda$-return $\hat A_i + V_{\mathrm{old}}(s_i)$
+(\cref{prop:gae-props}) of the one future that was played. This is enough
+because a squared loss is minimised by the conditional mean:
+
+\begin{proposition}{Regression on noisy targets}{app-regression}
+  Let $S$ be a random state and $Y$ a random target, with $\E[Y^2] <
+  \infty$. For every function $v$,
+  \[
+    \E\bigl[(Y - v(S))^2\bigr] = \E\bigl[\operatorname{Var}(Y \mid S)\bigr]
+    + \E\bigl[(\E[Y \mid S] - v(S))^2\bigr],
+  \]
+  so the function that minimises the expected squared error is $v(s) =
+  \E[Y \mid S = s]$.
+\end{proposition}
+
+\begin{proof}
+  Write $m(S) = \E[Y \mid S]$ and $Y - v(S) = (Y - m(S)) + (m(S) - v(S))$.
+  Squaring and taking the expectation conditionally on $S$, the cross term
+  is $2\,(m(S) - v(S))\,\E[Y - m(S) \mid S] = 0$, the first square gives
+  $\operatorname{Var}(Y \mid S)$ and the second is a function of $S$.
+  Taking the expectation over $S$ gives the identity. The first term does
+  not depend on $v$, and the second is nonnegative and zero for $v = m$.
+\end{proof}
+
+The noise of a single target only adds the constant $\E[\operatorname{Var}
+(Y \mid S)]$ to the expected loss: the network fits the mean of the
+targets, the noise of the targets averaging out over the many visits of
+similar states. Two things still bias the critic: the $\lambda$-return
+contains the old critic's own values (it is exact only for $\lambda = 1$),
+and the states are those of the current policy, so the critic learns the
+value of a policy that keeps changing.
+
+\paragraph{Where the future is cut.} A trajectory stops for three reasons,
+treated differently. At the \emph{end of a game} the future is empty: the
+value after it is $0$ (\code{not\_done} in \code{compute\_gae}). At the
+\emph{end of the rollout} ($128$ steps), the game goes on: its future is
+replaced by the critic's value of the state reached
+(\code{last\_values}). A game \emph{aborted} after $1000$ moves did not
+end either: its future is also the critic's value, added to the last
+reward, and the game is then marked as ended so that GAE does not reach
+into the next game of the same environment:
+\begin{lstlisting}[caption={An aborted game (\code{pacman\_agents.py},
+  \code{A2C\_PacmanAgent.run\_episodes})}]
+r = reward_shaped * reward_scale
+if truncated:   # not a real end: bootstrap from the value of the state
+    r += gamma * self.A2C.values(obs[np.newaxis])[0]
+buf_rewards[t, env_idx] = r
+buf_dones[t, env_idx] = float(done or truncated)
+\end{lstlisting}
+
+\Cref{fig:app-rollout} shows the three cuts on the rollout of one
+environment.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=1.22cm,
+      stp/.style={draw, minimum width=0.85cm, minimum height=0.5cm,
+        font=\scriptsize, inner sep=1pt}]
+    \foreach \t in {0,...,8} {
+      \node[stp] (b\t) at (\t, 0) {$t = \t$};
+    }
+    \node[stp, dashed] (b9) at (9.3, 0) {$s_{9}$};
+    % weights of the advantage at t = 4
+    \foreach \t/\w in {4/1, 5/{\gamma\lambda}, 6/{(\gamma\lambda)^2},
+        7/{(\gamma\lambda)^3}, 8/{(\gamma\lambda)^4}} {
+      \node[font=\scriptsize, defblue] at (\t, 0.75) {$\w$};
+    }
+    \node[font=\scriptsize, defblue, anchor=east] at (3.55, 0.75)
+      {$\hat A_4$: $\delta_t$ weighted by};
+    % end of a game after t = 2
+    \draw[very thick, thmred] (2.5, -0.4) -- (2.5, 0.3);
+    \node[font=\scriptsize, thmred, align=center] at (2.5, -0.9)
+      {game ends: $V = 0$\\ after it};
+    % end of the rollout
+    \draw[->, thick, algviolet] (8.45, -0.15) -- (b9.west |- 0, -0.15);
+    \node[font=\scriptsize, algviolet, align=center] at (9.0, -0.9)
+      {rollout ends: $V(s_9)$\\ (\code{last\_values})};
+  \end{tikzpicture}
+  \caption{The rollout of one environment, shortened to $9$ steps (the
+    repository plays $128$). A game ends after step $2$ (red): the TD error
+    $\delta_2$ uses a value $0$ after it, and the advantages of steps $0$
+    to $2$ do not reach into the next game. The advantage of step $4$
+    weights the TD errors $\delta_4, \dots, \delta_8$ by $(\gamma
+    \lambda)^k$ (blue), and the last one, $\delta_8$, uses the critic's
+    value of the state $s_9$ reached at the end of the rollout (violet).}
+  \label{fig:app-rollout}
+\end{figure}
+
+\paragraph{DQN's target.} The target $y = \sum_{k=0}^{m-1} \gamma^k r_{t+k}
++ \gamma^m (1 - d)\, Q_{\theta^-}(s_{t+m}, \arg\max_{a'} Q_\theta
+(s_{t+m}, a'))$ ($m = 3$ in the repository, fewer if the game ended) also
+uses one future, sampled from the replay memory. Two differences with the
+critic of PPO: the maximum over noisy estimates is biased upwards
+(\cref{prop:max-bias}), which Double DQN reduces, and the loss is the
+Huber loss, quadratic for errors below $1$ and linear beyond:
+\cref{prop:app-regression} applies only while the errors stay in the
+quadratic part; the large errors count linearly, as in a regression to the
+median, and pull the fit less than a squared error would.
+
+\section{The teacher's term: exact over the actions}
+\label{sec:app-teacher}
+
+The term of \eqref{eq:teacher-loss} sums the inner level exactly: the
+cross-entropy $-\sum_a \pi_i(a) \log p_\theta(a \mid s_i)$ between the
+search's distribution $\boldsymbol{\pi}_i$ and the policy has $5$ terms.
+The states are sampled: each mini-batch draws $256$ stored positions,
+uniformly and with replacement, and weights them ($w_i = 5$ where the
+search overrides the agent, $1$ elsewhere):
+\begin{lstlisting}[caption={The teacher's term (\code{algorithms.py},
+  \code{A2C.update})}]
+j = torch.randint(0, t_targets.shape[0], (t_batch,), device=self.device)
+t_logits, _ = self.a2c_net(t_states[j].float())
+y, w = t_targets[j], t_weights[j]
+ce = -(y * F.log_softmax(t_logits, dim=1)).sum(dim=1)  # exact over actions
+teacher_loss = (ce * w).sum() / w.sum()                # weighted mean
+\end{lstlisting}
+The quantity aimed at is the weighted mean over the $M$ stored positions,
+\[
+  \mu = \frac{\sum_{k=1}^M w_k c_k}{\sum_{k=1}^M w_k},
+\]
+where $c_k$ is the cross-entropy of position $k$. The code divides by the
+weights of the drawn positions, not by their expectation: it is a
+\emph{ratio estimator}.
+
+\begin{proposition}{The weighted mean of a mini-batch}{app-ratio}
+  Let $J_1, \dots, J_B$ be drawn uniformly and independently from $\{1,
+  \dots, M\}$, and $\hat\mu_B = \sum_{i=1}^B w_{J_i} c_{J_i} /
+  \sum_{i=1}^B w_{J_i}$, the weights being positive. Then $\hat\mu_B \to
+  \mu$ almost surely as $B \to \infty$, but $\E[\hat\mu_B] \neq \mu$ in
+  general.
+\end{proposition}
+
+\begin{proof}
+  Dividing the numerator and the denominator by $B$, the law of large
+  numbers gives $\frac{1}{B} \sum_i w_{J_i} c_{J_i} \to \frac{1}{M}
+  \sum_k w_k c_k$ and $\frac{1}{B} \sum_i w_{J_i} \to \frac{1}{M}
+  \sum_k w_k > 0$ almost surely; the ratio of the limits is $\mu$, and the
+  ratio is continuous where the denominator is positive. For the bias, take
+  $M = 2$, $B = 1$: $\hat\mu_1 = c_{J_1}$, so $\E[\hat\mu_1] = (c_1 +
+  c_2)/2$, which differs from $\mu = (w_1 c_1 + w_2 c_2)/(w_1 + w_2)$ when
+  $w_1 \neq w_2$ and $c_1 \neq c_2$.
+\end{proof}
+
+With $B = 256$, the bias is small; it changes the weights a little, not
+the direction of the pull.
+
+\section{The search: averages of single simulations}
+\label{sec:app-search}
+
+The search estimates, for each move $a$ of the root, the expected return
+of playing it: an expectation over the ghosts' random moves and over what
+Pacman does next. Each simulation draws one sample of everything: one
+sequence of ghosts' moves (each simulation has its own random stream),
+Pacman's moves chosen by the tree then by the
+network, and the network's value at the horizon. Its return $G$ is one
+sample, and $Q(a) = W(a)/N(a)$ is the average of the $N(a)$ returns of the
+simulations through $a$.
+
+If the moves below $a$ were fixed, the $N(a)$ returns would be independent
+samples of the same law, and $Q(a)$ an unbiased estimate of its mean with
+standard deviation $\sigma/\sqrt{N(a)}$ (\cref{sec:app-substitutions}).
+They are not: the tree's choices below $a$ change from one simulation to
+the next as the statistics improve, so $Q(a)$ averages the returns of a
+sequence of improving plans. Two further approximations: the value at the
+horizon is the critic's estimate, with its bias; and the tree holds only
+Pacman's moves, so a node averages over all the ghosts' moves that led to
+it, and estimates the return of a fixed sequence of moves rather than of a
+player who reacts to where the ghosts went. The visit counts that serve as
+the teacher's targets, $N(a)/\sum_b N(b)$, are noisy too: two searches of
+the same position disagree on about a third of the moves where the first
+overrides the agent (\cref{pac:planner-agreement}).
+
+\section{Summary}
+\label{sec:app-code-summary}
+
+\begin{center}
+  \small
+  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.3cm}
+      >{\raggedright\arraybackslash}p{2.3cm}
+      >{\raggedright\arraybackslash}p{2.8cm}
+      >{\raggedright\arraybackslash}p{3.3cm}@{}}
+    \toprule
+    Quantity & States & Actions & Future \\
+    \midrule
+    policy gradient, PPO's $\ell^{\mathrm{CLIP}}$ & mini-batch &
+      the one played & one trajectory (GAE) \\
+    critic's loss & mini-batch & the one played & one trajectory
+      ($\lambda$-return) \\
+    entropy bonus & mini-batch & exact ($5$ terms) & none \\
+    KL estimate $(\rho - 1) - \log\rho$ & mini-batch & the one played
+      & none \\
+    teacher's term & $256$ drawn positions & exact ($5$ terms) & none \\
+    DQN's target & replay mini-batch & the one played & $3$ steps, then
+      $Q_{\theta^-}$ \\
+    search's $Q(a)$ & one (the root) & tree, then network & one
+      simulation each \\
+    \bottomrule
+  \end{tabular}
+\end{center}
