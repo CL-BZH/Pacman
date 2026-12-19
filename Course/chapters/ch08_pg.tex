@@ -3,7 +3,11 @@
 
 Value-based methods learn $q_\star$ and act greedily. Policy-based methods
 take the other road: they parametrise the policy itself, $\pi_\theta(a \mid
-s)$, and improve it by gradient ascent on the expected return. Combined
+s)$, a function with parameters $\theta$ (the weights of a network) that
+gives the probability of each action in each state, and improve it by
+\emph{gradient ascent} on the expected return: they compute the gradient
+of the expected return with respect to $\theta$, and move $\theta$ a little
+in that direction, which increases the expected return. Combined
 with a learnt value function (the \emph{critic}) that reduces the variance
 of the gradient estimates, this gives the actor-critic methods, A2C and its
 successor PPO (\cref{ch:ppo}), which produced the best agent of the
@@ -14,14 +18,24 @@ repository.
 The agents of the repository use a \emph{softmax policy}: a network outputs
 one score (\emph{logit}) $z_\theta(s, a)$ per action, and
 \begin{equation}
+  \label{eq:softmax}
   \pi_\theta(a \mid s) = \frac{\exp z_\theta(s, a)}{\sum_{b}
   \exp z_\theta(s, b)}.
 \end{equation}
-Compared with an $\varepsilon$-greedy policy, a softmax policy changes
+The exponentials make all the probabilities positive, and the division
+makes them sum to $1$. Only the differences between logits matter (adding
+the same number to all of them multiplies the numerator and the denominator
+by the same factor), and a larger logit gives a larger probability. For
+example, the logits $(2, 1, 0, 0, 0)$ for the five moves give the
+probabilities $(0.564, 0.207, 0.076, 0.076, 0.076)$. Compared with an
+$\varepsilon$-greedy policy, a softmax policy changes
 smoothly with $\theta$, can represent any stochastic policy that gives every
 action a positive probability (deterministic ones only as limits), and
 explores
 by itself in the states where it is uncertain.
+
+The gradient of $\log \pi_\theta(a \mid s)$ will appear in every formula
+of this chapter; it is called the \emph{score} of the action $a$.
 
 \begin{proposition}{Score of a softmax policy}{softmax-score}
   The gradient of $\log \pi_\theta(a \mid s)$ with respect to the logits
@@ -30,22 +44,35 @@ by itself in the states where it is uncertain.
 \end{proposition}
 
 \begin{proof}
-  $\log \pi_\theta(a \mid s) = z(s, a) - \log \sum_b \exp z(s, b)$, whose
-  derivative with respect to $z(s, c)$ is $\ind[c = a] - \exp z(s,
-  c) / \sum_b \exp z(s, b) = \ind[c = a] - \pi_\theta(c \mid s)$.
+  Taking the logarithm of \eqref{eq:softmax}, $\log \pi_\theta(a \mid s) =
+  z(s, a) - \log \sum_b \exp z(s, b)$. Differentiate with respect to one
+  logit $z(s, c)$. The first term gives $\ind[c = a]$ ($1$ if $c = a$, $0$
+  otherwise). For the second, by the chain rule, the derivative of $\log
+  u$ is $u'/u$, and the derivative of $\sum_b \exp z(s, b)$ with respect
+  to $z(s, c)$ is $\exp z(s, c)$; so the second term gives $-\exp z(s, c)
+  / \sum_b \exp z(s, b) = -\pi_\theta(c \mid s)$. Together, the derivative
+  is $\ind[c = a] - \pi_\theta(c \mid s)$.
 \end{proof}
 
-Increasing $\log \pi_\theta(a \mid s)$ thus raises the logit of $a$ and
-lowers the others in proportion to their probabilities.
+With the probabilities of the example above, the score of the second
+move is $(0, 1, 0, 0, 0) - (0.564, 0.207, 0.076, 0.076, 0.076) = (-0.564,
+0.793, -0.076, -0.076, -0.076)$. A step along the score of $a$ thus raises
+the logit of $a$, by $1 - \pi_\theta(a \mid s)$, and lowers each other
+logit in proportion to its probability: the more probable the action
+already is, the smaller the push. The gradient with respect to the
+network's parameters $\theta$ follows by the chain rule, through the
+logits; automatic differentiation computes it.
 
 \section{The policy gradient theorem}
 
-We maximise the expected return from the initial state distribution
-$\mu$,
+We maximise the expected return of a game, from a starting state drawn from
+the initial state distribution $\mu$:
 \begin{equation}
   J(\theta) = \E_{\pi_\theta}\left[G_0\right]
   = \sum_s \mu(s)\, v_{\pi_\theta}(s).
 \end{equation}
+Gradient ascent needs $\nabla_\theta J(\theta)$, the vector of the
+derivatives of $J$ with respect to each parameter.
 The difficulty is that $\theta$ influences the distribution of the
 trajectories, through the actions, and the dynamics $p$ that also shape it
 are unknown. The policy gradient theorem shows that the gradient
@@ -69,24 +96,39 @@ after the proof.
 \end{theorem}
 
 \begin{proof}
+  We assume finitely many states and rewards, so that there are finitely
+  many trajectories of length $H$.
+
   \emph{Step 1 (likelihood ratio).} A trajectory $\tau = (s_0, a_0, r_1,
   \dots, s_H)$ has probability
   \begin{equation*}
     P_\theta(\tau) = \mu(s_0) \prod_{t=0}^{H-1} \pi_\theta(a_t \mid s_t)\,
     p(s_{t+1}, r_{t+1} \mid s_t, a_t),
   \end{equation*}
-  and $G_0(\tau) = \sum_{t} \gamma^t r_{t+1}$ does not depend on $\theta$.
-  There are finitely many trajectories, so we may differentiate under the
-  sum: using $\nabla P = P \nabla \log P$ where $P > 0$,
+  and $G_0(\tau) = \sum_{t} \gamma^t r_{t+1}$, the return of the
+  trajectory, does not depend on $\theta$. So $J(\theta)$ is the finite
+  sum $\sum_\tau P_\theta(\tau)\, G_0(\tau)$, which we may differentiate
+  term by term: $\nabla_\theta J = \sum_\tau G_0(\tau)\, \nabla_\theta
+  P_\theta(\tau)$. Where $P_\theta(\tau) > 0$, the derivative of the
+  logarithm gives $\nabla_\theta \log P_\theta(\tau) = \nabla_\theta
+  P_\theta(\tau) / P_\theta(\tau)$, that is $\nabla_\theta P_\theta(\tau) =
+  P_\theta(\tau)\, \nabla_\theta \log P_\theta(\tau)$ (the
+  \emph{likelihood ratio} trick; the trajectories of probability $0$ have a
+  zero gradient, since a probability $0$ is a minimum). Therefore
   \begin{equation*}
-    \nabla_\theta J = \sum_\tau G_0(\tau)\, \nabla_\theta P_\theta(\tau)
+    \nabla_\theta J = \sum_\tau P_\theta(\tau)\, G_0(\tau)\,
+    \nabla_\theta \log P_\theta(\tau)
     = \E_{\pi_\theta}\left[ G_0\, \nabla_\theta \log P_\theta(\tau)
-    \right]
-    = \E_{\pi_\theta}\left[ G_0 \sum_{t=0}^{H-1} \nabla_\theta \log
-    \pi_\theta(A_t \mid S_t) \right],
+    \right] .
   \end{equation*}
-  because $\mu$ and $p$ do not depend on $\theta$ and disappear from the
-  gradient of the logarithm.
+  The logarithm turns the product into a sum, $\log P_\theta(\tau) = \log
+  \mu(s_0) + \sum_t \log \pi_\theta(a_t \mid s_t) + \sum_t \log p(s_{t+1},
+  r_{t+1} \mid s_t, a_t)$, and $\mu$ and $p$ do not depend on $\theta$, so
+  their terms have zero gradient:
+  \begin{equation*}
+    \nabla_\theta J = \E_{\pi_\theta}\left[ G_0 \sum_{t=0}^{H-1}
+    \nabla_\theta \log \pi_\theta(A_t \mid S_t) \right] .
+  \end{equation*}
 
   \emph{Step 2 (causality).} Write $\psi_t = \nabla_\theta \log
   \pi_\theta(A_t \mid S_t)$ and $H_t = (S_0, A_0, R_1, \dots, S_t)$ for the
@@ -97,15 +139,29 @@ after the proof.
     S_t)\, \nabla_\theta \log \pi_\theta(a \mid S_t) = \nabla_\theta \sum_a
     \pi_\theta(a \mid S_t) = \nabla_\theta 1 = 0.
   \end{equation*}
-  Hence $\E[R_k \psi_t] = \E[R_k\, \E[\psi_t \mid H_t]] = 0$ for
-  $k \leq t$: an action cannot influence the
-  rewards received before it. Removing these terms from $G_0 \psi_t$ leaves
-  $\sum_{k > t} \gamma^{k-1} R_k\, \psi_t = \gamma^t G_t\, \psi_t$, which
-  proves the first equality.
+  Hence, for $k \leq t$, since $R_k$ is known given $H_t$, the tower
+  property gives $\E[R_k \psi_t] = \E[R_k\, \E[\psi_t \mid H_t]] = 0$: an
+  action cannot influence the rewards received before it. Write $G_0 =
+  \sum_{k \ge 1} \gamma^{k-1} R_k$. In $\E[G_0 \psi_t]$, the terms with $k
+  \le t$ vanish, and what remains is
+  \[
+    \E\Bigl[\sum_{k > t} \gamma^{k-1} R_k\, \psi_t\Bigr] = \E\Bigl[\gamma^t
+    \sum_{k > t} \gamma^{k-1-t} R_k\, \psi_t\Bigr] = \E\left[\gamma^t
+    G_t\, \psi_t\right],
+  \]
+  since $G_t = R_{t+1} + \gamma R_{t+2} + \cdots = \sum_{k > t}
+  \gamma^{k-1-t} R_k$. Summing over $t$ proves the first equality.
 
-  \emph{Step 3 (conditioning).} Given $(S_t, A_t)$, $\psi_t$ is fixed and,
-  by the Markov property, $\E[G_t \mid S_0, A_0, \dots, S_t, A_t] =
-  q_{\pi_\theta}(S_t, A_t)$. The tower property gives the second equality.
+  \emph{Step 3 (conditioning).} Given the history up to $(S_t, A_t)$,
+  $\psi_t$ is known and, by the Markov property, the mean of the future
+  return depends only on $(S_t, A_t)$: $\E[G_t \mid S_0, A_0, \dots, S_t,
+  A_t] = q_{\pi_\theta}(S_t, A_t)$. By the tower property,
+  \[
+    \E[\gamma^t G_t\, \psi_t] = \E\bigl[\gamma^t \psi_t\, \E[G_t \mid S_0,
+    A_0, \dots, S_t, A_t]\bigr] = \E\bigl[\gamma^t \psi_t\,
+    q_{\pi_\theta}(S_t, A_t)\bigr],
+  \]
+  which gives the second equality.
 \end{proof}
 
 \begin{remark}{Aborted games}{pg-truncation}
@@ -142,9 +198,33 @@ after the proof.
 \end{remark}
 
 The simplest algorithm built on \eqref{eq:pg} is REINFORCE (Williams,
-1992): play episodes and take the step $\theta \gets \theta + \alpha \sum_t
-\psi_t G_t$. It is unbiased but very noisy, since each $G_t$ is a Monte
-Carlo return.
+1992): play an episode, and take the step $\theta \gets \theta + \alpha
+\sum_t \psi_t G_t$ (without the factor $\gamma^t$). By the theorem, the
+mean of this step is $\alpha$ times the gradient: it is a stochastic
+gradient ascent step. It is unbiased but very noisy, since each $G_t$ is a
+Monte Carlo return.
+
+\begin{pacman}{A fork with two exits}{pg-fork}
+  At a fork, Pacman can go east, with return $11$, or west, with return
+  $10$ (no randomness after the choice; one decision, so $G_0$ is the
+  return). The policy is a softmax with the logits $(\theta, 0)$, so
+  $\pi(\text{E}) = \sigma(\theta) = 1/(1 + e^{-\theta})$ and $J(\theta) =
+  11 \sigma(\theta) + 10 (1 - \sigma(\theta)) = 10 + \sigma(\theta)$. Its
+  derivative is $J'(\theta) = \sigma(\theta)(1 - \sigma(\theta))$, using
+  $\sigma' = \sigma (1 - \sigma)$. By \cref{prop:softmax-score}, the
+  derivative of $\log \pi(a)$ with respect to $\theta$ (the logit of east)
+  is $1 - \sigma$ if $a = \text{E}$ and $-\sigma$ if $a = \text{W}$. The
+  formula of the theorem gives
+  \[
+    \sigma \cdot (1 - \sigma) \cdot 11 + (1 - \sigma) \cdot (-\sigma) \cdot
+    10 = \sigma (1 - \sigma),
+  \]
+  the derivative of $J$, as it should. At $\theta = 0$ ($\sigma = 0.5$), a
+  single REINFORCE sample is $0.5 \times 11 = 5.5$ if Pacman went east and
+  $-0.5 \times 10 = -5$ if he went west: its mean is the true gradient
+  $0.25$, but each sample is about $20$ times larger, and half of them
+  even point the wrong way (\cref{fig:pg-fork}).
+\end{pacman}
 
 \section{Baselines and advantages}
 
@@ -157,8 +237,17 @@ Carlo return.
 \end{proposition}
 
 \begin{proof}
-  Conditionally on $S_t$, $b(S_t)$ is a constant and
-  $\E[\psi_t \mid S_t] = 0$ (step 2 of the previous proof).
+  Given $S_t$, $b(S_t)$ is a constant, and the mean of the score is zero:
+  as in step 2 of the previous proof,
+  \[
+    \E[\psi_t \mid S_t = s] = \sum_a \pi_\theta(a \mid s)\,
+    \frac{\nabla_\theta \pi_\theta(a \mid s)}{\pi_\theta(a \mid s)} =
+    \nabla_\theta \sum_a \pi_\theta(a \mid s) = \nabla_\theta 1 = 0 .
+  \]
+  So $\E[\psi_t\, b(S_t)] = \E\bigl[b(S_t)\, \E[\psi_t \mid S_t]\bigr] = 0$
+  by the tower property, and subtracting $b(S_t)$ from $G_t$ (or from
+  $q_{\pi_\theta}$) subtracts $\gamma^t \E[\psi_t\, b(S_t)] = 0$ from each
+  term of \eqref{eq:pg}.
 \end{proof}
 
 A baseline does not change the expected gradient but can greatly reduce
@@ -173,6 +262,56 @@ actions that did better than expected and decreases the others. The
 advantage of an action is often much smaller than its value: in Pacman, the
 value of a state may be $100$, while the difference between going east and
 going west is a few points.
+
+In the fork of \cref{pac:pg-fork}, take the baseline $b = 10.5$, the value
+of the state at $\theta = 0$. The sample becomes $0.5 \times (11 - 10.5) =
+0.25$ if Pacman went east, and $-0.5 \times (10 - 10.5) = 0.25$ if he went
+west: every sample is now exactly the gradient, and the noise has
+disappeared (\cref{fig:pg-fork}). In general the noise does not disappear, but it is much
+reduced.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}
+    % the fork
+    \draw[line width=7pt, gray!30] (-1.3, 0) -- (1.3, 0);
+    \draw[line width=7pt, gray!30] (0, 0) -- (0, -1.0);
+    \fill[yellow!85!orange] (0, -0.75) circle (0.17);
+    \node[font=\scriptsize, anchor=east] at (-1.4, 0) {W: return $10$};
+    \node[font=\scriptsize, anchor=west] at (1.4, 0) {E: return $11$};
+    \node[font=\scriptsize] at (0, -1.4) {$\pi(\text{E}) = \pi(\text{W})
+      = 0.5$};
+    % the samples
+    \begin{scope}[xshift=8.3cm, yshift=-1.1cm, x=0.4cm]
+      \draw[->] (-6.2, 0) -- (6.8, 0) node[right, font=\scriptsize]
+        {sample};
+      \foreach \x in {-5, 0, 5} {
+        \draw (\x, 0.08) -- (\x, -0.08) node[below, font=\tiny] {$\x$};
+      }
+      \draw[densely dashed, pacgreen] (0.25, 0) -- (0.25, 1.75);
+      \node[font=\scriptsize, pacgreen, anchor=south] at (0.25, 1.75)
+        {gradient $0.25$};
+      % row 1: no baseline
+      \node[font=\scriptsize, thmred, anchor=east] at (-6.4, 1.15) {no
+        baseline};
+      \fill[thmred] (5.5, 1.15) circle (2.2pt) node[right,
+        font=\scriptsize] {E};
+      \fill[thmred] (-5, 1.15) circle (2.2pt) node[right,
+        font=\scriptsize] {W};
+      % row 2: baseline
+      \node[font=\scriptsize, defblue, anchor=east] at (-6.4, 0.5)
+        {baseline $10.5$};
+      \fill[defblue] (0.25, 0.5) circle (2.2pt) node[right,
+        font=\scriptsize] {E and W};
+    \end{scope}
+  \end{tikzpicture}
+  \caption{The fork of \cref{pac:pg-fork} at $\theta = 0$. Without a
+    baseline, a REINFORCE sample is $5.5$ (east) or $-5$ (west), each with
+    probability $0.5$: the mean is the gradient $0.25$, but the samples are
+    far from it (red). With the baseline $10.5$, both samples equal $0.25$
+    (blue).}
+  \label{fig:pg-fork}
+\end{figure}
 
 \begin{intuition}
   Without a baseline, an action is judged by its absolute outcome: if all
@@ -198,7 +337,10 @@ policy (the \emph{actor}), and uses it to estimate the advantages.
 
 \begin{proof}
   By \eqref{eq:q-from-v}, $\E_\pi[R_{t+1} + \gamma v_\pi(S_{t+1}) \mid S_t
-  = s, A_t = a] = q_\pi(s, a)$; subtract $v_\pi(s)$.
+  = s, A_t = a] = r(s, a) + \gamma \sum_{s'} p(s' \mid s, a)\, v_\pi(s') =
+  q_\pi(s, a)$. The term $v_\pi(S_t) = v_\pi(s)$ is a constant given $S_t =
+  s$, so $\E_\pi[\delta_t \mid S_t = s, A_t = a] = q_\pi(s, a) - v_\pi(s) =
+  A_\pi(s, a)$.
 \end{proof}
 
 \begin{intuition}
@@ -213,8 +355,10 @@ With the critic $V_w$ instead of $v_\pi$, $\delta_t$ is a biased but
 low-variance estimate of the advantage. Monte Carlo advantages $G_t -
 V_w(S_t)$ are not unbiased estimates of $A_\pi$ either (unless $V_w =
 v_\pi$), but the policy gradient they give is unbiased, since $V_w$ acts as
-a baseline (\cref{prop:baseline}); they are noisy. The generalised
-advantage estimator interpolates between the two.
+a baseline (\cref{prop:baseline}); they are noisy. This is the bias and
+variance trade-off of \cref{sec:nstep}, now for advantages, and the
+generalised advantage estimator interpolates between the two in the same
+way as the $\lambda$-return.
 
 \subsection{Generalised advantage estimation}
 
@@ -228,8 +372,9 @@ advantage estimator interpolates between the two.
     \delta_{t+l},
   \end{equation}
   where the sum stops at the end of the episode. It satisfies the recursion
-  $\hat A_t^\lambda = \delta_t + \gamma \lambda\, \hat A_{t+1}^\lambda$, used
-  to compute it backwards along a trajectory.
+  $\hat A_t^\lambda = \delta_t + \gamma \lambda\, \hat A_{t+1}^\lambda$
+  (take the term $l = 0$ out of the sum, and factor $\gamma \lambda$ out of
+  the others), used to compute it backwards along a trajectory.
 \end{definition}
 
 \begin{proposition}{GAE interpolates between TD and Monte Carlo}{gae-props}
@@ -284,6 +429,13 @@ rewards). The repository uses $\lambda = 0.95$, and the critic is trained
 towards the targets $\hat A_t^\lambda + V(S_t)$, i.e.\ the
 $\lambda$-returns.
 
+The listing below computes the advantages of a whole \emph{rollout}: each
+of the parallel games has been played for \code{n\_steps} steps, and the
+arrays hold one row per step and one column per game. A game that ends
+during the rollout is restarted at once, so a column can contain the end
+of one game and the start of the next; the factor \code{not\_done} stops
+the recursion at the end of a game. \Cref{fig:app-rollout}
+(appendix~\ref{app:code}) draws these cuts.
 \begin{lstlisting}[caption={GAE by the backward recursion
   (\code{algorithms.py}, \code{A2C.compute\_gae})}]
 # rewards, values, dones: arrays [n_steps, n_envs]; dones[t] = 1 if the
@@ -327,8 +479,15 @@ network):
 \end{proposition}
 
 \begin{proof}
-  $\log \pi(a) = -\frac{(a - \mu)^2}{2 e^{2\eta}} - \eta - \frac{1}{2}
-  \log(2\pi)$; differentiate with respect to $\mu$ and $\eta$.
+  The density of the normal law is $\pi(a) = \frac{1}{\sigma \sqrt{2\pi}}
+  \exp\bigl(-\frac{(a - \mu)^2}{2 \sigma^2}\bigr)$; with $\sigma = e^\eta$,
+  \[
+    \log \pi(a) = -\frac{(a - \mu)^2}{2} e^{-2\eta} - \eta - \frac{1}{2}
+    \log(2\pi) .
+  \]
+  The derivative with respect to $\mu$ is $(a - \mu) e^{-2\eta} = (a -
+  \mu)/\sigma^2$. The derivative with respect to $\eta$ is $-\frac{(a -
+  \mu)^2}{2} \cdot (-2) e^{-2\eta} - 1 = (a - \mu)^2/\sigma^2 - 1$.
 \end{proof}
 
 An action better than expected ($\hat A > 0$) moves the mean towards it;
@@ -344,7 +503,10 @@ Euclidean distance between \emph{parameters}, which has no meaning for the
 \emph{policies}: rescaling a parameter changes the gradient, and a small
 change of a parameter can change the policy a lot in some states and not at
 all in others. The natural gradient measures steps by the change of the
-policy itself, with the KL divergence.
+policy itself, with the KL divergence of \cref{def:kl}: for two
+distributions $P$ and $Q$ over the actions, $\mathrm{KL}(P \,\|\, Q) =
+\sum_a P(a) \log(P(a)/Q(a))$, which is $0$ when $P = Q$ and positive
+otherwise.
 
 \begin{definition}{Fisher information matrix}{fisher}
   For a policy $\pi_\theta$ and a state distribution $d$,
@@ -363,17 +525,42 @@ policy itself, with the KL divergence.
 \end{proposition}
 
 \begin{proof}
-  Fix $s$ and write $\pi_\theta(a)$ for $\pi_\theta(a \mid s)$. The function
-  $\theta' \mapsto \mathrm{KL}(\pi_\theta \| \pi_{\theta'}) = \sum_a
-  \pi_\theta(a) (\log \pi_\theta(a) - \log \pi_{\theta'}(a))$ vanishes
-  at $\theta' = \theta$. Its gradient there is $-\sum_a \pi_\theta(a)
-  \nabla \log \pi_\theta(a) = -\nabla \sum_a \pi_\theta(a) = 0$. Its
-  Hessian is $-\sum_a \pi_\theta(a) \nabla^2 \log \pi_\theta(a)$, and
-  differentiating $\sum_a \pi_\theta(a) \nabla \log \pi_\theta(a) = 0$
-  once more gives $\sum_a \pi_\theta(a) \left( \nabla^2 \log
-  \pi_\theta(a) + \nabla \log \pi_\theta(a) \nabla \log
-  \pi_\theta(a)^\top \right) = 0$: the Hessian is the Fisher matrix of
-  state $s$. Average over $s$ and apply Taylor's theorem.
+  Fix $s$ and write $\pi_\theta(a)$ for $\pi_\theta(a \mid s)$. Consider,
+  as a function of $\theta'$ with $\theta$ fixed,
+  \[
+    k(\theta') = \mathrm{KL}(\pi_\theta \,\|\, \pi_{\theta'}) = \sum_a
+    \pi_\theta(a) \bigl(\log \pi_\theta(a) - \log \pi_{\theta'}(a)\bigr).
+  \]
+  By Taylor's theorem at $\theta' = \theta$, $k(\theta + \Delta) =
+  k(\theta) + \nabla k(\theta)^\top \Delta + \frac{1}{2} \Delta^\top
+  \nabla^2 k(\theta) \Delta + O(\norm{\Delta}^3)$, where $\nabla^2 k$ is
+  the Hessian, the matrix of second derivatives. We compute the three
+  terms.
+  \begin{itemize}
+    \item $k(\theta) = 0$: the two distributions are equal.
+    \item Only the term $-\log \pi_{\theta'}(a)$ depends on $\theta'$, so
+      \[
+        \nabla k(\theta) = -\sum_a \pi_\theta(a) \nabla \log \pi_\theta(a)
+        = -\sum_a \nabla \pi_\theta(a) = -\nabla \sum_a \pi_\theta(a) =
+        -\nabla 1 = 0 .
+      \]
+    \item $\nabla^2 k(\theta) = -\sum_a \pi_\theta(a) \nabla^2 \log
+      \pi_\theta(a)$. To relate it to the scores, differentiate the identity
+      $\sum_a \pi_\theta(a) \nabla \log \pi_\theta(a) = 0$ (just shown,
+      valid for every $\theta$) once more, with the product rule and
+      $\nabla \pi_\theta = \pi_\theta \nabla \log \pi_\theta$:
+      \[
+        \sum_a \pi_\theta(a) \left( \nabla^2 \log \pi_\theta(a) + \nabla
+        \log \pi_\theta(a)\, \nabla \log \pi_\theta(a)^\top \right) = 0 .
+      \]
+      So $\nabla^2 k(\theta) = \sum_a \pi_\theta(a) \nabla \log
+      \pi_\theta(a)\, \nabla \log \pi_\theta(a)^\top$, the Fisher matrix of
+      the state $s$.
+  \end{itemize}
+  Therefore $k(\theta + \Delta) = \frac{1}{2} \Delta^\top F_s \Delta +
+  O(\norm{\Delta}^3)$, with $F_s$ the Fisher matrix of $s$. Averaging over
+  $s \sim d$ gives $F(\theta)$ (with finitely many states and actions,
+  the constants in the $O$ can be taken uniform).
 \end{proof}
 
 \begin{proposition}{Natural gradient direction}{natural-gradient}
@@ -387,10 +574,18 @@ policy itself, with the KL divergence.
 \end{proposition}
 
 \begin{proof}
-  With $u = F^{1/2} \Delta$ the problem is to maximise $(F^{-1/2} g)^\top u$
-  subject to $\norm{u}^2 \leq 2 \delta$. By Cauchy--Schwarz the maximiser is
-  $u$ colinear with $F^{-1/2} g$ and of norm $\sqrt{2 \delta}$, i.e.\
-  $\Delta = F^{-1/2} u \propto F^{-1} g$, with the stated scaling.
+  A positive definite symmetric matrix $F$ has a positive definite square
+  root $F^{1/2}$ (diagonalise $F$ and take the square roots of its
+  eigenvalues), with $F^{1/2} F^{1/2} = F$. Change variables to $u =
+  F^{1/2} \Delta$. Then $\Delta^\top F \Delta = \norm{u}^2$ and $g^\top
+  \Delta = g^\top F^{-1/2} u = (F^{-1/2} g)^\top u$. The problem becomes:
+  maximise $(F^{-1/2} g)^\top u$ subject to $\norm{u}^2 \leq 2 \delta$. By
+  the Cauchy--Schwarz inequality, $(F^{-1/2} g)^\top u \le \norm{F^{-1/2}
+  g}\, \norm{u}$, with equality when $u$ points in the direction of
+  $F^{-1/2} g$; the maximum is therefore reached for $u = \sqrt{2 \delta}\,
+  F^{-1/2} g / \norm{F^{-1/2} g}$. Going back, $\Delta = F^{-1/2} u =
+  \sqrt{2 \delta}\, F^{-1} g / \norm{F^{-1/2} g}$, and $\norm{F^{-1/2} g}^2
+  = g^\top F^{-1} g$, which is the formula.
 \end{proof}
 
 \begin{intuition}
@@ -435,9 +630,28 @@ one update on the $N n$ collected transitions.
   \end{algorithmic}
 \end{algobox}
 
-The last term is an \emph{entropy bonus}: $\bar{\mathcal{H}}$ is the
-average entropy $-\sum_a \pi_\theta(a \mid s_t) \log \pi_\theta(a \mid s_t)$
-of the policy over the batch. It keeps the policy from becoming
+The loss has three terms, minimised together by one gradient step.
+\begin{itemize}
+  \item The \emph{policy term} is the loss of \cref{sec:app-surrogate}
+    (appendix~\ref{app:code}): with the advantages $\hat A_t$ held
+    constant, its gradient is minus the estimate of the policy gradient,
+    with the advantages in place of the returns.
+  \item The \emph{value term} trains the critic $V_w$ towards the
+    $\lambda$-returns $\hat A_t + V_{w, \text{old}}(s_t)$
+    (\cref{prop:gae-props}~(iii)), where $V_{w, \text{old}}$ is the value
+    computed when the transitions were played; $c_v$ weighs it against the
+    policy term.
+  \item The last term is an \emph{entropy bonus}: $\bar{\mathcal{H}}$ is
+    the average entropy $-\sum_a \pi_\theta(a \mid s_t) \log \pi_\theta(a
+    \mid s_t)$ of the policy over the batch, with the weight $c_e$.
+\end{itemize}
+Normalising the advantages (subtracting their mean over the batch and
+dividing by their standard deviation) keeps the size of the policy term
+about the same from one batch to the next.
+
+The entropy of a distribution over the $5$ moves is $0$ when one move has
+probability $1$, and at most $\log 5 \approx 1.61$, reached by the uniform
+distribution. It keeps the policy from becoming
 deterministic too early, which would stop exploration. In the repository
 the actor and the critic share the same network (two heads on a common
 trunk), with $c_v = 0.5$ and $c_e = 0.03$.
@@ -456,7 +670,8 @@ trunk), with $c_v = 0.5$ and $c_e = 0.03$.
 \begin{pacman}{Input, network, symmetry, curriculum}{a2c-repo}
   \begin{itemize}[nosep]
     \item \textbf{Input:} the feature planes of the last two images
-      ($14 \times 9 \times 13$ in game \code{v1}).
+      (\cref{sec:observation}): $2 \times 7 = 14$ planes of $9 \times 13$
+      cells in game \code{v1}.
     \item \textbf{Network} (\code{ActorCriticCNN}): the same full-resolution
       convolutional trunk as the DQN agent, a fully connected layer of $256$
       units, a policy head (five logits) and a value head.
@@ -472,7 +687,35 @@ trunk), with $c_v = 0.5$ and $c_e = 0.03$.
 
 Let $M$ be the horizontal mirror of an input (reverse the order of the
 columns of every plane) and $P$ the permutation of the actions that
-exchanges \code{E} and \code{W} and fixes \code{N}, \code{S}, \code{I}.
+exchanges \code{E} and \code{W} and fixes \code{N}, \code{S}, \code{I}
+(\cref{fig:mirror}).
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[scale=0.42]
+    \foreach \dx/\px/\gx/\dir/\lab in {0/2/6/-1/W, 11/7/3/1/E} {
+      \begin{scope}[xshift=\dx cm]
+        \draw[step=1, gray!40] (0, 0) grid (9, 5);
+        \draw[thick] (0, 0) rectangle (9, 5);
+        \fill[gray!60] (4, 1) rectangle (5, 4);
+        \fill[yellow!85!orange] (\px + 0.5, 2.5) circle (0.38);
+        \fill[thmred] (\gx + 0.5, 2.5) circle (0.38);
+        \draw[->, very thick] (\px + 0.5, 2.5) -- (\px + 0.5 + 1.6 * \dir,
+          2.5);
+        \node[font=\scriptsize, below] at (4.5, 0) {best move: \lab};
+      \end{scope}
+    }
+    \draw[<->, thick, defblue] (9.4, 2.5) -- (10.6, 2.5);
+    \node[font=\scriptsize, defblue, above] at (10, 2.6) {$M$};
+  \end{tikzpicture}
+  \caption{A situation (left) and its mirror image $M s$ (right): Pacman
+    (yellow) and the ghost (red) swap sides, and the move away from the
+    ghost, west on the left, is east on the right. An equivariant network
+    gives the mirrored situation the mirrored policy, with \code{E} and
+    \code{W} exchanged by $P$, and the same value.}
+  \label{fig:mirror}
+\end{figure}
+
 Both are involutions: $M^2 = \mathrm{id}$ and $P^2 = \mathrm{id}$. A network
 $f$ giving logits and a value, $f(s) = (z(s), V(s))$, is
 \emph{equivariant} if $z(Ms) = P z(s)$ and $V(Ms) = V(s)$: the mirror image
