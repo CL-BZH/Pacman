@@ -1,21 +1,39 @@
 \chapter{Deep Q-networks}
 \label{ch:dqn}
 
-Tabular methods store one value per state; Pacman has about $10^{30}$ of
-them (\cref{pac:n-states}). The way out is to represent $q$ by a
-parametrised function $Q_\theta$, here a convolutional network reading the
-image of the board, and to adjust the parameters $\theta$ so that
-$Q_\theta$ approximately satisfies the Bellman optimality equation. States
-that look alike then share what is learnt about them. This chapter shows why
+Tabular methods store one value per state; Pacman has up to about $7
+\times 10^{32}$ of them (\cref{pac:n-states}). The way out, as in
+\cref{ch:vfa}, is to represent the action values by a function with
+parameters, $Q_\theta(s, a)$, where $\theta$ is the vector of all the
+parameters, and to adjust $\theta$ so that $Q_\theta$ approximately
+satisfies the Bellman optimality equation. Here $Q_\theta$ is a neural
+network rather than a linear function: the features are not chosen by
+hand but learnt, together with the weights that combine them. States that
+look alike then share what is learnt about them.
+
+The network of the repository is a \emph{convolutional} network, the
+standard network for images. Its first layers apply small filters (here
+$3 \times 3$ cells) at every position of the board, the same filter
+everywhere, so that a pattern (a ghost next to Pacman, a corridor) is
+recognised wherever it appears; the following layers combine these local
+patterns into larger ones, and the last layers compute one value per
+action. \Cref{fig:dqn-net} (\cref{sec:dqn-repo}) shows the network of the
+repository. This chapter shows why
 the naive combination of Q-learning and neural networks is unstable, how the
 deep Q-network (DQN) of Mnih et al.\ (2015) stabilises it, and the
 improvements used by the DQN agent of the repository.
 
 \section{Q-learning with function approximation}
 
-With a parametrised $Q_\theta$, the update \eqref{eq:q-learning} becomes a
-gradient step on the squared TD error, the target being treated as a
-constant:
+Tabular Q-learning \eqref{eq:q-learning} moves $Q(S_t, A_t)$ towards the
+target $y = R_{t+1} + \gamma \max_{a'} Q(S_{t+1}, a')$. With a network, we
+cannot change one entry: we can only change $\theta$. The natural way is a
+gradient step on the squared error $\frac{1}{2}(y - Q_\theta(S_t,
+A_t))^2$, the target $y$ being treated as a constant, as for semi-gradient
+TD in \cref{sec:semi-gradient}. By the chain rule, the gradient of this
+error with respect to $\theta$ is $-(y - Q_\theta(S_t, A_t))\,
+\nabla_\theta Q_\theta(S_t, A_t)$, and a step of size $\alpha$ against it
+is
 \begin{equation}
   \label{eq:semi-gradient}
   \theta \gets \theta + \alpha \left[ R_{t+1} + \gamma \max_{a'}
@@ -23,10 +41,12 @@ constant:
     \nabla_\theta Q_\theta(S_t, A_t).
 \end{equation}
 This is not the gradient of any fixed objective (the target also depends on
-$\theta$, and its dependence is ignored): it is called a
-\emph{semi-gradient} method. With a table, $\nabla_\theta Q_\theta(s, a)$
-is the indicator of the entry $(s, a)$, and \eqref{eq:semi-gradient} is
-exactly tabular Q-learning. With a network, changing $\theta$ to fit one
+$\theta$, and its dependence is ignored): it is a \emph{semi-gradient}
+method. With a table, $\theta$ is the table itself and $Q_\theta(s, a)$
+is its entry $(s, a)$; the gradient $\nabla_\theta Q_\theta(s, a)$ is then
+the vector with a $1$ at the entry $(s, a)$ and $0$ elsewhere, and
+\eqref{eq:semi-gradient} changes that entry only: it is exactly tabular
+Q-learning. With a network, changing $\theta$ to fit one
 state changes the values of all the others, including the target.
 
 \subsection{The deadly triad}
@@ -45,8 +65,10 @@ ingredients make such feedback loops much weaker.
 \begin{definition}{Experience replay and target network}{dqn}
   \begin{itemize}[nosep]
     \item The \emph{replay memory} stores the last transitions $(s, a, r,
-      s', d)$ played ($d = 1$ if $s'$ is terminal). Each update uses a
-      mini-batch sampled uniformly from it.
+      s', d)$ played: state, action, reward, next state, and $d = 1$ if
+      $s'$ is terminal ($d = 0$ otherwise). Each update uses a
+      \emph{mini-batch} of $B$ transitions $(s_i, a_i, r_i, s'_i, d_i)$
+      sampled uniformly from it.
     \item The \emph{target network} $Q_{\theta^-}$ is a copy of $Q_\theta$
       used to compute the targets; it is updated slowly (every $C$ steps,
       or by Polyak averaging, see below).
@@ -58,8 +80,10 @@ ingredients make such feedback loops much weaker.
       Q_\theta(s_i, a_i)\right), \qquad
     y_i = r_i + \gamma (1 - d_i) \max_{a'} Q_{\theta^-}(s'_i, a'),
   \end{equation}
-  with the targets $y_i$ held constant, and $\ell$ the squared error or
-  the Huber loss.
+  with the targets $y_i$ held constant (no gradient flows through them),
+  and $\ell$ the squared error $\ell(u) = u^2/2$ or the Huber loss
+  (below). The factor $1 - d_i$ removes the bootstrap after a terminal
+  state, whose value is $0$.
 \end{definition}
 
 \begin{intuition}
@@ -83,17 +107,74 @@ off-policy: the transitions were generated by older policies, but the
 target is the Bellman optimality target, valid whatever the policy that
 produced the data.
 
-\paragraph{Why a target network.} With the online network in the target,
-each gradient step moves the target (\cref{prop:divergence}). With a frozen
-copy, each phase between two copies is an ordinary regression problem
-towards fixed targets, approximately one application of $\T^\star$:
-DQN behaves like an approximate value iteration.
+\paragraph{Why a target network.} With the network being trained (the
+\emph{online} network) in the target, each gradient step moves the target
+too, which is the feedback loop of \cref{prop:divergence}. With a frozen
+copy $\theta^-$, the targets do not move between two copies, and each such
+phase is an ordinary regression problem: fit $Q_\theta(s, a)$ to the fixed
+numbers $y = r + \gamma \max_{a'} Q_{\theta^-}(s', a')$. If this
+regression were solved exactly, the result would be, for each pair $(s,
+a)$, the mean of its targets, which is $(\T^\star Q_{\theta^-})(s, a)$
+(a squared loss is minimised by the mean, \cref{prop:app-regression} in
+appendix~\ref{app:code}): one application of the Bellman optimality
+operator to the frozen network. DQN thus behaves like an approximate value
+iteration, $Q_{\text{new}} \approx \T^\star Q_{\text{old}}$, one copy at a
+time.
 
-\paragraph{The Huber loss.} The Huber loss $\ell(u) = u^2 / 2$ for $\abs{u}
-\leq 1$ and $\abs{u} - 1/2$ otherwise has derivative $\ell'(u) = \max(-1,
-\min(1, u))$: errors larger than $1$ contribute a bounded gradient. Large TD
-errors, frequent at the beginning of training or after a rare event (a
-death worth $-35$), then do not destabilise the network.
+\paragraph{The Huber loss.} The Huber loss is quadratic for small errors
+and linear for large ones (\cref{fig:huber}):
+\[
+  \ell(u) = \begin{cases} u^2/2 & \text{if } \abs{u} \le 1, \\
+  \abs{u} - 1/2 & \text{otherwise.} \end{cases}
+\]
+The two pieces meet at $\abs{u} = 1$ with the same value $1/2$ and the same
+slope $\pm 1$. Its derivative is $u$ for $\abs{u} \le 1$ and $\pm 1$
+beyond, that is $\ell'(u) = \max(-1, \min(1, u))$: an error larger than
+$1$ contributes a gradient of size $1$, however large it is, whereas with
+the squared error the gradient grows with the error. Large TD errors,
+frequent at the beginning of training or after a rare event (a death
+worth $-35$, that is $-3.5$ after the scaling of the rewards by $0.1$),
+then do not destabilise the network.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=0.75cm, y=0.75cm]
+    % the loss
+    \draw[->] (-3.2, 0) -- (3.4, 0) node[right, font=\scriptsize] {$u$};
+    \draw[->] (0, -0.3) -- (0, 3.4);
+    \foreach \x in {-3, -1, 1, 3} {
+      \draw (\x, 0.08) -- (\x, -0.08) node[below, font=\tiny] {$\x$};
+    }
+    \node[font=\scriptsize] at (0, 3.8) {the loss $\ell(u)$};
+    \draw[thick, gray, domain=-2.55:2.55, samples=60] plot (\x,
+      {\x*\x/2});
+    \draw[thick, defblue, domain=-1:1, samples=30] plot (\x, {\x*\x/2});
+    \draw[thick, defblue] (1, 0.5) -- (3.2, 2.7);
+    \draw[thick, defblue] (-1, 0.5) -- (-3.2, 2.7);
+    \node[font=\scriptsize, gray, anchor=east] at (1.85, 2.7) {$u^2/2$};
+    \node[font=\scriptsize, defblue, anchor=west] at (2.6, 1.7) {Huber};
+    % the derivative
+    \begin{scope}[xshift=7.5cm]
+      \draw[->] (-3.2, 0) -- (3.4, 0) node[right, font=\scriptsize] {$u$};
+      \draw[->] (0, -3.2) -- (0, 3.4);
+      \foreach \x in {-3, -1, 1, 3} {
+        \draw (\x, 0.08) -- (\x, -0.08) node[below, font=\tiny] {$\x$};
+      }
+      \node[font=\scriptsize] at (0, 3.8) {its derivative $\ell'(u)$};
+      \draw[thick, gray] (-3.2, -3.2) -- (3.2, 3.2);
+      \draw[thick, defblue] (-3.2, -1) -- (-1, -1) -- (1, 1) -- (3.2, 1);
+      \node[font=\scriptsize, gray, anchor=east] at (2.0, 2.6) {$u$};
+      \node[font=\scriptsize, defblue, anchor=south] at (2.6, 1.0) {$1$};
+      \node[font=\scriptsize, defblue, anchor=north] at (-2.6, -1.0)
+        {$-1$};
+    \end{scope}
+  \end{tikzpicture}
+  \caption{The squared error $u^2/2$ (grey) and the Huber loss (blue), and
+    their derivatives. They agree for $\abs{u} \le 1$; beyond, the Huber
+    loss grows linearly and its derivative stays at $\pm 1$, so a large TD
+    error pulls the network no harder than an error of $1$.}
+  \label{fig:huber}
+\end{figure}
 
 \begin{algobox}{DQN (with the improvements of \cref{sec:dqn-improvements})}
   \begin{algorithmic}[1]
@@ -126,16 +207,24 @@ network to \emph{evaluate} it:
   y = r + \gamma (1 - d)\, Q_{\theta^-}\!\left(s', \argmax_{a'}
     Q_\theta(s', a')\right).
 \end{equation}
-When the errors of the two networks are not too correlated, a noisy
-overestimate by the online network is not confirmed by the target network.
+This is the double Q-learning of \cref{sec:max-bias}, with the target
+network as the second estimate. The maximum of \eqref{eq:dqn-loss} uses the
+same network to choose and to evaluate, so an action chosen because its
+value happens to be overestimated is also evaluated with that
+overestimate. In \eqref{eq:double-target}, the online network chooses; when
+the errors of the two networks are not too correlated, the target network
+does not share the error that made the choice, and the overestimate is
+not confirmed.
 
 \subsection{Dueling architecture}
 
 In many states the choice of action barely matters (in an empty corridor
 far from the ghosts, going on or back changes little), while the value of
 the state matters a lot. The \emph{dueling} network (Wang et al., 2016)
-computes a state value $V(s)$ and advantages $A(s, a)$ with two heads on a
-common trunk, and combines them as
+computes a state value $V(s)$ and \emph{advantages} $A(s, a)$ (how much
+better the action $a$ is than the others) with two \emph{heads}, two small
+output layers on top of the same \emph{trunk} (the layers that compute
+the features), and combines them as
 \begin{equation}
   \label{eq:dueling}
   Q(s, a) = V(s) + A(s, a) - \frac{1}{\abs{\Actions}} \sum_{a'} A(s, a').
@@ -150,11 +239,14 @@ common trunk, and combines them as
 \end{proposition}
 
 \begin{proof}
-  Averaging \eqref{eq:dueling} over $a$ gives $\frac{1}{\abs{\Actions}}
-  \sum_a Q(s, a) = V(s)$: the advantage terms cancel. Then $A(s, a) - \bar
-  A(s) = Q(s, a) - V(s)$, where $\bar A(s)$ is the mean of the advantages;
-  with the constraint $\bar A(s) = 0$ this determines $A$. The last claim
-  is immediate.
+  Write $\bar A(s) = \frac{1}{\abs{\Actions}} \sum_{a'} A(s, a')$ for the
+  mean of the advantages, so that \eqref{eq:dueling} reads $Q(s, a) = V(s) +
+  A(s, a) - \bar A(s)$. Averaging over $a$, the mean of $A(s, a) - \bar
+  A(s)$ is $\bar A(s) - \bar A(s) = 0$, so $\frac{1}{\abs{\Actions}}
+  \sum_a Q(s, a) = V(s)$. Then $A(s, a) - \bar A(s) = Q(s, a) - V(s)$, and
+  with the constraint $\bar A(s) = 0$ this determines $A(s, a) = Q(s, a) -
+  V(s)$. Conversely these $V$ and $A$ satisfy \eqref{eq:dueling}. For the
+  last claim, $(V(s) + c) + (A(s, a) - c) = V(s) + A(s, a)$.
 \end{proof}
 
 \begin{intuition}
@@ -166,8 +258,11 @@ common trunk, and combines them as
   otherwise drift in opposite directions.
 \end{intuition}
 
-Every transition updates $V(s)$, whatever the action played, so the value
-of a state is learnt from all the actions taken in it.
+In the loss, only $Q_\theta(s, a)$ for the action played appears, but it
+contains $V(s)$: the gradient of every transition from $s$ flows into the
+value head, whatever the action played. The value of a state is thus
+learnt from all the actions taken in it, while a plain network learns
+$Q(s, a)$ for each action from the transitions with that action only.
 
 \subsection{$n$-step targets}
 
@@ -179,9 +274,13 @@ transition from $s_t$,
 \end{equation}
 with $m = n = 3$, or $m < n$ if the game ended (or was aborted) before. The
 replay memory assembles these transitions on the fly. The $n$-step target
-is not exactly off-policy any more (the intermediate actions were chosen by
-an older, exploratory policy); with small $n$ this bias is outweighed by
-the faster propagation of rewards.
+is not exactly off-policy any more. The rewards $r_{t+2}, \dots, r_{t+m}$
+follow the actions $a_{t+1}, \dots, a_{t+m-1}$ chosen by the policy that
+played the game, an older and exploring one, not by the greedy policy whose
+values Q-learning should learn: the target estimates the value of playing
+that older policy for $m - 1$ steps and greedily afterwards. With small
+$n$ this bias is outweighed by the faster propagation of rewards
+(\cref{pac:nstep-repo}).
 
 The replay memory keeps, for each game, the last $n$ steps not yet
 stored. When it has $n$ of them, it stores the oldest one as an $n$-step
@@ -214,9 +313,12 @@ def push(self, env_idx, state, action, reward, next_state, done,
 
 Instead of copying $\theta$ into $\theta^-$ every $C$ steps, the repository
 uses \emph{Polyak averaging} $\theta^- \gets \tau \theta + (1 - \tau)
-\theta^-$ after every update, with $\tau = 0.005$: $\theta^-$ is an
-exponential average of the recent parameters, with a time constant of
-$1 / \tau = 200$ updates. The rewards are multiplied by $0.1$ (so that the
+\theta^-$ after every update, with $\tau = 0.005$. This is the exponential
+moving average of \cref{prop:incremental}~(ii): the parameters of $k$
+updates ago have the weight $\tau (1 - \tau)^k$ in $\theta^-$, so
+$\theta^-$ is an average of the parameters of roughly the last $1 / \tau =
+200$ updates. The target moves, but slowly and smoothly. The rewards are
+multiplied by $0.1$ (so that the
 values are of order $1$ to $10$), the gradients are clipped, and the
 exploration rate $\varepsilon$ decreases linearly from $1$ to $0.02$ over
 the first quarter of the training.
@@ -239,19 +341,29 @@ with probability
   P(i) = \frac{p_i^\alpha}{\sum_j p_j^\alpha}, \qquad p_i = \abs{\delta_i} +
   \epsilon,
 \end{equation}
-where $\delta_i$ is its last TD error and $\alpha \in [0, 1]$ interpolates
-between uniform ($\alpha = 0$) and fully prioritised sampling. Sampling
+where $\delta_i$ is its last TD error (computed when it was last used),
+$\epsilon$ a small constant that gives every transition a chance, and
+$\alpha \in [0, 1]$ (not the step size) interpolates between uniform
+sampling ($\alpha = 0$, all $p_i^0 = 1$) and sampling in proportion to the
+error ($\alpha = 1$). Sampling
 from $P$ instead of the uniform distribution changes the expected
 gradient; the bias is corrected by weighting the loss of transition $i$ by
 \begin{equation}
   w_i = \left( \frac{1}{N\, P(i)} \right)^\beta,
 \end{equation}
-where $N$ is the number of transitions in the memory, normalised by
-$\max_j w_j$. With $\beta = 1$ the weighted gradient is unbiased up to that
-normalisation, which only rescales the step: $\E_{i \sim P}[w_i g_i] = \sum_i
-P(i) \frac{1}{N P(i)} g_i = \frac{1}{N} \sum_i g_i$. In practice $\beta$ grows
-from about $0.4$ to $1$
-during training. In Pacman, deaths are rare and their TD errors large:
+where $N$ is the number of transitions in the memory; the weights are then
+divided by their largest value $\max_j w_j$, so that they are at most $1$.
+Let $g_i$ be the gradient of the loss of transition $i$. With uniform
+sampling, the mean gradient is $\frac{1}{N} \sum_i g_i$. With $\beta = 1$,
+the weighted gradient has the same mean:
+\[
+  \E_{i \sim P}[w_i g_i] = \sum_i P(i) \frac{1}{N P(i)} g_i = \frac{1}{N}
+  \sum_i g_i,
+\]
+the division by $\max_j w_j$ only rescaling the step. This is the
+importance sampling of \cref{sec:is}, with the ratio of the uniform
+probability $1/N$ to $P(i)$. In practice $\beta$ grows from about $0.4$ to
+$1$ during training. In Pacman, deaths are rare and their TD errors large:
 prioritisation would replay them far more often than uniform sampling.
 
 \begin{intuition}
@@ -273,10 +385,16 @@ whole distribution of the return $Z(s, a)$, which satisfies the
   Z(s, a) \overset{D}{=} R + \gamma\, Z(S', A'),
 \end{equation}
 an equality of distributions, with $(R, S')$ drawn from $p(\cdot \mid s,
-a)$ and $A' \sim \pi(\cdot \mid S')$. For policy evaluation, the
-corresponding operator is a $\gamma$-contraction in the maximal
-Wasserstein distance (Bellemare, Dabney and Munos, 2017). Two
-parametrisations are common.
+a)$ and $A' \sim \pi(\cdot \mid S')$: the random return from $(s, a)$ is
+distributed as the first reward plus $\gamma$ times the random return from
+the next pair. Taking means on both sides gives back the Bellman equation
+for $q_\pi$. For policy evaluation, the corresponding operator is a
+$\gamma$-contraction (Bellemare, Dabney and Munos, 2017) for the maximal
+Wasserstein distance: the Wasserstein distance between two distributions
+on the real line is the least average distance by which probability mass
+must be moved to turn one into the other, and the maximal distance takes
+the largest one over the pairs $(s, a)$. Two parametrisations are
+common.
 \begin{itemize}
   \item \textbf{C51} represents $Z(s, a)$ as a categorical distribution on
     $51$ fixed atoms $z_1 < \dots < z_{51}$; the target distribution of
@@ -284,8 +402,11 @@ parametrisations are common.
     the fixed atoms, is projected back onto them (each mass is split
     between the two neighbouring atoms by linear interpolation, the closer
     atom receiving the larger share; values outside $[z_1, z_{51}]$ go to
-    the end atoms), and
-    the network minimises the cross-entropy to it.
+    the end atoms), and the network minimises the cross-entropy to it. For
+    example, with atoms at $1$ and $2$, a mass $0.2$ landing at $1.3$
+    gives $0.2 \times 0.7 = 0.14$ to the atom $1$ and $0.2 \times 0.3 =
+    0.06$ to the atom $2$: the mean is unchanged, $0.14 \times 1 + 0.06
+    \times 2 = 0.2 \times 1.3$.
   \item \textbf{QR-DQN} (Dabney et al., 2018) represents $Z(s, a)$ by $N_q$
     values $\theta_1, \dots, \theta_{N_q}$, meant to be its quantiles at
     levels $\tau_i = (2i - 1) / (2N_q)$ (not to be confused with the Polyak
@@ -302,11 +423,23 @@ parametrisations are common.
 \end{proposition}
 
 \begin{proof}
-  $\rho_\tau$ is convex (it is piecewise linear with slopes $\tau - 1 < 0 <
-  \tau$), hence so is the expectation. Its derivative with respect to
-  $\theta$ is $\E[-\tau\, \ind[Z > \theta] + (1 - \tau)\,
-  \ind[Z < \theta]] = -\tau (1 - F(\theta)) + (1 - \tau) F(\theta) =
-  F(\theta) - \tau$, which vanishes at $F(\theta) = \tau$.
+  The function $\rho_\tau(u)$ is $\tau u$ for $u \ge 0$ and $(\tau - 1) u$
+  for $u < 0$: piecewise linear with slopes $\tau - 1 < 0$ and $\tau > 0$,
+  hence convex. For each value of $Z$, $\theta \mapsto \rho_\tau(Z -
+  \theta)$ is therefore convex, and so is its mean $L(\theta) =
+  \E[\rho_\tau(Z - \theta)]$. Differentiate with respect to $\theta$:
+  when $Z > \theta$, $\rho_\tau(Z - \theta) = \tau (Z - \theta)$ has
+  derivative $-\tau$; when $Z < \theta$, $\rho_\tau(Z - \theta) = (\tau -
+  1)(Z - \theta)$ has derivative $1 - \tau$; the case $Z = \theta$ has
+  probability $0$, since $F$ is continuous. Hence
+  \[
+    L'(\theta) = -\tau\, \Pr(Z > \theta) + (1 - \tau) \Pr(Z < \theta) =
+    -\tau (1 - F(\theta)) + (1 - \tau) F(\theta) = F(\theta) - \tau .
+  \]
+  (Exchanging the derivative and the mean is allowed because the
+  derivative of the integrand is bounded by $1$.) A convex function is
+  minimised where its derivative vanishes: $F(\theta) = \tau$, that is
+  $\theta = F^{-1}(\tau)$.
 \end{proof}
 
 \begin{intuition}
@@ -330,10 +463,18 @@ have very different return distributions.
 
 $\varepsilon$-greedy exploration is the same in every state. NoisyNets
 (Fortunato et al., 2018) replace the last linear layers by layers with
-learnt noise, $y = (\mu^w + \sigma^w \odot \varepsilon^w) x + \mu^b +
-\sigma^b \odot \varepsilon^b$, the noise $\varepsilon$ being resampled
-regularly; the network learns how much to explore through $\sigma$, and
-can explore differently in different states.
+learnt noise,
+\[
+  y = (\mu^w + \sigma^w \odot \varepsilon^w)\, x + \mu^b + \sigma^b \odot
+  \varepsilon^b,
+\]
+where $\odot$ is the entrywise product, $\mu^w, \sigma^w, \mu^b,
+\sigma^b$ are learnt parameters, and the noise $\varepsilon^w,
+\varepsilon^b$ is random and resampled regularly. Each weight is thus a
+random number of mean $\mu$ and spread $\sigma$; the agent plays greedily
+with respect to this noisy network. The network learns how much to
+explore through $\sigma$, and can explore differently in different
+states.
 
 \subsection{Beyond Rainbow}
 
@@ -346,23 +487,28 @@ Atari games. MuZero (\cref{ch:model-based}) chooses its moves by planning
 with a learnt model, itself trained on replayed real trajectories.
 
 \section{The DQN agent of the repository}
+\label{sec:dqn-repo}
 
 \begin{pacman}{Network and training}{dqn-repo}
   \begin{itemize}[nosep]
     \item \textbf{Input:} the last two four-channel colour images of
-      the board ($8 \times 9 \times 13$; the fourth channel holds the
-      power on the ghosts' cells, \cref{pac:missing-power}), not the
+      the board: $2 \times 4 = 8$ channels of $9 \times 13$ cells (the
+      fourth channel holds the power on the ghosts' cells,
+      \cref{pac:missing-power}), not the
       feature planes, which only the actor-critic agent uses. In these
       images both ghosts have the same colour, although their
       aggressiveness differs, and a ghost hides the cookie under it: the
       DQN agent does not receive a complete state.
-    \item \textbf{Network} (\code{DuelingCNN}): three $3 \times 3$
-      convolutions with $32$, $64$ and $32$ channels, stride $1$ and
-      padding $1$, a fully connected layer of $256$ units, and the two
-      dueling heads; about $10^6$ parameters. The convolutions keep the full
-      $9 \times 13$ resolution: on a board this small, a convolution of
-      stride $2$ would blur the exact cells of Pacman and the ghosts, which
-      decide everything.
+    \item \textbf{Network} (\code{DuelingCNN}, \cref{fig:dqn-net}): three
+      $3 \times 3$ convolutions with $32$, $64$ and $32$ channels, a fully
+      connected layer of $256$ units, and the two dueling heads; about
+      $10^6$ parameters, most of them ($9.6 \times 10^5$) in the fully
+      connected layer. Each convolution moves its filter one cell at a
+      time (\emph{stride} $1$) over the board surrounded by a border of
+      zeros (\emph{padding} $1$), so it keeps the full $9 \times 13$
+      resolution: on a board this small, a stride of $2$, which keeps one
+      position out of two, would blur the exact cells of Pacman and the
+      ghosts, which decide everything.
     \item \textbf{Training:} $16$ games are played in parallel; at each step
       the network chooses the actions of the $16$ games in a single batched
       forward pass, and performs one gradient step on a mini-batch of $128$
@@ -372,6 +518,50 @@ with a learnt model, itself trained on replayed real trajectories.
       training collapse).
   \end{itemize}
 \end{pacman}
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[
+      lay/.style={draw, fill=defblue!10, minimum height=1.5cm, minimum
+        width=0.9cm, font=\scriptsize, align=center, inner sep=2pt},
+      head/.style={draw, fill=pacgreen!20, minimum height=0.6cm, minimum
+        width=1.6cm, font=\scriptsize, align=center},
+      arr/.style={->, thick}]
+    \node[lay, fill=gray!10] (in) at (0, 0) {input\\ $8$ ch.\\ $9
+      \times 13$};
+    \node[lay] (c1) at (1.65, 0) {conv\\ $3 \times 3$\\ $32$ ch.};
+    \node[lay] (c2) at (3.15, 0) {conv\\ $3 \times 3$\\ $64$ ch.};
+    \node[lay] (c3) at (4.65, 0) {conv\\ $3 \times 3$\\ $32$ ch.};
+    \node[lay, minimum width=1.3cm] (fc) at (6.55, 0) {fully\\
+      connected\\ $256$};
+    \node[head] (v) at (8.9, 0.55) {$V(s)$, $1$};
+    \node[head] (a) at (8.9, -0.55) {$A(s, \cdot)$, $5$};
+    \node[draw, circle, inner sep=1pt, font=\scriptsize] (plus) at
+      (10.6, 0) {\eqref{eq:dueling}};
+    \node[font=\scriptsize, anchor=west] (q) at (11.35, 0) {$Q(s,
+      \cdot)$};
+    \draw[arr] (in) -- (c1);
+    \draw[arr] (c1) -- (c2);
+    \draw[arr] (c2) -- (c3);
+    \draw[arr] (c3) -- (fc);
+    \draw[arr] (fc.east) -- (v.west);
+    \draw[arr] (fc.east) -- (a.west);
+    \draw[arr] (v.east) -- (plus);
+    \draw[arr] (a.east) -- (plus);
+    \draw[arr] (plus) -- (q);
+    \draw[decorate, decoration={brace, amplitude=4pt, mirror}]
+      (1.2, -0.95) -- node[below=5pt, font=\scriptsize] {trunk: the
+      learnt features} (7.25, -0.95);
+  \end{tikzpicture}
+  \caption{The network of the DQN agent (\code{DuelingCNN} in
+    \code{neural\_net.py}). The three convolutions keep the $9 \times 13$
+    board and change only the number of channels; each is followed by the
+    function $\max(0, x)$ (ReLU). The fully connected layer reads all
+    $32 \times 9 \times 13 = 3744$ numbers of the last convolution. The
+    two heads give $V(s)$ and the $5$ advantages, combined by
+    \eqref{eq:dueling} into the $5$ action values.}
+  \label{fig:dqn-net}
+\end{figure}
 
 \begin{lstlisting}[caption={One DQN update (\code{algorithms.py},
   \code{DQN.learn}, excerpt)}]
@@ -412,6 +602,27 @@ with torch.no_grad():                      # Polyak averaging
   architecture: in deep RL the amount of learning per transition matters as
   much as the algorithm.
 \end{remark}
+
+\begin{figure}[p]
+  \centering
+  \includegraphics[width=\textwidth]{../Media/dqn_training_run1.png}\\[2pt]
+  \small (a) run 1: learning rate from $2.5 \times 10^{-4}$ to $5 \times
+  10^{-5}$, $60$ million steps\\[6pt]
+  \includegraphics[width=\textwidth]{../Media/dqn_training_run2.png}\\[2pt]
+  \small (b) run 2: run 1 resumed at $5 \times 10^{-5}$, $50$ million
+  steps\\[6pt]
+  \includegraphics[width=\textwidth]{../Media/dqn_training_run3.png}\\[2pt]
+  \small (c) run 3: from scratch, learning rate from $10^{-4}$ to $2.5
+  \times 10^{-5}$, $60$ million steps\\[6pt]
+  \includegraphics[width=\textwidth]{../Media/dqn_training_run4.png}\\[2pt]
+  \small (d) run 4: run 3 fine-tuned at $2.5 \times 10^{-5}$ with
+  $\varepsilon = 0.02$, $35$ million steps
+  \caption{Training of the DQN agent on game \code{v1} (Kaggle GPU):
+    reward per game, games won and lost, and ghosts left at the end
+    (plotted with \code{Tools/plottings.ipynb}). Runs 1 and 3 differ only
+    by their learning rate.}
+  \label{fig:dqn-training}
+\end{figure}
 
 \begin{pacman}{Results on game \code{v1}}{dqn-results}
   The agent was trained on a Kaggle GPU (\cref{fig:dqn-training}). The
@@ -472,26 +683,6 @@ with torch.no_grad():                      # Polyak averaging
   training length.
 \end{pacman}
 
-\begin{figure}[ht]
-  \centering
-  \includegraphics[width=\textwidth]{../Media/dqn_training_run1.png}\\[2pt]
-  \small (a) run 1: learning rate from $2.5 \times 10^{-4}$ to $5 \times
-  10^{-5}$, $60$ million steps\\[6pt]
-  \includegraphics[width=\textwidth]{../Media/dqn_training_run2.png}\\[2pt]
-  \small (b) run 2: run 1 resumed at $5 \times 10^{-5}$, $50$ million
-  steps\\[6pt]
-  \includegraphics[width=\textwidth]{../Media/dqn_training_run3.png}\\[2pt]
-  \small (c) run 3: from scratch, learning rate from $10^{-4}$ to $2.5
-  \times 10^{-5}$, $60$ million steps\\[6pt]
-  \includegraphics[width=\textwidth]{../Media/dqn_training_run4.png}\\[2pt]
-  \small (d) run 4: run 3 fine-tuned at $2.5 \times 10^{-5}$ with
-  $\varepsilon = 0.02$, $35$ million steps
-  \caption{Training of the DQN agent on game \code{v1} (Kaggle GPU):
-    reward per game, games won and lost, and ghosts left at the end
-    (plotted with \code{Tools/plottings.ipynb}). Runs 1 and 3 differ only
-    by their learning rate.}
-  \label{fig:dqn-training}
-\end{figure}
 
 \section{Summary}
 
