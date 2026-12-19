@@ -8,6 +8,8 @@ summary charts, from the evaluation results reported in the README, copied below
     python3 Tools/course_figures.py agreement   Media/v2_planner_agreement.png
     python3 Tools/course_figures.py plateau     Media/v2_plateau.png
     python3 Tools/course_figures.py ceiling     Media/v2_ceiling.png
+    python3 Tools/course_figures.py signtest    Media/stats_sign_test.png
+    python3 Tools/course_figures.py power       Media/stats_power.png
     python3 Tools/course_figures.py all         (all of them, in Media/)
 
 danger: the dangers of run 12's heat-map shaping (Trainings/A2C/PPO_v2/run12_heat.npz).
@@ -15,6 +17,7 @@ planes, ghostmodel: one position of a game played by run 6 (seed 60001); the dis
     that position, and the distribution of a ghost's next cell under the true rules (3000
     simulations of the game's code) and under the learned model (Trainings/ghost_model_v2.npz).
 agreement, plateau: the results of Tools/planner_agreement.py and of the 3000-game evaluations.
+signtest, power: the sign test and the games it needs (course, appendix A).
 '''
 import sys, os
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -348,10 +351,81 @@ def ceiling(out):
     print("saved", out)
 
 
+def signtest(out):
+    '''The sign test on two comparisons of the README: the law of the number of games won only by
+    the first player when the two are equally strong, Bin(m, 1/2), with the observed split and the
+    two tails that make the p-value (course, appendix A).'''
+    from scipy.stats import binom
+    cases = [(632, 595, "stronger teacher against\nfirst teacher round"),
+             (679, 585, "stronger teacher against\nexpert iteration agent")]
+    fig, axes = plt.subplots(1, 3, figsize=(8.6, 3.0), gridspec_kw={"width_ratios": [1, 1, 0.6]})
+    for ax, (x, y, title) in zip(axes[:2], cases):
+        m = x + y
+        k = np.arange(int(m / 2 - 70), int(m / 2 + 71))
+        pk = binom.pmf(k, m, 0.5)
+        hi, lo = max(x, y), m - max(x, y)
+        tail = (k >= hi) | (k <= lo)
+        ax.bar(k[~tail], pk[~tail], width=1.0, color="#c9d6e8", lw=0)
+        ax.bar(k[tail], pk[tail], width=1.0, color="#e45756", lw=0)
+        ax.axvline(m / 2, color=MUTED, lw=0.8, ls=":")
+        ax.axvline(x, color=INK, lw=1.2)
+        p = min(1., 2 * binom.sf(hi - 1, m, 0.5))
+        top = pk.max()
+        ax.annotate(f"{x}", xy=(x, top * 0.62), xytext=(x + 8, top * 0.9), fontsize=8.5,
+                    color=INK, arrowprops=dict(arrowstyle="-", color=INK, lw=0.6))
+        ptxt = f"{p:.2f}" if p >= 0.01 else f"{p:.4f}"
+        ax.text(0.02, 0.97, f"m = {m}\n\np = {ptxt}",
+                transform=ax.transAxes, ha="left", va="top", fontsize=8.5, color=INK)
+        ax.set_ylim(0, top * 1.12)
+        if p < 0.05:   # the tails are thin: a zoom on the right one, in the third panel
+            kz = (k >= hi - 6) & (k <= hi + 16)
+            z = axes[2]
+            z.bar(k[kz & ~tail], pk[kz & ~tail], width=1.0, color="#c9d6e8", lw=0)
+            z.bar(k[kz & tail], pk[kz & tail], width=1.0, color="#e45756", lw=0)
+            z.axvline(x, color=INK, lw=1.2)
+            z.set_title(f"zoom: its right tail\n({hi - 6} to {hi + 16})")
+            z.set_xlabel("won only by the first")
+            z.spines[["top", "right"]].set_visible(False)
+        ax.set_xlabel("won only by the first")
+        ax.set_title(title)
+        ax.spines[["top", "right"]].set_visible(False)
+    axes[0].set_ylabel("probability if equally strong")
+    fig.tight_layout(w_pad=2.5)
+    fig.savefig(out, dpi=150, bbox_inches="tight")
+    print("saved", out)
+
+
+def power(out):
+    '''Games needed to detect a difference d of win rates with the sign test (two-sided, 5%), with
+    probability 80%: n = 7.84 q / d^2, q the share of games won by only one of the two players
+    (course, appendix A).'''
+    d = np.linspace(0.008, 0.08, 300)
+    fig, ax = plt.subplots(figsize=(5.4, 3.0))
+    for q, col in [(0.41, "#4c78a8"), (0.25, "#54a24b")]:
+        ax.plot(100 * d, 7.84 * q / d ** 2, color=col, lw=1.8, label=f"q = {q}")
+    ax.axhline(3000, color=MUTED, lw=0.9, ls="--")
+    ax.text(7.9, 3300, "3000 games", ha="right", va="bottom", fontsize=8, color=MUTED)
+    ax.plot([1.2], [7.84 * 0.41 / 0.012 ** 2], "o", color="#e45756", ms=6, mec="white", zorder=5)
+    ax.annotate("1.2 points, q = 0.41:\nabout 22,000 games", xy=(1.2, 7.84 * 0.41 / 0.012 ** 2),
+                xytext=(2.3, 30000), fontsize=8, color=INK,
+                arrowprops=dict(arrowstyle="-", color=INK, lw=0.6))
+    ax.set_yscale("log")
+    ax.set_xlim(0.8, 8)
+    ax.set_ylim(150, 80000)
+    ax.set_xlabel("true difference of the win rates (points)")
+    ax.set_ylabel("games needed")
+    ax.legend(frameon=False, fontsize=8.5, loc="upper right")
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(out, dpi=150)
+    print("saved", out)
+
+
 FIGURES = {"danger": ("v2_danger_map.png", danger), "planes": ("v2_distance_planes.png", planes),
            "ghostmodel": ("v2_ghost_model.png", ghostmodel),
            "agreement": ("v2_planner_agreement.png", agreement), "plateau": ("v2_plateau.png", plateau),
-           "ceiling": ("v2_ceiling.png", ceiling)}
+           "ceiling": ("v2_ceiling.png", ceiling), "signtest": ("stats_sign_test.png", signtest),
+           "power": ("stats_power.png", power)}
 
 if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else "all"

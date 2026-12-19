@@ -1060,9 +1060,10 @@ noise ($p = 0.30$), and the means of the last three checkpoints differ by
 $1.2$ points, less than the spread between two identical runs, whose final
 networks ended $4.4$ points apart (\cref{pac:two-runs}). Unlike run~17,
 it is clearly above the expert iteration agent. A likely reading, not
-tested: the agent alone is now close to its teacher's own level (the fair search with $100$
-simulations, on top of run~6, won $73\%$ of $310$ games), and the
-corrections it does not carry over are particular to their positions.
+tested: the agent alone is now close to its teacher's own level (the
+fair search with $100$ simulations, on top of run~6, won $73\%$ of $310$
+games), and the corrections it does not carry over are particular to their
+positions.
 
 \section{The methods}
 
@@ -1134,7 +1135,8 @@ The methods, in the order they were needed:
 \begin{enumerate}
   \item \textbf{Measure precisely}: thousands of games, standard errors
     (\cref{prop:win-rate-error}), and the agents compared game by game
-    (\cref{prop:sign-test}).
+    (\cref{prop:sign-test}); \cref{app:tests} gathers these tests, the
+    number of games they need, and their pitfalls.
   \item \textbf{Measure honestly}: the best of several agents confirmed on
     games that played no part in its choice (\cref{pac:lucky-games}).
   \item \textbf{Measure the agent, not the training}: the curve of the

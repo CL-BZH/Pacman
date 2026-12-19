@@ -1,0 +1,374 @@
+\chapter{Deciding whether a difference is real}
+\label{app:tests}
+
+Every result of \cref{ch:v2-project} is a count of games won, and a count
+of games is noisy: the ghosts draw their moves at random, so the same agent
+wins a different number of the same $1000$ games each time it plays them.
+This appendix gathers the tools the course used to decide whether a
+difference between two agents is real or luck, with their proofs, the
+examples of the project, and the ways they are misused.
+
+\section{The precision of one win rate}
+\label{sec:app-one-rate}
+
+An agent wins each game with a probability $p$ that we want to know; on
+$n$ independent games it wins $W$ of them, and its observed win rate is
+$\hat p = W/n$. By \cref{prop:win-rate-error}, $\hat p$ has mean $p$ and
+standard deviation $\sigma(\hat p) = \sqrt{p(1 - p)/n}$. For large $n$,
+$\hat p$ is close to normally distributed (the de Moivre--Laplace theorem,
+the central limit theorem for a sum of Bernoulli variables), and about
+$95\%$ of the observed rates fall within $1.96$ standard deviations of $p$.
+
+\begin{definition}{Standard error and $95\%$ interval}{std-error}
+  The \emph{standard error} of a win rate $\hat p$ on $n$ games is the
+  estimate $s = \sqrt{\hat p (1 - \hat p)/n}$ of $\sigma(\hat p)$. The
+  interval $\hat p \pm 1.96\, s$ is the (approximate) \emph{$95\%$
+  confidence interval}: an interval built this way contains $p$ for about
+  $95\%$ of the evaluations.
+\end{definition}
+
+\begin{pacman}{The precision of $70.3\%$}{app-one-rate}
+  The network taught by the stronger teacher won $2109$ of the $3000$
+  evaluation games, $\hat p = 0.703$
+  (\cref{pac:teacher-round3}). Its standard error is
+  \[
+    s = \sqrt{\frac{0.703 \times 0.297}{3000}}
+      = \sqrt{6.96 \times 10^{-5}} = 0.0083,
+  \]
+  that is $0.83$ points, and its $95\%$ interval is $70.3 \pm 1.96 \times
+  0.83 = 70.3 \pm 1.6$ points: from $68.7\%$ to $71.9\%$. On $1000$ games
+  the interval would be $\sqrt{3}$ times wider, $\pm 2.8$ points.
+\end{pacman}
+
+\section{Tests and p-values}
+\label{sec:app-pvalue}
+
+To compare two agents, we ask how surprising the observed difference would
+be if the agents were equally strong.
+
+\begin{definition}{Test, p-value, significance}{p-value}
+  A \emph{null hypothesis} $H_0$ is a statement about the random
+  experiment, here ``the two agents are equally strong''. A \emph{test
+  statistic} $T$ is a number computed from the results, larger when they
+  depart more from $H_0$. If $t$ is the observed value of $T$, the
+  \emph{p-value} is
+  \[
+    p = \mathbb{P}_{H_0}(T \ge t),
+  \]
+  the probability, if $H_0$ holds, of results at least as far from it as
+  those observed. For a level $\alpha$ fixed in advance (in this course,
+  $\alpha = 0.05$), the difference is called \emph{significant at level
+  $\alpha$} when $p \le \alpha$. Declaring a difference significant when
+  $H_0$ is true is a \emph{false positive}.
+\end{definition}
+
+The level $\alpha$ is the rate of false positives that the test allows:
+
+\begin{proposition}{A test at level $\alpha$}{test-level}
+  If $H_0$ holds, then $\mathbb{P}(p \le \alpha) \le \alpha$ for every
+  $\alpha \in [0, 1]$: a difference between equally strong agents is
+  declared significant with probability at most $\alpha$.
+\end{proposition}
+
+\begin{proof}
+  Write $G(t) = \mathbb{P}_{H_0}(T \ge t)$, so that $p = G(T)$; the function
+  $G$ is nonincreasing. Fix $\alpha$. The statistics of this appendix are
+  counts, which take finitely many values. If no value $t$ taken by $T$ has
+  $G(t) \le \alpha$, then $\mathbb{P}(p \le \alpha) = 0$. Otherwise let
+  $t^*$ be the smallest such value. Since $G$ is nonincreasing, for a value
+  $t$ of $T$, $G(t) \le \alpha$ if and only if $t \ge t^*$. Therefore
+  \[
+    \mathbb{P}_{H_0}(p \le \alpha) = \mathbb{P}_{H_0}(T \ge t^*) = G(t^*)
+    \le \alpha. \qedhere
+  \]
+\end{proof}
+
+The bound is an equality when $T$ has a continuous law, and an inequality
+for counts, whose p-values take only some values: a test on counts is
+slightly conservative.
+
+\section{Two agents on the same games: the sign test}
+\label{sec:app-sign-test}
+
+Both agents play the same $n$ games (the same seeds). Let $x$ be the number
+of games won by the first agent only, $y$ the number won by the second
+only, and $m = x + y$; the games won or lost by both say nothing about
+which agent is stronger. Under $H_0$, each of the $m$ games goes either way
+with probability $1/2$, so $x$ follows the binomial law $\mathrm{Bin}(m,
+1/2)$, and the p-value of the two-sided test is the sum of the two tails
+beyond the observed split (\cref{prop:sign-test}):
+\begin{equation}
+  \label{eq:sign-test-p}
+  p = \min\Bigl(1,\ \frac{2}{2^m} \sum_{k = \max(x, y)}^{m}
+  \binom{m}{k}\Bigr).
+\end{equation}
+This p-value is the one of \cref{def:p-value} with the statistic
+$T = \max(x, y)$, conditionally on $m$: by the symmetry of
+$\mathrm{Bin}(m, 1/2)$ about $m/2$, $\mathbb{P}(x \le m - t)
+= \mathbb{P}(x \ge t)$, so $\mathbb{P}(\max(x, y) \ge t) = 2\,\mathbb{P}(x
+\ge t)$ when $t > m/2$, and \cref{prop:test-level} applies. For large
+$m$, $x$ is close to the normal law of mean $m/2$ and standard deviation
+$\sqrt{m}/2$, and
+\begin{equation}
+  \label{eq:sign-test-z}
+  z = \frac{\max(x, y) - m/2}{\sqrt m / 2}, \qquad
+  p \approx 2\,\bigl(1 - \Phi(z)\bigr),
+\end{equation}
+where $\Phi$ is the distribution function of the standard normal law.
+
+\begin{pacman}{Two comparisons, one significant}{app-two-tests}
+  The network taught by the stronger teacher against the one of the first
+  teacher round, on the same $3000$ games (\cref{pac:teacher-round3}):
+  $x = 632$, $y = 595$, $m = 1227$. Then $m/2 = 613.5$, $\sqrt{m}/2 =
+  17.51$, and
+  \[
+    z = \frac{632 - 613.5}{17.51} = 1.06, \qquad
+    p \approx 2\,(1 - \Phi(1.06)) = 2 \times 0.145 = 0.29;
+  \]
+  the exact sum \eqref{eq:sign-test-p} gives $p = 0.30$. A split at least
+  this uneven happens $30\%$ of the time between equally strong agents: the
+  games do not tell the two apart. The same network against the expert
+  iteration agent: $x = 679$, $y = 585$, $m = 1264$, $m/2 = 632$,
+  $\sqrt{m}/2 = 17.78$, and
+  \[
+    z = \frac{679 - 632}{17.78} = 2.64, \qquad
+    p \approx 2\,(1 - \Phi(2.64)) = 2 \times 0.0041 = 0.0082;
+  \]
+  exactly, $p = 0.0089$: significant at level $0.05$.
+\end{pacman}
+
+\Cref{fig:app-sign-test} shows the two laws $\mathrm{Bin}(m, 1/2)$, the
+observed values and the tails whose total probability is the p-value.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\textwidth]{../Media/stats_sign_test.png}
+  \caption{The sign test of \cref{pac:app-two-tests}. Horizontally, the
+    number of games won only by the first network (the network of the
+    stronger teacher); the bars are its law if the two networks are equally
+    strong, $\mathrm{Bin}(m, 1/2)$, centred on $m/2$ (dotted line). The
+    black line is the observed number, written next to it; the red tails,
+    the splits at least as uneven in either direction, have total
+    probability $p$. Left: $p = 0.30$. Middle: $p = 0.0089$, tails too thin
+    to see, the right one enlarged in the right panel.}
+  \label{fig:app-sign-test}
+\end{figure}
+
+\paragraph{What the pairing gains.} Write $W^A_i, W^B_i \in \{0, 1\}$ for
+the results of game $i$ for agents $A$ and $B$, and $D_i = W^A_i - W^B_i$.
+The difference of the observed win rates is $\hat d = \frac{1}{n}
+\sum_i D_i = (x - y)/n$.
+
+\begin{proposition}{The variance of a paired difference}{paired-variance}
+  Let $q_+ = \mathbb{P}(D_i = 1)$, $q_- = \mathbb{P}(D_i = -1)$, $q = q_+ +
+  q_-$ (the probability that the two agents disagree on a game) and $d =
+  q_+ - q_-$ (the true difference of their win rates). If the $n$ games are
+  independent,
+  \[
+    \operatorname{Var}(\hat d) = \frac{q - d^2}{n}.
+  \]
+  On different games, the difference of the win rates has variance
+  $\bigl(p_A(1 - p_A) + p_B(1 - p_B)\bigr)/n$ (\cref{prop:win-rate-error}).
+\end{proposition}
+
+\begin{proof}
+  $D_i$ takes the values $1$, $-1$ and $0$ with probabilities $q_+$, $q_-$
+  and $1 - q$, so $\mathbb{E}[D_i] = q_+ - q_- = d$ and $\mathbb{E}[D_i^2]
+  = q_+ + q_- = q$; therefore $\operatorname{Var}(D_i) = q - d^2$. The
+  $D_i$ are independent, so the variance of their mean is
+  $\operatorname{Var}(D_i)/n$.
+\end{proof}
+
+The pairing helps when the agents' results are correlated, that is when
+the same games are hard (or easy) for both: then they disagree rarely, $q$
+is small, and so is the variance. In Pacman they are barely correlated: a
+seed fixes the start, but the game diverges as soon as the agents make
+different moves (\cref{sec:v2-alike}).
+
+\begin{pacman}{Pairing gains little in Pacman}{app-pairing}
+  For the two taught networks of \cref{pac:app-two-tests}: $q \approx m/n
+  = 1227/3000 = 0.409$ and $d \approx (632 - 595)/3000 = 0.012$, so the
+  paired standard error is
+  \[
+    \sqrt{\frac{0.409 - 0.012^2}{3000}} = 0.0117,
+  \]
+  $1.17$ points, against $\sqrt{(0.703 \times 0.297 + 0.691 \times
+  0.309)/3000} = 0.0119$, $1.19$ points, on different games. The sign test
+  is used for its exactness and its simplicity, not for a large gain in
+  precision.
+\end{pacman}
+
+\section{How many games are needed}
+\label{sec:app-power}
+
+A difference that is not significant may be real but too small for the
+number of games. The \emph{power} of a test is the probability that it
+finds a real difference significant.
+
+\begin{proposition}{Games needed by the sign test}{app-power}
+  Let the two agents disagree on a game with probability $q$ and differ in
+  win rate by $d > 0$. For large $n$, the two-sided sign test at level
+  $0.05$ finds the difference significant with probability about
+  $\Phi\bigl(d \sqrt{n/q} - 1.96\bigr)$. It does so with probability
+  $80\%$ when
+  \[
+    n \approx \frac{(1.96 + 0.84)^2\, q}{d^2} = \frac{7.84\, q}{d^2},
+  \]
+  and with probability $50\%$ when $d \approx 1.96 \sqrt{q/n}$.
+\end{proposition}
+
+\begin{proof}
+  The number of games where the agents disagree is $m \approx qn$, and in
+  each of them the first agent wins with probability $\pi = q_+/q$. By the
+  definitions of \cref{prop:paired-variance}, $d = q_+ - q_- = q(2\pi -
+  1)$, so $2\pi - 1 = d/q$. Given $m$, $x$ follows $\mathrm{Bin}(m, \pi)$:
+  the statistic $Z = (x - m/2)/(\sqrt{m}/2)$ of \eqref{eq:sign-test-z} has
+  mean
+  \[
+    \frac{m\pi - m/2}{\sqrt m / 2} = \sqrt{m}\,(2\pi - 1)
+    = \sqrt{qn}\,\frac{d}{q} = d\sqrt{\frac{n}{q}},
+  \]
+  and variance $4\pi(1 - \pi)$, close to $1$ for $\pi$ close to $1/2$, the
+  case of small differences. With the normal approximation, $Z$ exceeds
+  the threshold $1.96$ of the two-sided test at level $0.05$ with
+  probability $\Phi(d\sqrt{n/q} - 1.96)$ (the other tail, $Z \le -1.96$,
+  has a negligible probability when $d > 0$). This probability is $80\%$
+  when $d\sqrt{n/q} - 1.96 = 0.84$, the $80\%$ quantile of the normal law,
+  that is $n = (2.80)^2 q/d^2$; and $50\%$ when $d\sqrt{n/q} = 1.96$.
+\end{proof}
+
+\begin{pacman}{Why $3000$ games could not settle it}{app-power-pacman}
+  With $q = 0.41$ and $n = 3000$, the sign test finds a difference
+  significant with probability $80\%$ only if it is at least
+  $\sqrt{7.84 \times 0.41/3000} = 0.033$, $3.3$ points, and with
+  probability $50\%$ if it is $1.96\sqrt{0.41/3000} = 0.023$, $2.3$
+  points. The two taught networks differ by $1.2$ points: to find that
+  difference significant four times in five would take $7.84 \times
+  0.41/0.012^2 \approx 22\,000$ games. The comparison of the searches with
+  two networks inside them (\code{Tools/search\_nets.py}), $2000$ games with
+  $q$ between $0.3$ and $0.4$, finds a difference of $3.4$ to $4.0$ points
+  four times in five, and one of $2.4$ to $2.8$ points one time in two.
+\end{pacman}
+
+\Cref{fig:app-power} draws the number of games needed for a power of
+$80\%$ as a function of $d$, for the share $q$ of disagreements between
+the two taught networks and for a smaller one.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.8\textwidth]{../Media/stats_power.png}
+  \caption{Games needed for the sign test to find a difference $d$ of win
+    rates significant at level $0.05$ with probability $80\%$, $n = 7.84\,
+    q/d^2$ (\cref{prop:app-power}), when the agents disagree on a share
+    $q = 0.41$ of the games (the two taught networks) or $q = 0.25$; the
+    dashed line is $3000$ games, and the red dot the difference of $1.2$
+    points between the two taught networks.}
+  \label{fig:app-power}
+\end{figure}
+
+\section{What a p-value does not say}
+\label{sec:app-not}
+
+\begin{itemize}
+  \item \textbf{It is not the probability that $H_0$ is true.} $p$ is a
+    probability computed assuming $H_0$; the probability of $H_0$ given the
+    results would need a prior probability of $H_0$, which the test does
+    not use. $p = 0.30$ does not mean ``$30\%$ chance that the networks are
+    equally strong''.
+  \item \textbf{It is not the size of the difference.} With enough games,
+    a difference of a fraction of a point becomes significant. The course
+    always reports the win rates and $x$, $y$ with $p$.
+  \item \textbf{Not significant is not equal.} The two taught networks are
+    not shown different (\cref{pac:app-two-tests}), but a difference of a
+    point or two is well within what $3000$ games cannot see
+    (\cref{pac:app-power-pacman}).
+\end{itemize}
+
+\section{Many comparisons}
+\label{sec:app-many}
+
+Each test at level $\alpha$ has a probability up to $\alpha$ of a false
+positive. Several tests, or the best of several agents, multiply the
+chances.
+
+\begin{proposition}{Several tests}{app-many}
+  If $k$ independent tests are made at level $\alpha$ and every null
+  hypothesis holds, the probability that at least one is significant is
+  $1 - (1 - \alpha)^k$ (at most). Whatever their dependence, if each test
+  is made at level $\alpha/k$ (the \emph{Bonferroni correction}), the
+  probability of at least one false positive is at most $\alpha$.
+\end{proposition}
+
+\begin{proof}
+  For independent tests, each is not significant with probability at
+  least $1 - \alpha$ (\cref{prop:test-level}), so all are not
+  significant with probability at least $(1 - \alpha)^k$, and at least one
+  is significant with probability at most $1 - (1 - \alpha)^k$. In
+  general, write $E_j$ for the event that test $j$ is significant at level
+  $\alpha/k$; then $\mathbb{P}(E_j) \le \alpha/k$ by
+  \cref{prop:test-level}, and by the union bound
+  $\mathbb{P}(E_1 \cup \dots \cup E_k) \le \sum_j \mathbb{P}(E_j) \le k
+  \cdot \alpha/k = \alpha$.
+\end{proof}
+
+With $\alpha = 0.05$: $1 - 0.95^3 = 0.14$ for $3$ tests, $1 - 0.95^{10} =
+0.40$ for $10$.
+
+\begin{pacman}{The best of three checkpoints}{app-best-of-three}
+  After the second round of the teacher (\cref{pac:teacher-round2}), the
+  $13$M checkpoint beat the expert iteration agent with $p = 0.046$
+  ($690$ against $617$), the $14$M and $15$M checkpoints did not ($p =
+  0.6$ and $0.68$). The $13$M checkpoint was singled out after the three
+  were tested: with the Bonferroni correction for $3$ tests, the
+  threshold is $0.05/3 = 0.017$, and $0.046$ is above it. The same holds
+  for agents chosen on a set of games and measured on the same games: the
+  chosen one is likely to be one that was lucky on them
+  (\cref{pac:lucky-games}). The remedy used throughout
+  \cref{ch:v2-project}: fix the comparisons before playing, and confirm a
+  choice on games that played no part in it.
+\end{pacman}
+
+\section{Which randomness the test covers}
+\label{sec:app-which}
+
+The sign test compares two \emph{networks}: its randomness is that of the
+games, each network being fixed. A training is random too (the initial
+weights, the games it plays), and two trainings with the same settings give
+different networks. A significant difference between two networks
+therefore says nothing yet about the methods that produced them.
+
+\begin{pacman}{Two identical trainings, two different networks}{app-two-runs}
+  Two trainings with the same settings (\cref{pac:two-runs}) gave final
+  networks that differ by $4.4$ points on the same $3000$ games, $617$
+  against $748$ games won by one only: $m = 1365$, $z = (748 - 682.5)/
+  18.47 = 3.55$, $p = 0.0004$. The networks are different; the method is
+  the same.
+\end{pacman}
+
+A claim about a method rests on repetitions: several checkpoints of a
+training, and better, several trainings. In \cref{ch:v2-project}, the
+evidence that the search as teacher helps is not one p-value but its
+repetition: the three trainings with the search as teacher (runs 17, 19
+and 20) all ended at $68$ to $70\%$, each of their last checkpoints above
+run~6, from which runs 17 and 20 started (run 19 continued run 17), while
+the trainings without it, from scratch or continuing run~6, stayed at or
+below $65\%$ (\cref{fig:v2-plateau}).
+
+\section{The procedure of this course}
+\label{sec:app-procedure}
+
+\begin{enumerate}
+  \item Decide the comparison and the games before playing, on seeds no
+    earlier decision used.
+  \item Before playing, check with \cref{prop:app-power} that the number
+    of games can detect the difference that matters.
+  \item Play both agents on the same games; count $x$ and $y$; compute
+    the exact p-value \eqref{eq:sign-test-p}
+    (\code{Tools/mcts\_eval.py -{}-summary},
+    \code{Tools/search\_nets.py -{}-summary}).
+  \item Report the win rates, their standard errors, $x$, $y$ and $p$.
+  \item Count the comparisons made; correct the level, or confirm the
+    chosen one on fresh games.
+  \item For a claim about a method, look at several checkpoints and, when
+    possible, several trainings.
+\end{enumerate}

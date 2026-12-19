@@ -46,7 +46,9 @@ What came out of it:
 * **Measuring is most of the work.** Thousands of games per agent, paired comparisons with exact
   sign tests, several checkpoints per run (two identical runs differ by up to 4 points), and no
   explanation of a difference that the test does not establish. The lessons are listed in
-  "What game v2 taught" below, and developed in the course (chapters 11 and 16).
+  "What game v2 taught" below, and developed in the course (chapters 11 and 16); its appendix A
+  explains the sign test, its p-values, the number of games it needs and its pitfalls, on the
+  project's own comparisons.
 
 ## To run games
 
