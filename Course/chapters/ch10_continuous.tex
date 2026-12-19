@@ -36,6 +36,11 @@ move the action $\mu_\theta(s)$ in the direction that increases $Q^\mu(s,
   $1 / (1 - \gamma)$ appears.)
 \end{theorem}
 
+Here $\nabla_\theta \mu_\theta(s)$ is the matrix of the derivatives of the
+$k$ components of the action with respect to the parameters (one row per
+parameter, one column per component), and $\nabla_a Q^\mu(s, a)$ is the
+column of the $k$ derivatives of the critic with respect to the action;
+their product is a vector with one entry per parameter.
 The formula is the chain rule applied to $Q^\mu(s, \mu_\theta(s))$, with the
 remarkable fact (as in the stochastic policy gradient theorem) that the
 effect of $\theta$ on the state distribution does not appear. It is also
@@ -46,6 +51,35 @@ by an exploratory policy without any importance ratio over actions: the
 deterministic policy gradient is naturally off-policy. With the states of
 the behaviour policy, it is only an approximate gradient (Silver et al.,
 2014, drop a term), which works well in practice.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=1.5cm, y=1.2cm]
+    \draw[->] (-2.3, 0) -- (2.5, 0) node[right, font=\scriptsize] {action
+      $a$};
+    \draw[->] (-2.3, 0) -- (-2.3, 2.4) node[above, font=\scriptsize]
+      {$Q(s, a)$};
+    \draw[thick, defblue, domain=-2.2:2.3, samples=60] plot (\x,
+      {0.3 + 1.7 * exp(-(\x - 0.9)^2 / 1.2)});
+    \pgfmathsetmacro{\qa}{0.3 + 1.7 * exp(-(-0.6 - 0.9)^2 / 1.2)}
+    \fill[thmred] (-0.6, \qa) circle (2pt);
+    \draw[densely dotted] (-0.6, 0) node[below, font=\scriptsize]
+      {$\mu_\theta(s)$} -- (-0.6, \qa);
+    \draw[->, very thick, thmred] (-0.6, -0.45) -- (0.15, -0.45);
+    \node[font=\scriptsize, thmred, anchor=west] at (0.2, -0.45) {move the
+      action along $\nabla_a Q$};
+    \draw[->, thmred] (-0.6, \qa) -- (-0.1, {\qa + 0.55});
+    \node[font=\scriptsize, defblue, anchor=west] at (1.6, 1.6) {the
+      critic's landscape};
+  \end{tikzpicture}
+  \caption{The deterministic policy gradient in one state, for a
+    one-dimensional action. The critic $Q(s, \cdot)$ (blue) is a
+    differentiable function of the action; its slope at the action
+    $\mu_\theta(s)$ chosen by the actor (red) says in which direction to
+    move the action. The actor's parameters are changed, by the chain
+    rule, so that $\mu_\theta(s)$ moves that way.}
+  \label{fig:dpg}
+\end{figure}
 
 \begin{intuition}
   The actor proposes an action; the critic, being a differentiable
@@ -67,8 +101,9 @@ the critic and the actor:
 \end{equation}
 and the actor follows \eqref{eq:dpg} with the critic in place of $Q^\mu$:
 it maximises $\E_s[Q_\phi(s, \mu_\theta(s))]$ by gradient ascent through the
-critic. Exploration adds noise to the actions (Gaussian, or an
-Ornstein--Uhlenbeck process in the original paper), and the target networks
+critic. Exploration adds noise to the actions (Gaussian, or in the
+original paper an Ornstein--Uhlenbeck process, a noise correlated in time,
+which pushes in the same direction for several steps), and the target networks
 are updated by Polyak averaging. DDPG works but is brittle: the actor
 exploits the errors of the critic, seeking actions where $Q_\phi$ is
 overestimated, and the overestimation is propagated by the targets.
@@ -101,9 +136,23 @@ Twin delayed DDPG (TD3, Fujimoto et al., 2018) adds three corrections.
 \end{proposition}
 
 \begin{proof}
-  $\min(Q_1, Q_2) = \frac{Q_1 + Q_2}{2} - \frac{\abs{Q_1 - Q_2}}{2}$, whose
-  expectation is $q - \frac{1}{2} \E\abs{\varepsilon_1 - \varepsilon_2}$.
+  For two numbers $x, y$, $\min(x, y) = \frac{x + y}{2} - \frac{\abs{x -
+  y}}{2}$ (if $x \le y$, the right side is $\frac{x + y}{2} - \frac{y -
+  x}{2} = x$; symmetrically otherwise). So
+  \[
+    \E[\min(Q_1, Q_2)] = \frac{\E[Q_1] + \E[Q_2]}{2} - \frac{\E\abs{Q_1 -
+    Q_2}}{2} = q - \frac{1}{2} \E\abs{\varepsilon_1 - \varepsilon_2},
+  \]
+  since $\E[Q_i] = q$ and $Q_1 - Q_2 = \varepsilon_1 - \varepsilon_2$. The
+  last mean is that of a nonnegative variable, so it is $\ge 0$, and it is
+  $> 0$ as soon as the variable is nonzero with positive probability.
 \end{proof}
+
+For example, with independent errors of the standard normal law,
+$\varepsilon_1 - \varepsilon_2$ is normal with variance $2$, and
+$\E\abs{\varepsilon_1 - \varepsilon_2} = \sqrt{2} \sqrt{2/\pi} = 1.13$: the
+minimum underestimates by $0.56$, while the maximum of the same two
+estimates overestimates by $0.56$ (\cref{prop:max-bias}).
 
 The bias is now downwards. An underestimated action is avoided by the
 actor and is not explored further, which limits the damage, whereas an
@@ -156,11 +205,23 @@ densities).
 \end{proposition}
 
 \begin{proof}
-  The entropy terms do not depend on $Q$: they are an additional reward
-  $r'(s, a) = -\alpha \gamma\, \E_{s'} \E_{a'}[\log \pi(a' \mid s')]$,
-  bounded for finitely many actions. The operator is therefore the Bellman
-  expectation operator for action values with reward $r + r'$, a
-  $\gamma$-contraction (\cref{lem:contraction}).
+  Split the expectation over $a'$ into two parts:
+  \[
+    (\T^\pi_{\mathrm{soft}} Q)(s, a) = \underbrace{r(s, a) - \alpha \gamma\,
+    \E_{s'} \E_{a' \sim \pi}[\log \pi(a' \mid s')]}_{r'(s, a)} + \gamma\,
+    \E_{s'} \E_{a' \sim \pi}[Q(s', a')] .
+  \]
+  The first part does not depend on $Q$: it is a modified reward $r'(s,
+  a)$, the reward plus $\alpha \gamma$ times the mean entropy of the policy
+  in the next state, which is bounded (by $\log$ of the number of actions)
+  for finitely many actions. So $\T^\pi_{\mathrm{soft}}$ is the Bellman
+  expectation operator for action values of $\pi$ with the reward $r'$,
+  and the proof of \cref{lem:contraction} applies unchanged: for two
+  functions $Q, Q'$, the rewards cancel in the difference, and
+  $\abs{(\T^\pi_{\mathrm{soft}} Q)(s, a) - (\T^\pi_{\mathrm{soft}} Q')(s,
+  a)} = \gamma \abs{\E_{s'} \E_{a'}[Q(s', a') - Q'(s', a')]} \le \gamma
+  \norm{Q - Q'}_\infty$. By the definition \eqref{eq:soft-bellman}, $Q^\pi$
+  is a fixed point, hence the unique one.
 \end{proof}
 
 \begin{lemma}{Soft policy improvement}{soft-improvement}
@@ -172,11 +233,21 @@ densities).
 
 \begin{proof}
   For a fixed state $s$, let $f(\pi') = \E_{a \sim \pi'}[Q^\pi(s, a) - \alpha
-  \log \pi'(a \mid s)]$. Writing $\pi^\star(a) = \exp(Q^\pi(s, a)/\alpha) /
-  Z(s)$, we have $Q^\pi(s, a) = \alpha \log \pi^\star(a) + \alpha \log Z(s)$,
-  hence $f(\pi') = \alpha \log Z(s) - \alpha\, \mathrm{KL}(\pi' \,\|\,
-  \pi^\star)$, maximal at $\pi' = \pi^\star = \pi_{\mathrm{new}}(\cdot \mid
-  s)$. In particular $f(\pi_{\mathrm{new}}) \geq f(\pi) = V^\pi(s)$. Then, as
+  \log \pi'(a \mid s)]$, the soft value that a policy $\pi'$ would get in
+  $s$ for one step, followed by $\pi$. Write $\pi^\star(a) = \exp(Q^\pi(s,
+  a)/\alpha) / Z(s)$, where $Z(s) = \sum_b \exp(Q^\pi(s, b)/\alpha)$ makes
+  the probabilities sum to $1$. Taking logarithms, $Q^\pi(s, a) = \alpha
+  \log \pi^\star(a) + \alpha \log Z(s)$, so
+  \[
+    f(\pi') = \sum_a \pi'(a) \bigl[\alpha \log \pi^\star(a) + \alpha \log
+    Z(s) - \alpha \log \pi'(a)\bigr] = \alpha \log Z(s) - \alpha \sum_a
+    \pi'(a) \log \frac{\pi'(a)}{\pi^\star(a)},
+  \]
+  that is $f(\pi') = \alpha \log Z(s) - \alpha\, \mathrm{KL}(\pi' \,\|\,
+  \pi^\star)$. The KL divergence is $\ge 0$ and is $0$ only for $\pi' =
+  \pi^\star$, so $f$ is maximal at $\pi' = \pi^\star = \pi_{\mathrm{new}}(\cdot
+  \mid s)$. In particular $f(\pi_{\mathrm{new}}) \geq f(\pi) = V^\pi(s)$.
+  Then, as
   in the proof of \cref{thm:pi-improvement},
   \begin{align*}
     Q^\pi(s, a) &= r(s, a) + \gamma \E_{s'}[V^\pi(s')] \\
@@ -184,8 +255,13 @@ densities).
       \left[Q^\pi(s', a') - \alpha \log \pi_{\mathrm{new}}(a' \mid s')
       \right] = (\T^{\pi_{\mathrm{new}}}_{\mathrm{soft}} Q^\pi)(s, a),
   \end{align*}
-  and iterating the monotone contraction $\T^{\pi_{\mathrm{new}}}_{\mathrm
-  {soft}}$ gives $Q^\pi \leq Q^{\pi_{\mathrm{new}}}$.
+  that is $Q^\pi \le \T^{\pi_{\mathrm{new}}}_{\mathrm{soft}} Q^\pi$. The
+  operator $\T^{\pi_{\mathrm{new}}}_{\mathrm{soft}}$ is monotone (it
+  averages $Q$ with nonnegative weights), so applying it $n$ times gives
+  $Q^\pi \le \T^{\pi_{\mathrm{new}}}_{\mathrm{soft}} Q^\pi \le \dots \le
+  (\T^{\pi_{\mathrm{new}}}_{\mathrm{soft}})^n Q^\pi$, and the right side
+  converges to the fixed point $Q^{\pi_{\mathrm{new}}}$
+  (\cref{prop:soft-eval}). Therefore $Q^\pi \leq Q^{\pi_{\mathrm{new}}}$.
 \end{proof}
 
 \begin{intuition}
@@ -194,7 +270,10 @@ densities).
   temperature $\alpha$ sets how sharply the better actions are preferred:
   an action worse by $\alpha$ is played $e \approx 2.7$ times less often;
   as $\alpha \to 0$ only the best actions remain, and as $\alpha \to
-  \infty$ the choice becomes uniform.
+  \infty$ the choice becomes uniform. For example, with three actions
+  worth $Q = (1, 0, 0)$ and $\alpha = 1$, the probabilities are $e /
+  (e + 2) = 0.58$ and $1 / (e + 2) = 0.21$ twice; with $\alpha = 0.1$
+  they are $0.99991$ and $0.00005$ twice.
 \end{intuition}
 
 As $\alpha \to 0$, $\pi_{\mathrm{new}}$ concentrates on the greedy actions
@@ -205,16 +284,38 @@ and soft policy iteration becomes policy iteration. In practice:
     \alpha \log \pi_\theta(\tilde a' \mid s') \right)$ with $\tilde a' \sim
     \pi_\theta(\cdot \mid s')$;
   \item the actor minimises $\E_{s} \E_{a \sim \pi_\theta}[\alpha \log
-    \pi_\theta(a \mid s) - \min_i Q_{\phi_i}(s, a)]$, $\alpha$ times the KL
-    divergence of the lemma up to a term independent of $\theta$, using the
-    \emph{reparametrisation trick}: $a = \tanh(\mu_\theta(s) + \sigma_\theta(s)
-    \odot \xi)$ with $\xi \sim
-    \mathcal{N}(0, I)$, so that gradients flow through the sampled action;
+    \pi_\theta(a \mid s) - \min_i Q_{\phi_i}(s, a)]$, which is $\alpha$
+    times the KL divergence of the lemma up to a term independent of
+    $\theta$ (the proof of the lemma with $\pi' = \pi_\theta$), using the
+    \emph{reparametrisation trick} below;
   \item the temperature is adjusted automatically so that the entropy of
-    the policy stays near a target (for example $-k$ for $k$-dimensional
-    actions), by gradient descent on $\alpha\, \E[-\log \pi(a \mid s) -
-    \bar{\mathcal{H}}]$.
+    the policy stays near a target $\bar{\mathcal{H}}$ (for example $-k$
+    for $k$-dimensional actions; the entropy of a density can be
+    negative), by gradient descent on $\alpha\, \E[-\log \pi(a \mid s) -
+    \bar{\mathcal{H}}]$. The derivative of this loss with respect to
+    $\alpha$ is the entropy of the policy minus the target: when the policy
+    is more random than the target, $\alpha$ decreases, the bonus for
+    randomness shrinks, and the entropy falls back; when it is less random,
+    $\alpha$ increases.
 \end{itemize}
+
+\paragraph{The reparametrisation trick.} The actor's loss is a mean over
+actions drawn from $\pi_\theta$, and a drawn action is a random number,
+not a differentiable function of $\theta$. The trick writes the drawn
+action as a differentiable function of $\theta$ and of a noise whose law
+does not depend on $\theta$:
+\[
+  a = \tanh\bigl(\mu_\theta(s) + \sigma_\theta(s) \odot \xi\bigr), \qquad
+  \xi \sim \mathcal{N}(0, I),
+\]
+where the network outputs the mean $\mu_\theta(s)$ and the standard
+deviations $\sigma_\theta(s)$, and $\odot$ multiplies entry by entry. Then
+$\E_{a \sim \pi_\theta}[g(a)] = \E_\xi[g(a_\theta(\xi))]$, and the gradient
+can be taken inside the mean over $\xi$: for each drawn $\xi$, the gradient
+of $g(a_\theta(\xi))$ with respect to $\theta$ flows through the action,
+by the chain rule, into the network. The $\tanh$ keeps each component of
+the action in $(-1, 1)$, and requires the correction of the density
+below.
 
 \begin{proposition}{Density of a squashed Gaussian}{tanh-density}
   If $u \in \R^k$ has density $\nu$ and $a = \tanh(u)$ componentwise, then
@@ -225,10 +326,53 @@ and soft policy iteration becomes policy iteration. In practice:
 \end{proposition}
 
 \begin{proof}
-  The map $u \mapsto \tanh(u)$ is a bijection from $\R^k$ to $(-1, 1)^k$
-  with diagonal Jacobian of entries $1 - \tanh^2(u_i) > 0$. By the change of
-  variables formula, $\pi(a) = \nu(u) / \prod_i (1 - \tanh^2(u_i))$.
+  The map $u \mapsto \tanh(u)$, applied to each component, is a bijection
+  from $\R^k$ to $(-1, 1)^k$. Each component of the output depends only on
+  the same component of the input, so its Jacobian matrix is diagonal,
+  with entries $\frac{d}{du_i} \tanh(u_i) = 1 - \tanh^2(u_i) > 0$, and its
+  determinant is the product of these entries. By the change of
+  variables formula for densities, the density of $a$ is that of $u$
+  divided by the absolute value of this determinant: $\pi(a) = \nu(u) /
+  \prod_i (1 - \tanh^2(u_i))$. Taking the logarithm gives the formula.
 \end{proof}
+
+\Cref{fig:tanh-density} shows the effect of the correction.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=1.2cm, y=3.2cm]
+    % density of u ~ N(0, 1)
+    \draw[->] (-3.2, 0) -- (3.3, 0) node[right, font=\scriptsize] {$u$};
+    \draw[->] (0, 0) -- (0, 0.95);
+    \draw[thick, defblue, domain=-3:3, samples=80] plot (\x,
+      {exp(-\x*\x/2) / 2.5066});
+    \foreach \x in {-2, 0, 2} {
+      \draw (\x, 0.02) -- (\x, -0.02) node[below, font=\tiny] {$\x$};
+    }
+    \node[font=\scriptsize, defblue] at (0, 1.05) {density of $u \sim
+      \mathcal{N}(0, 1)$};
+    % density of a = tanh(u)
+    \begin{scope}[xshift=7.8cm, x=2.6cm]
+      \draw[->] (-1.15, 0) -- (1.2, 0) node[right, font=\scriptsize]
+        {$a$};
+      \draw[->] (0, 0) -- (0, 0.95);
+      \draw[thick, thmred, domain=-0.99:0.99, samples=301] plot (\x,
+        {exp(-(0.5 * ln((1 + abs(\x)) / (1 - abs(\x))))^2 / 2) / 2.5066
+        / (1 - \x * \x)});
+      \foreach \x in {-1, 0, 1} {
+        \draw (\x, 0.02) -- (\x, -0.02) node[below, font=\tiny] {$\x$};
+      }
+      \node[font=\scriptsize, thmred] at (0, 1.05) {density of $a =
+        \tanh(u)$};
+    \end{scope}
+  \end{tikzpicture}
+  \caption{A standard normal $u$ (left) and the squashed action $a =
+    \tanh(u)$ (right), whose density is that of \cref{prop:tanh-density}.
+    The values of $u$ beyond about $\pm 2$, a probability of $5\%$, are
+    all mapped into the narrow intervals near $\pm 1$, where the density
+    of $a$ peaks.}
+  \label{fig:tanh-density}
+\end{figure}
 
 \begin{intuition}
   $\tanh$ squeezes the whole real line into $(-1, 1)$, compressing more and
