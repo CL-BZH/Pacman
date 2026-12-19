@@ -78,8 +78,12 @@
 \crefname{proposition}{Proposition}{Propositions}
 \crefname{pacman}{Example}{Examples}
 \crefname{remark}{Remark}{Remarks}
+% sections of an appendix are sections, not appendices
+\crefname{subappendix}{Section}{Sections}
+\crefname{subsubappendix}{Section}{Sections}
 
 % ---------------------------------------------------------------- code
+\RequirePackage{needspace}  % keep a short listing on one page
 \lstset{basicstyle=\ttfamily\small, columns=fullflexible, keepspaces=true,
   frame=single, rulecolor=\color{remgrey!50}, backgroundcolor=\color{gray!4},
   keywordstyle=\color{defblue}\bfseries, commentstyle=\color{pacgreen},

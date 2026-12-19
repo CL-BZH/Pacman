@@ -25,7 +25,7 @@ results quoted were obtained with it.
 | 15. RL from human feedback | Bradley–Terry reward models, KL-regularised PPO, GRPO, DPO (with derivation), RLAIF |
 | 16. Game v2: an RL project from start to finish | Measuring an agent, looking at its losses, late and death starts, rewards, the search's ceiling, expert iteration, a fair search with a ghost model learnt by watching, the search as teacher inside PPO, the methods |
 | Appendix A. Deciding whether a difference is real | Standard errors, p-values (with proofs), the sign test on the same games, what pairing gains, games needed (power), many comparisons and the Bonferroni correction, game noise against training noise |
-| Appendix B. From an expectation to the code | Nested expectations and what the code sums exactly or samples, losses whose gradient is the estimate, the critic's regression on one noisy target, where the future is cut, the teacher's weighted mean, the search's averages |
+| Appendix B. From an expectation to the code | Monte Carlo estimates, nested Monte Carlo and why one action per state is enough (with proofs), the inner sum computed exactly (the entropy), a control variate (the KL estimate), the three levels of the policy gradient, losses whose gradient is the estimate, the critic's regression on one noisy target, where the future is cut, the teacher's weighted mean, the search's averages |
 
 Proofs are given in full. Boxes are colour-coded: blue = definitions, red = theorems, amber =
 propositions, green = Pacman examples, grey = remarks, violet = algorithms. Teal "In words"

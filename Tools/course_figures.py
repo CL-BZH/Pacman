@@ -10,6 +10,7 @@ summary charts, from the evaluation results reported in the README, copied below
     python3 Tools/course_figures.py ceiling     Media/v2_ceiling.png
     python3 Tools/course_figures.py signtest    Media/stats_sign_test.png
     python3 Tools/course_figures.py power       Media/stats_power.png
+    python3 Tools/course_figures.py nested      Media/stats_nested.png
     python3 Tools/course_figures.py all         (all of them, in Media/)
 
 danger: the dangers of run 12's heat-map shaping (Trainings/A2C/PPO_v2/run12_heat.npz).
@@ -18,6 +19,7 @@ planes, ghostmodel: one position of a game played by run 6 (seed 60001); the dis
     simulations of the game's code) and under the learned model (Trainings/ghost_model_v2.npz).
 agreement, plateau: the results of Tools/planner_agreement.py and of the 3000-game evaluations.
 signtest, power: the sign test and the games it needs (course, appendix A).
+nested: the nested Monte Carlo estimate of the mean entropy (course, appendix B).
 '''
 import sys, os
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -421,11 +423,38 @@ def power(out):
     print("saved", out)
 
 
+def nested(out):
+    '''The standard deviation of the nested Monte Carlo estimate of the mean entropy of run 6's
+    policy, for N states and M actions per state, or the inner sum exact (course, appendix B).
+    The two variances were measured on 5911 states of 20 games played by run 6: Var(g(S)) =
+    0.4579^2 between the states, E[Var(f(S, A) | S)] = 0.7671^2 - 0.4579^2 within a state.'''
+    v_out = 0.4579 ** 2
+    v_in = 0.7671 ** 2 - v_out
+    n = np.logspace(np.log10(16), np.log10(4096), 200)
+    fig, ax = plt.subplots(figsize=(5.6, 3.1))
+    for m, col, lab in [(1, "#e45756", "M = 1 action per state"), (5, "#f58518", "M = 5 actions per state"),
+                        (None, "#4c78a8", "inner sum exact (M = ∞)")]:
+        v = v_out + (v_in / m if m else 0.)
+        ax.plot(n, np.sqrt(v / n), color=col, lw=1.8, label=lab)
+    ax.axvline(512, color=MUTED, lw=0.8, ls=":")
+    ax.text(530, 0.12, "N = 512\n(a mini-batch)", fontsize=8, color=MUTED, va="top")
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.set_xticks([16, 64, 256, 512, 1024, 4096], ["16", "64", "256", "512", "1024", "4096"])
+    ax.set_xlabel("number of states N")
+    ax.set_ylabel("standard deviation\nof the estimate")
+    ax.legend(frameon=False, fontsize=8, loc="lower left")
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(out, dpi=150)
+    print("saved", out)
+
+
 FIGURES = {"danger": ("v2_danger_map.png", danger), "planes": ("v2_distance_planes.png", planes),
            "ghostmodel": ("v2_ghost_model.png", ghostmodel),
            "agreement": ("v2_planner_agreement.png", agreement), "plateau": ("v2_plateau.png", plateau),
            "ceiling": ("v2_ceiling.png", ceiling), "signtest": ("stats_sign_test.png", signtest),
-           "power": ("stats_power.png", power)}
+           "power": ("stats_power.png", power), "nested": ("stats_nested.png", nested)}
 
 if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else "all"

@@ -1,30 +1,441 @@
 \chapter{From an expectation to the code}
 \label{app:code}
 
-The objectives and losses of the course are expectations, often nested:
-over the states the policy visits, over the actions it draws in each
-state, over the futures that follow an action. The code computes none of
-them exactly. It replaces each expectation by one of three things: an exact
-sum, an average over the samples it has, or a single sample. This appendix
-says which, for every quantity the repository computes, why the
-substitution is allowed, and what it costs (noise, or bias).
+The objectives and losses of the course are written as expectations, often
+nested: an expectation over the states the policy visits, of an expectation
+over the action it draws in each state, of an expectation over what happens
+after that action. A computer cannot compute these expectations: there are
+far too many states and futures. The code replaces each expectation by
+something it can compute: a sum over a few values, or an average over the
+samples it has, sometimes a single sample. This appendix explains, step by
+step, how such estimates are built, why a single sample can be enough, what
+each choice costs, and where each one appears in the repository's code.
 
-\section{Three substitutions}
-\label{sec:app-substitutions}
+\section{One expectation, estimated by sampling}
+\label{sec:app-mc}
 
-Let $X$ be a random variable with mean $\mu = \E[X]$ and variance
-$\sigma^2$. Its \emph{Monte Carlo estimate} from $B$ independent copies
-$X_1, \dots, X_B$ is the sample mean $\bar X = \frac{1}{B} \sum_{i=1}^B
-X_i$. By linearity, $\E[\bar X] = \mu$, and, the copies being
-independent, $\operatorname{Var}(\bar X) = \sigma^2/B$: the estimate is
-unbiased and its standard deviation decreases as $1/\sqrt{B}$.
+Let $X$ be a random variable with mean $\mu = \E[X]$ and variance $\sigma^2
+= \operatorname{Var}(X)$. We cannot compute $\mu$, but we can draw values
+of $X$.
 
-The quantities of PPO have the form $\E_{S \sim d}\bigl[\E_{A \sim
-\pi(\cdot \mid S)}[f(S, A)]\bigr]$: an outer expectation over the states,
-$d$ being the distribution of the states the policy visits, and an inner
-one over the action drawn in each state (\cref{fig:app-nested}).
+\begin{definition}{Monte Carlo estimate}{mc-estimate}
+  Let $X_1, \dots, X_N$ be $N$ independent draws with the law of $X$. The
+  \emph{Monte Carlo estimate} of $\mu$ is their average
+  \[
+    \bar X_N = \frac{1}{N} \sum_{i=1}^{N} X_i .
+  \]
+\end{definition}
+
+\begin{proposition}{Mean and variance of a Monte Carlo estimate}{mc-mean-var}
+  $\E[\bar X_N] = \mu$ (the estimate is \emph{unbiased}) and
+  $\operatorname{Var}(\bar X_N) = \sigma^2/N$.
+\end{proposition}
+
+\begin{proof}
+  The expectation is linear:
+  \[
+    \E[\bar X_N] = \frac{1}{N} \sum_{i=1}^{N} \E[X_i] = \frac{1}{N} \cdot
+    N \mu = \mu .
+  \]
+  For the variance, the draws are independent, so the covariances between
+  different draws are zero and the variance of the sum is the sum of the
+  variances: $\operatorname{Var}\bigl(\sum_{i=1}^N X_i\bigr) = \sum_{i=1}^N
+  \operatorname{Var}(X_i) = N \sigma^2$. A constant factor comes out of a
+  variance squared; therefore
+  \[
+    \operatorname{Var}(\bar X_N) = \frac{1}{N^2} \operatorname{Var}\Bigl(
+    \sum_{i=1}^N X_i\Bigr) = \frac{N \sigma^2}{N^2} = \frac{\sigma^2}{N}.
+    \qedhere
+  \]
+\end{proof}
+
+The standard deviation of the estimate, $\sigma/\sqrt{N}$, decreases slowly:
+four times more draws only halve it. The win rate of an agent is such an
+estimate: $X$ is $1$ if a game is won and $0$ otherwise, $\mu$ is the
+probability of winning, and $\sigma^2 = \mu(1 - \mu)$
+(\cref{sec:app-one-rate}).
+
+\section{Nested expectations}
+\label{sec:app-nested}
+
+\subsection{The quantity to estimate}
+
+Most quantities of reinforcement learning involve two random draws, one
+after the other: a state $S$ drawn from the distribution $d$ of the states
+the policy visits, then, in that state, an action $A$ drawn from the policy
+$\pi(\cdot \mid S)$. A function $f(s, a)$ of the state and the action is
+given, and we want its mean over both draws:
+\begin{equation}
+  \label{eq:app-nested}
+  \mu = \E[f(S, A)] = \sum_s d(s) \sum_a \pi(a \mid s)\, f(s, a)
+      = \sum_s d(s)\, g(s), \quad\text{with}\quad
+  g(s) = \sum_a \pi(a \mid s)\, f(s, a).
+\end{equation}
+The inner sum $g(s)$ is the mean of $f(s, A)$ over the action, for a fixed
+state $s$: an expectation \emph{inside} an expectation. We write it
+$\mu = \E_S\bigl[\E_A[f(S, A) \mid S]\bigr]$.
+
+\subsection{Nested Monte Carlo}
+
+The natural estimate samples both levels: some states, and in each of them
+some actions.
+
+\begin{definition}{Nested Monte Carlo estimate}{nested-mc}
+  Draw $N$ states $S_1, \dots, S_N$ independently from $d$. In each state
+  $S_i$, draw $M$ actions $A_{i,1}, \dots, A_{i,M}$ independently from
+  $\pi(\cdot \mid S_i)$. Estimate the inner expectation of each state by
+  the average of its $M$ values, then average over the states:
+  \[
+    \hat g_i = \frac{1}{M} \sum_{j=1}^{M} f(S_i, A_{i,j}), \qquad
+    \hat\mu_{N, M} = \frac{1}{N} \sum_{i=1}^{N} \hat g_i .
+  \]
+\end{definition}
+
+\Cref{fig:app-schemes} (a) draws this scheme for $N = 3$ states and $M =
+3$ actions per state, next to the two variants discussed below.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[
+      st/.style={draw, circle, minimum size=0.5cm, inner sep=0pt,
+        font=\scriptsize, fill=defblue!10},
+      ac/.style={draw, rectangle, minimum size=0.3cm, inner sep=0pt},
+      ttl/.style={font=\scriptsize, align=center}]
+    % (a) nested MC, N = 3, M = 3
+    \foreach \i in {0, 1, 2} {
+      \node[st] (s\i) at (\i * 1.3, 0) {$S_{\the\numexpr\i+1\relax}$};
+      \foreach \j in {0, 1, 2} {
+        \node[ac] (a\i\j) at (\i * 1.3 - 0.38 + \j * 0.38, -1.0) {};
+        \draw (s\i) -- (a\i\j);
+      }
+    }
+    \node[ttl] at (1.3, 0.85) {(a) nested Monte Carlo\\ $N = 3$, $M = 3$};
+    % (b) one action per state, N = 9
+    \begin{scope}[xshift=4.05cm]
+      \foreach \i in {0, ..., 8} {
+        \node[st, minimum size=0.42cm] (t\i) at (\i * 0.6, 0) {};
+        \node[ac] (b\i) at (\i * 0.6, -1.0) {};
+        \draw (t\i) -- (b\i);
+      }
+      \node[ttl] at (2.4, 0.85) {(b) one action per state\\ $N = 9$, $M =
+        1$};
+    \end{scope}
+    % (c) the inner sum exact, N = 3
+    \begin{scope}[xshift=10.2cm]
+      \foreach \i in {0, 1, 2} {
+        \node[st] (u\i) at (\i * 1.75, 0) {$S_{\the\numexpr\i+1\relax}$};
+        \foreach \j in {0, ..., 4} {
+          \node[ac, fill=pacgreen!35] (c\i\j) at (\i * 1.75 - 0.6 + \j *
+            0.3, -1.0) {};
+          \draw (u\i) -- (c\i\j);
+        }
+      }
+      \node[ttl] at (1.75, 0.85) {(c) the inner sum exact\\ $N = 3$, all $5$
+        actions};
+    \end{scope}
+  \end{tikzpicture}
+  \caption{Three ways to estimate a nested expectation. Circles are drawn
+    states, squares are the actions at which $f$ is computed. (a) Nested
+    Monte Carlo: $M = 3$ actions drawn in each of $N = 3$ states (the same
+    action can be drawn twice). (b) One action per state: $9$ states, so
+    $9$ values of $f$, as many as in (a). (c) The inner sum computed
+    exactly: every action of each state, weighted by its probability
+    (green).}
+  \label{fig:app-schemes}
+\end{figure}
+
+To compute the mean and the variance of $\hat\mu_{N, M}$, we need one tool
+from probability: the variance of a variable splits into the part explained
+by a first random draw and the part that remains once that draw is known.
+
+\begin{lemma}{Law of total variance}{total-variance}
+  For random variables $Y$ and $S$ with $\E[Y^2] < \infty$,
+  \[
+    \operatorname{Var}(Y) = \E\bigl[\operatorname{Var}(Y \mid S)\bigr] +
+    \operatorname{Var}\bigl(\E[Y \mid S]\bigr).
+  \]
+\end{lemma}
+
+\begin{proof}
+  By the definition of the variance and the tower property
+  $\E[Y^2] = \E\bigl[\E[Y^2 \mid S]\bigr]$,
+  \[
+    \operatorname{Var}(Y) = \E[Y^2] - \E[Y]^2
+    = \E\bigl[\E[Y^2 \mid S]\bigr] - \E[Y]^2 .
+  \]
+  The conditional variance is $\operatorname{Var}(Y \mid S) = \E[Y^2 \mid
+  S] - \E[Y \mid S]^2$, so $\E[Y^2 \mid S] = \operatorname{Var}(Y \mid S) +
+  \E[Y \mid S]^2$. Substituting,
+  \[
+    \operatorname{Var}(Y) = \E\bigl[\operatorname{Var}(Y \mid S)\bigr] +
+    \E\bigl[\E[Y \mid S]^2\bigr] - \E[Y]^2 .
+  \]
+  By the tower property again, $\E[Y] = \E\bigl[\E[Y \mid S]\bigr]$, so the
+  last two terms are $\E\bigl[\E[Y \mid S]^2\bigr] - \E\bigl[\E[Y \mid
+  S]\bigr]^2$; therefore, by the definition of the variance, they are
+  $\operatorname{Var}\bigl(\E[Y \mid S]\bigr)$.
+\end{proof}
+
+In the proposition below, $v(s)$ is the variance of $f$ within the state
+$s$: $v(s) = \operatorname{Var}(f(s, A))$ with $A \sim \pi(\cdot \mid s)$.
+
+\begin{proposition}{Mean and variance of the nested estimate}{nested-mean-var}
+  Suppose $\E[f(S, A)^2] < \infty$. For every $N \ge 1$ and $M \ge 1$,
+  \[
+    \E[\hat\mu_{N, M}] = \mu, \qquad
+    \operatorname{Var}(\hat\mu_{N, M}) = \frac{1}{N} \Bigl(
+    \operatorname{Var}\bigl(g(S)\bigr) + \frac{\E[v(S)]}{M} \Bigr).
+  \]
+\end{proposition}
+
+\begin{proof}
+  \emph{Step 1: one state, given the state.} Fix $i$ and condition on
+  $S_i$. The $M$ values
+  \[
+    f(S_i, A_{i,1}), \ \dots, \ f(S_i, A_{i,M})
+  \]
+  are then independent draws of mean $g(S_i)$ and variance $v(S_i)$, and
+  $\hat g_i$ is their Monte Carlo estimate. By \cref{prop:mc-mean-var}, applied given
+  $S_i$,
+  \[
+    \E[\hat g_i \mid S_i] = g(S_i), \qquad
+    \operatorname{Var}(\hat g_i \mid S_i) = \frac{v(S_i)}{M}.
+  \]
+  \emph{Step 2: one state, the state being random.} By the tower property
+  and \eqref{eq:app-nested}, $\E[\hat g_i] = \E\bigl[\E[\hat g_i \mid
+  S_i]\bigr] = \E[g(S_i)] = \mu$. By \cref{lem:total-variance} with $Y =
+  \hat g_i$ and the state $S_i$, and step 1,
+  \[
+    \operatorname{Var}(\hat g_i) = \E\bigl[\operatorname{Var}(\hat g_i
+    \mid S_i)\bigr] + \operatorname{Var}\bigl(\E[\hat g_i \mid S_i]\bigr)
+    = \frac{\E[v(S)]}{M} + \operatorname{Var}\bigl(g(S)\bigr).
+  \]
+  \emph{Step 3: the average over the states.} The $\hat g_i$ are
+  independent, since each uses its own state and its own actions, and they
+  all have the law of $\hat g_1$. So $\hat\mu_{N, M}$ is the Monte Carlo
+  estimate of $\E[\hat g_1]$ from $N$ draws; therefore, by
+  \cref{prop:mc-mean-var} and step 2, $\E[\hat\mu_{N, M}] = \E[\hat g_1] =
+  \mu$ and $\operatorname{Var}(\hat \mu_{N, M}) = \operatorname{Var}(\hat
+  g_1)/N$, which is the formula.
+\end{proof}
+
+The variance has two parts, two sources of noise:
+\begin{itemize}
+  \item $\operatorname{Var}(g(S))$, the noise \emph{between the states}:
+    which states happened to be drawn. Only more states reduce it.
+  \item $\E[v(S)]$, the noise \emph{within a state}: which actions happened
+    to be drawn in each state. More actions per state reduce it, and so do
+    more states.
+\end{itemize}
+
+\subsection{One action per state}
+
+Taking $M = 1$ in \cref{def:nested-mc} gives the estimate the code almost
+always uses: draw $N$ pairs (state, action), as they come when the policy
+plays, and average $f$ over them:
+\[
+  \hat\mu_{N, 1} = \frac{1}{N} \sum_{i=1}^{N} f(S_i, A_i) .
+\]
+The inner expectation $g(S_i)$ of each state is ``estimated'' from a single
+action, $f(S_i, A_i)$. Alone, that is a very noisy estimate of $g(S_i)$,
+but it is unbiased: $\E[f(S_i, A_i) \mid S_i] = g(S_i)$ (step 1 of the
+proof with $M = 1$). The average over many states then removes the noise:
+by \cref{prop:nested-mean-var}, $\hat\mu_{N, 1}$ is unbiased, with variance
+$\bigl(\operatorname{Var}(g(S)) + \E[v(S)]\bigr)/N$. By
+\cref{lem:total-variance} with $Y = f(S, A)$, this is $\operatorname{Var}
+(f(S, A))/N$: $\hat\mu_{N, 1}$ is simply the Monte Carlo estimate of
+$\E[f(S, A)]$ from $N$ draws of the pair $(S, A)$.
+
+Is it wasteful to draw one action only? When every value of $f$ costs the
+same, it is the best use of a budget:
+
+\begin{proposition}{One action per state is best for a fixed
+  budget}{nested-budget}
+  Suppose $\operatorname{Var}(g(S)) > 0$, and let the budget be $C$ values
+  of $f$, so that $N = C/M$ states are drawn. Then
+  $\operatorname{Var}(\hat\mu_{C/M, M})$ increases with $M$: the smallest
+  variance is reached with $M = 1$ and $N = C$.
+\end{proposition}
+
+\begin{proof}
+  Substituting $N = C/M$ in \cref{prop:nested-mean-var},
+  \[
+    \operatorname{Var}(\hat\mu_{C/M, M}) = \frac{M}{C} \Bigl(
+    \operatorname{Var}\bigl(g(S)\bigr) + \frac{\E[v(S)]}{M} \Bigr) =
+    \frac{M \operatorname{Var}\bigl(g(S)\bigr) + \E[v(S)]}{C}.
+  \]
+  The numerator is an increasing function of $M$, since
+  $\operatorname{Var}(g(S)) > 0$; therefore so is the variance.
+\end{proof}
+
+A second action in the same state reduces only the noise within that
+state; a second state, at the same cost, reduces both. In a game there is
+also a practical reason: the policy plays one action in each state, and
+drawing a second one would mean putting the game back in the same state.
+The search does exactly that, in its simulations (\cref{sec:app-search}).
+
+\subsection{The inner sum computed exactly}
+
+When the actions are few and $f(s, a)$ can be computed for all of them, the
+inner expectation can be computed exactly, $g(s) = \sum_a \pi(a \mid s)
+f(s, a)$, which is the limit $M \to \infty$ of \cref{prop:nested-mean-var}:
+\[
+  \hat\mu_{N, \infty} = \frac{1}{N} \sum_{i=1}^{N} g(S_i), \qquad
+  \operatorname{Var}(\hat\mu_{N, \infty}) = \frac{\operatorname{Var}
+  \bigl(g(S)\bigr)}{N} .
+\]
+The noise within the states is gone (\cref{fig:app-schemes} (c)). In
+Pacman there are $5$ actions, and the network gives the probabilities of
+all five in one evaluation. So when $f(s, a)$ only needs these
+probabilities, computing $g$ exactly costs no more than using one sampled
+action. The entropy bonus is such a case (\cref{sec:app-entropy}); the
+policy gradient is not (\cref{sec:app-pg}).
+
+\section{The entropy bonus: one action, or all of them}
+\label{sec:app-entropy}
+
+PPO's loss contains the mean entropy of the policy over the visited
+states. The entropy of the policy in a state $s$,
+\[
+  \mathcal{H}\bigl(\pi(\cdot \mid s)\bigr) = -\sum_a \pi(a \mid s) \log
+  \pi(a \mid s),
+\]
+is itself an expectation over the action: with $f(s, a) = -\log \pi(a \mid
+s)$, it is $g(s) = \sum_a \pi(a \mid s) f(s, a)$ in the notation of
+\eqref{eq:app-nested}. The mean entropy $\mu = \E_S[\mathcal{H}(\pi(\cdot
+\mid S))]$ is therefore a nested expectation, and the estimates of
+\cref{sec:app-nested} apply:
+\begin{itemize}
+  \item one action per state, the actions played: $\hat\mu_{N, 1} =
+    \frac{1}{N} \sum_i -\log \pi(A_i \mid S_i)$;
+  \item the inner sum exact, five terms per state: $\hat\mu_{N, \infty} =
+    \frac{1}{N} \sum_i \mathcal{H}(\pi(\cdot \mid S_i))$.
+\end{itemize}
+Both are unbiased. The code uses the second: \code{dist.entropy()} computes
+the five-term sum in each state of the mini-batch, and \code{.mean()}
+averages it over the $N = 512$ states of the mini-batch (\code{algorithms.py},
+\code{A2C.update}).
+
+\begin{pacman}{How much the exact sum gains}{app-entropy}
+  On $5911$ states of $20$ games played by run~6 (its moves drawn from its
+  policy, as in training), the exact entropies $g(S_i) =
+  \mathcal{H}(\pi(\cdot \mid S_i))$ have standard deviation $0.458$, and the
+  one-action values $f(S_i, A_i) = -\log \pi(A_i \mid S_i)$, with $A_i$
+  drawn from the policy, have standard deviation $0.767$; both have mean
+  $0.385$. So
+  \[
+    \operatorname{Var}\bigl(g(S)\bigr) = 0.458^2 = 0.210, \qquad
+    \operatorname{Var}\bigl(f(S, A)\bigr) = 0.767^2 = 0.588,
+  \]
+  and, by \cref{lem:total-variance}, the variance within a state is
+  $\E[v(S)] = 0.588 - 0.210 = 0.378$: most of the noise of one action
+  comes from the action, not from the state. With the $N = 512$ states of a
+  mini-batch, \cref{prop:nested-mean-var} gives the standard deviations
+  \begin{align*}
+    M = 1&: \sqrt{(0.210 + 0.378)/512} = 0.034, \\
+    M = 5&: \sqrt{(0.210 + 0.378/5)/512} = 0.024, \\
+    \text{exact}&: \sqrt{0.210/512} = 0.020 .
+  \end{align*}
+  The exact sum divides the variance of the estimate by $0.588/0.210 =
+  2.8$, at no extra cost.
+\end{pacman}
+
+\Cref{fig:app-nested-std} draws these three standard deviations as
+functions of the number of states.
 
 \begin{figure}[H]
+  \centering
+  \includegraphics[width=0.68\textwidth]{../Media/stats_nested.png}
+  \caption{The standard deviation of the estimate of the mean entropy of
+    run~6's policy (\cref{pac:app-entropy}) as a function of the number $N$
+    of states, with one action per state (red), five sampled actions per
+    state (orange) and the five-term sum exact (blue). All three decrease
+    as $1/\sqrt{N}$, and the exact sum is always the lowest. The formulas
+    assume independent states; the states of a mini-batch, taken from
+    $16$ games played at the same time, are correlated, which makes all
+    three larger.}
+  \label{fig:app-nested-std}
+\end{figure}
+
+\section{The KL estimate: one action and a term of mean zero}
+\label{sec:app-kl}
+
+The KL divergence between the policy that collected the data and the
+current one, in a state $s$,
+\[
+  \mathrm{KL}\bigl(\pi_{\mathrm{old}}(\cdot \mid s) \,\|\, \pi_\theta(\cdot
+  \mid s)\bigr) = \sum_a \pi_{\mathrm{old}}(a \mid s) \log
+  \frac{\pi_{\mathrm{old}}(a \mid s)}{\pi_\theta(a \mid s)},
+\]
+is again an expectation over the action, drawn from $\pi_{\mathrm{old}}$,
+of $f(s, a) = -\log \rho(a)$, with $\rho(a) = \pi_\theta(a \mid s)/
+\pi_{\mathrm{old}}(a \mid s)$. Here the code samples it, with the action
+played, although the five terms could be summed. It does not use $-\log
+\rho$ but $k = (\rho - 1) - \log \rho$ (\cref{prop:kl-estimator}), which
+has the same mean because $\E_{A \sim \pi_{\mathrm{old}}}[\rho(A) - 1] =
+\sum_a \pi_\theta(a \mid s) - 1 = 0$. Adding a term of mean zero, chosen to
+cancel most of the noise, is called a \emph{control variate}. When the
+policy changes little, $\rho$ is close to $1$; writing $\rho = 1 + x$, the
+expansion $\log(1 + x) = x - x^2/2 + O(x^3)$ gives
+\[
+  -\log \rho = -x + \frac{x^2}{2} + O(x^3), \qquad
+  k = x - \log(1 + x) = \frac{x^2}{2} + O(x^3).
+\]
+The noise of $-\log \rho$ is of the order of $x$, while every value of $k$
+is of the order of $x^2$, the size of the KL itself.
+
+\begin{pacman}{A small update}{app-kl}
+  In a state where $\pi_{\mathrm{old}} = (0.60, 0.10, 0.10, 0.10, 0.10)$ and
+  an update gives $\pi_\theta = (0.56, 0.11, 0.11, 0.11, 0.11)$, the ratios
+  are $\rho = 0.56/0.60 = 0.933$ for the first action and $0.11/0.10 = 1.1$
+  for the others. The KL is
+  \[
+    0.6 \log\frac{0.6}{0.56} + 4 \times 0.1 \log\frac{0.1}{0.11} = 0.6
+    \times 0.0690 - 0.4 \times 0.0953 = 0.0033 .
+  \]
+  The two one-action estimates are, for the first action and for the
+  others:
+  \begin{align*}
+    -\log \rho&: \ 0.0690 \text{ and } -0.0953, \\
+    k&: \ (0.933 - 1) + 0.0690 = 0.0023 \text{ and } (1.1 - 1) - 0.0953 =
+    0.0047 .
+  \end{align*}
+  Both have mean $0.0033$ under $\pi_{\mathrm{old}}$, but the standard
+  deviation is $0.080$ for $-\log \rho$, $25$ times the KL, and $0.0012$
+  for $k$.
+\end{pacman}
+
+The estimate is not in the loss: it is printed in the training log and,
+when the KL-adaptive learning rate is on (\cref{def:kl-adaptive-lr}), it
+sets the learning rate. The code averages it over the mini-batch,
+\code{((ratio - 1) - log\_ratio).mean()} (\code{algorithms.py},
+\code{A2C.update}).
+
+\section{The policy gradient: three nested levels, one sample each}
+\label{sec:app-pg}
+
+The policy gradient of \cref{thm:pg}, with the advantage as in
+\cref{prop:baseline}, has the same nested form, with
+\[
+  f(s, a) = \nabla_\theta \log \pi_\theta(a \mid s)\, A_\pi(s, a)
+\]
+(up to the weights $\gamma^t$, which the code drops, \cref{rem:gamma-t}).
+Here the inner sum cannot be computed: $g(s) = \sum_a \pi_\theta(a \mid s)
+\nabla_\theta \log \pi_\theta(a \mid s)\, A_\pi(s, a)$ needs the advantage
+of all five actions, and the advantage of an action is known only through
+what happened after it was played. In a played game, only one action was
+played in each state. So $M = 1$ is forced: the estimate uses the action
+played.
+
+There is a third level. The advantage $A_\pi(s, a)$ is itself an
+expectation, over the futures that follow $a$ in $s$ (the ghosts' moves,
+the policy's next actions): $A_\pi(s, a) = \E[R_{t+1} + \gamma
+v_\pi(S_{t+1}) \mid S_t = s, A_t = a] - v_\pi(s)$. The code estimates it
+from the one future that was played, by GAE (\cref{def:gae}): one sample
+again. \Cref{fig:app-nested} draws the three levels and the one path the
+code has for each transition of the batch.
+
+\begin{figure}[ht]
   \centering
   \begin{tikzpicture}[
       st/.style={draw, circle, minimum size=0.62cm, inner sep=0pt,
@@ -34,20 +445,20 @@ one over the action drawn in each state (\cref{fig:app-nested}).
       sam/.style={very thick, defblue},
       oth/.style={gray!60},
       lab/.style={font=\scriptsize, align=left, anchor=west}]
-    % states
+    % level 1: the states
     \node[st, oth] (s1) at (0, 0) {$s$};
     \node[st, very thick, draw=defblue] (s2) at (2.4, 0) {$S_i$};
     \node[st, oth] (s3) at (4.8, 0) {$s$};
     \node (d) at (2.4, 0.95) {$d$};
     \draw[oth] (d) -- (s1); \draw[sam] (d) -- (s2); \draw[oth] (d) -- (s3);
-    % actions of the sampled state
+    % level 2: the actions of the sampled state
     \foreach \x/\a in {-0.2/E, 1.1/N, 2.4/W, 3.7/S, 5.0/stay} {
       \node[act] (a\a) at (\x, -1.2) {\a};
     }
     \foreach \a in {E, N, S, stay} { \draw[oth] (s2) -- (a\a); }
     \draw[sam] (s2) -- (aW);
     \node[act, very thick, draw=defblue] at (2.4, -1.2) {W};
-    % futures of the sampled action
+    % level 3: the futures of the sampled action
     \node[st, oth] (f1) at (1.4, -2.4) {$s'$};
     \node[st, very thick, draw=defblue] (f2) at (2.4, -2.4) {$S'_i$};
     \node[st, oth] (f3) at (3.4, -2.4) {$s'$};
@@ -56,140 +467,115 @@ one over the action drawn in each state (\cref{fig:app-nested}).
     \draw[sam] (f2) -- (dots);
     \node[font=\scriptsize] at (2.4, -3.75) {$\dots\ V(S_{i+n})$};
     % explanations on the right
-    \node[lab] at (6.3, 0) {states: sampled (the mini-batch)};
-    \node[lab] at (6.3, -1.2) {actions: an exact sum of $5$ terms\\
-      (entropy, teacher), or the one\\ action played (advantage, $\rho$)};
-    \node[lab] at (6.3, -2.4) {ghosts' moves: the one future\\ played};
+    \node[lab] at (6.3, 0) {level 1, the state: $N$ states\\ (the
+      mini-batch)};
+    \node[lab] at (6.3, -1.2) {level 2, the action: the one\\ played ($M =
+      1$)};
+    \node[lab] at (6.3, -2.4) {level 3, the future: the one\\ played (the
+      ghosts' moves, \dots)};
     \node[lab] at (6.3, -3.6) {after the rollout: the critic};
   \end{tikzpicture}
-  \caption{The nested expectations of PPO. Each level is a random choice:
-    the state (drawn from the distribution $d$ of the visited states), the
-    action (drawn from the policy), the ghosts' moves. The blue path is
-    the one sample the code has for a transition $i$; grey branches are
-    the choices that were not drawn. The trajectory stops where the
-    rollout ends, $n$ steps later, and the critic's value $V(S_{i+n})$
-    stands for the rest.}
+  \caption{The three nested levels of the policy gradient. Each level is a
+    random draw: the state (from the distribution $d$ of the visited
+    states), the action (from the policy), the future (the ghosts' moves
+    and the next actions). The blue path is the one sample the code has
+    for a transition $i$; the grey branches are draws that did not happen.
+    The trajectory stops where the rollout ends, $n$ steps later, and the
+    critic's value $V(S_{i+n})$ stands for the rest.}
   \label{fig:app-nested}
 \end{figure}
 
-The code treats the levels differently:
-\begin{itemize}
-  \item the \emph{states} are always sampled: the mini-batch holds the
-    states visited by the $16$ environments, and the outer expectation
-    becomes an average over them;
-  \item the \emph{actions} are summed exactly when the quantity only needs
-    the policy's probabilities (the entropy, the teacher's cross-entropy:
-    $5$ terms), and sampled, one per state, when it needs what happened
-    after the action (the advantage);
-  \item the \emph{future} after an action is a single trajectory, cut by
-    the critic's value where it stops.
-\end{itemize}
+The estimate of the policy gradient is therefore
+\[
+  \frac{1}{N} \sum_{i=1}^{N} \nabla_\theta \log \pi_\theta(A_i \mid S_i)\,
+  \hat A_i,
+\]
+with one sample at each of the three levels. At the first two levels it is
+unbiased (\cref{prop:nested-mean-var} with $M = 1$). At the third, GAE uses
+the critic's values, which are only estimates of $v_\pi$: the advantage
+estimate is biased unless $\lambda = 1$ (\cref{prop:gae-props}); a smaller
+$\lambda$ accepts that bias for a smaller noise.
 
-One sample per inner level is enough for an unbiased estimate of the
-whole, and computing a level exactly when possible can only reduce the
-noise:
-
-\begin{proposition}{Nested expectations from one sample}{app-nested}
-  Let $S \sim d$ and, given $S$, $A \sim \pi(\cdot \mid S)$; let $f$ be a
-  function with $\E[f(S, A)^2] < \infty$ and $g(S) = \E[f(S, A) \mid S] =
-  \sum_a \pi(a \mid S) f(S, a)$.
-  \begin{enumerate}[nosep, label=(\roman*)]
-    \item One draw $(S, A)$ gives an unbiased estimate of the nested
-      expectation: $\E[f(S, A)] = \E_S\bigl[\E_A[f(S, A) \mid S]\bigr]$.
-    \item Summing the inner level exactly does not increase the variance:
-      $\operatorname{Var}(g(S)) = \operatorname{Var}(f(S, A)) -
-      \E\bigl[\operatorname{Var}(f(S, A) \mid S)\bigr] \le
-      \operatorname{Var}(f(S, A))$.
-  \end{enumerate}
-\end{proposition}
-
-\begin{proof}
-  (i) is the tower property of conditional expectation, $\E[f(S, A)] =
-  \E\bigl[\E[f(S, A) \mid S]\bigr]$. (ii) is the law of total variance,
-  $\operatorname{Var}(f) = \E[\operatorname{Var}(f \mid S)] +
-  \operatorname{Var}(\E[f \mid S])$, whose first term is nonnegative.
-\end{proof}
-
-\begin{pacman}{The entropy, exact or from one action}{app-entropy}
-  The entropy bonus of PPO is $\E_S[\mathcal{H}(\pi(\cdot \mid S))]$, with
-  $\mathcal{H}(\pi(\cdot \mid s)) = \E_{A \sim \pi(\cdot \mid s)}[-\log
-  \pi(A \mid s)]$. The code sums the inner level exactly
-  (\code{dist.entropy()}, $5$ terms) and averages it over the states of
-  the mini-batch. On $5911$ states of $20$ games played by run~6 (moves
-  drawn from its policy), the exact entropies have mean $0.385$ and
-  standard deviation $0.458$; the one-sample estimates $-\log \pi(A \mid
-  s)$, with $A$ drawn from the policy, have the same mean ($0.385$) and a
-  standard deviation of $0.767$, a variance $2.8$ times larger. On a
-  mini-batch of $512$ states, if they were independent, the standard
-  deviation of the mean would be $0.458/\sqrt{512} = 0.020$ against
-  $0.767/\sqrt{512} = 0.034$.
-\end{pacman}
-
-\section{A loss whose gradient is the estimate}
+\section{From an estimate to a loss}
 \label{sec:app-surrogate}
 
-The code never computes a gradient formula. It writes a \emph{loss}, a
-number computed from the mini-batch, whose gradient by automatic
-differentiation is the estimate wanted. Two rules make this work.
+The code does not compute the gradient estimate of \cref{sec:app-pg}
+directly. It writes a \emph{loss}: a number computed from the mini-batch,
+chosen so that its gradient, computed by automatic differentiation
+(\code{loss.backward()}), is the estimate wanted. Two rules make this work.
 
-\paragraph{The gradient of a mean is the mean of the gradients.} For a
-mini-batch $(x_1, \dots, x_B)$ and per-sample losses $\ell_\theta(x_i)$,
-$\nabla_\theta \frac{1}{B} \sum_i \ell_\theta(x_i) = \frac{1}{B} \sum_i
-\nabla_\theta \ell_\theta(x_i)$ (a finite sum). So the gradient of the
-mini-batch loss is the Monte Carlo estimate of the gradient of the
-expected loss, unbiased when the $x_i$ are drawn from the distribution of
-the expectation.
+\paragraph{Rule 1: the gradient of a mean is the mean of the gradients.} A
+loss is an average over the mini-batch, $L(\theta) = \frac{1}{N}
+\sum_{i=1}^N \ell_\theta(x_i)$, and the gradient is linear: $\nabla_\theta
+L(\theta) = \frac{1}{N} \sum_{i=1}^N \nabla_\theta \ell_\theta(x_i)$. If the
+$x_i$ are drawn from the distribution of an expected loss $\E[\ell_\theta
+(X)]$, this is the Monte Carlo estimate of the gradient of that expected
+loss (\cref{prop:mc-mean-var}).
 
-\paragraph{What is not differentiated is a constant.} The policy gradient
-\eqref{eq:pg} with a baseline is $\E[\nabla_\theta \log \pi_\theta(A \mid
-S)\, \hat A]$. The advantage $\hat A$ depends on $\theta$ too (through the
-critic and the rewards that followed), but the theorem holds it fixed.
-The code computes the advantages before the update, as numbers
-(\code{compute\_gae} works on numpy arrays), so that
+\paragraph{Rule 2: what must not be differentiated is a constant.} The
+policy gradient treats the advantage as a number: the theorem
+differentiates $\log \pi_\theta$ only, although the advantage estimate also
+depends on $\theta$ (the critic and the actions that followed were computed
+with it). The code computes the advantages before the update, on numpy
+arrays (\code{compute\_gae}), so that automatic differentiation sees them
+as constants. With these numbers $\hat A_i$, the loss
 \[
-  L(\theta) = -\frac{1}{B} \sum_{i=1}^B \log \pi_\theta(a_i \mid s_i)\,
+  L(\theta) = -\frac{1}{N} \sum_{i=1}^{N} \log \pi_\theta(a_i \mid s_i)\,
   \hat A_i
-  \quad\text{has}\quad
-  \nabla_\theta L(\theta) = -\frac{1}{B} \sum_{i=1}^B \nabla_\theta \log
+\]
+has, by rule 1, the gradient
+\[
+  \nabla_\theta L(\theta) = -\frac{1}{N} \sum_{i=1}^{N} \nabla_\theta \log
   \pi_\theta(a_i \mid s_i)\, \hat A_i,
 \]
-minus the estimate of the policy gradient. DQN's target is a constant in
-the same way: it is computed under \code{torch.no\_grad()}, so that the
-step moves $Q_\theta(s, a)$ towards the target and not the target towards
-$Q_\theta(s, a)$ (the semi-gradient of \eqref{eq:semi-gradient}).
+minus the estimate of the policy gradient: a gradient \emph{descent} step
+on $L$ is a gradient \emph{ascent} step on the return. DQN's targets are
+constants in the same way: they are computed under \code{torch.no\_grad()},
+so that the step moves $Q_\theta(s, a)$ towards the target, and not the
+target towards $Q_\theta(s, a)$ (the semi-gradient of
+\eqref{eq:semi-gradient}).
 
-PPO's loss uses the ratio $\rho$ instead of the logarithm. At the start of
-an update, the two give the same gradient:
+\paragraph{PPO's ratio.} PPO's loss uses the ratio
+$\rho_i(\theta) = \pi_\theta(a_i \mid s_i)/\pi_{\theta_{\mathrm{old}}}(a_i
+\mid s_i)$ instead of the logarithm, the denominators being numbers stored
+when the actions were played (\code{A2C.act}). At the start of an update,
+the two give the same gradient:
 
 \begin{proposition}{PPO's first step is a policy gradient step}{app-ppo-grad}
-  Let $\rho_i(\theta) = \pi_\theta(a_i \mid s_i)/\pi_{\theta_{\mathrm{old}}}
-  (a_i \mid s_i)$, the denominators being constants. At $\theta =
-  \theta_{\mathrm{old}}$,
+  At $\theta = \theta_{\mathrm{old}}$,
   \[
-    \nabla_\theta \frac{1}{B} \sum_{i=1}^B \ell^{\mathrm{CLIP}}(\rho_i(\theta),
-    \hat A_i) = \frac{1}{B} \sum_{i=1}^B \nabla_\theta \log
-    \pi_\theta(a_i \mid s_i)\, \hat A_i .
+    \nabla_\theta \Bigl( \frac{1}{N} \sum_{i=1}^{N}
+    \ell^{\mathrm{CLIP}}\bigl(\rho_i(\theta), \hat A_i\bigr) \Bigr) =
+    \frac{1}{N} \sum_{i=1}^{N} \nabla_\theta \log \pi_\theta(a_i \mid
+    s_i)\, \hat A_i .
   \]
 \end{proposition}
 
 \begin{proof}
-  At $\theta_{\mathrm{old}}$, $\rho_i = 1$, which lies inside the interval
-  $(1 - \epsilon, 1 + \epsilon)$. On a neighbourhood of
-  $\theta_{\mathrm{old}}$, $\rho_i$ stays inside it by continuity, so
-  $\mathrm{clip}(\rho_i, 1 - \epsilon, 1 + \epsilon) = \rho_i$ and
-  $\ell^{\mathrm{CLIP}}(\rho_i, \hat A_i) = \rho_i \hat A_i$ there.
-  Therefore $\nabla_\theta \ell^{\mathrm{CLIP}} = \hat A_i \nabla_\theta
-  \rho_i$, and $\nabla_\theta \rho_i = \rho_i \nabla_\theta \log
-  \pi_\theta(a_i \mid s_i)$, which equals $\nabla_\theta \log \pi_\theta(a_i
-  \mid s_i)$ at $\rho_i = 1$.
+  At $\theta_{\mathrm{old}}$, every ratio is $\rho_i = 1$, which lies
+  inside the interval $(1 - \epsilon, 1 + \epsilon)$. The ratio is a
+  continuous function of $\theta$, so on a neighbourhood of
+  $\theta_{\mathrm{old}}$ it stays inside the interval. There,
+  $\mathrm{clip}(\rho_i, 1 - \epsilon, 1 + \epsilon) = \rho_i$, and the
+  two terms of the minimum \eqref{eq:ppo-clip} are equal;
+  therefore $\ell^{\mathrm{CLIP}}(\rho_i, \hat A_i) = \rho_i \hat A_i$ on
+  that neighbourhood, and at $\theta_{\mathrm{old}}$, $\nabla_\theta
+  \ell^{\mathrm{CLIP}} = \hat A_i\, \nabla_\theta \rho_i$. The derivative
+  of $\pi_\theta$ is $\nabla_\theta \pi_\theta = \pi_\theta \nabla_\theta
+  \log \pi_\theta$, so
+  \[
+    \nabla_\theta \rho_i = \frac{\nabla_\theta \pi_\theta(a_i \mid
+    s_i)}{\pi_{\theta_{\mathrm{old}}}(a_i \mid s_i)} = \rho_i\,
+    \nabla_\theta \log \pi_\theta(a_i \mid s_i),
+  \]
+  which is $\nabla_\theta \log \pi_\theta(a_i \mid s_i)$ at $\rho_i = 1$.
+  Averaging over $i$ (rule 1) gives the formula.
 \end{proof}
 
-After the first step, $\theta$ differs from $\theta_{\mathrm{old}}$ and the
-next steps follow the clipped surrogate of \cref{def:ppo-clip}; the ratio
-corrects for the actions having been drawn by $\pi_{\theta_{\mathrm{old}}}$
-rather than by the current policy. In the code, the log-probabilities of
-the actions under $\pi_{\theta_{\mathrm{old}}}$ are stored when the actions
-are played (\code{A2C.act}) and the ratio is the exponential of a
+After the first step, $\theta$ differs from $\theta_{\mathrm{old}}$, and the
+ratio corrects for the actions having been drawn by
+$\pi_{\theta_{\mathrm{old}}}$ rather than by the current policy
+(\cref{def:ppo-clip}). In the code, the ratio is the exponential of a
 difference of logarithms:
 \begin{lstlisting}[caption={The policy term (\code{algorithms.py},
   \code{A2C.update})}]
@@ -200,63 +586,100 @@ policy_loss = -torch.min(ratio * adv,
     ratio.clamp(1 - self.clip_eps, 1 + self.clip_eps) * adv).mean()
 \end{lstlisting}
 
-\paragraph{The normalised advantages.} Each mini-batch replaces its
-advantages by $(\hat A_i - m)/(s + 10^{-8})$, where $m$ and $s$ are their
-mean and standard deviation in the mini-batch. Subtracting a constant from
-all the advantages does not change the expected gradient, since
-$\E_{A \sim \pi_\theta(\cdot \mid s)}[\nabla_\theta \log \pi_\theta(A \mid
-s)] = \sum_a \nabla_\theta \pi_\theta(a \mid s) = \nabla_\theta 1 = 0$
-(\cref{prop:baseline}). Here the constant $m$ is computed from the same
-samples, which makes the estimate slightly biased, by an amount that
-vanishes as the mini-batch grows; dividing by $s$ rescales the whole step,
-as a learning rate that depends on the mini-batch would.
+\paragraph{The normalised advantages.} Before the policy term, each
+mini-batch replaces its advantages by $(\hat A_i - m)/(s + 10^{-8})$, where
+$m$ and $s$ are their mean and standard deviation in the mini-batch.
+Subtracting a number $b$ from all the advantages does not change the
+expected gradient, because in every state
+\[
+  \E_{A \sim \pi_\theta(\cdot \mid s)}\bigl[\nabla_\theta \log
+  \pi_\theta(A \mid s)\bigr] = \sum_a \pi_\theta(a \mid s)
+  \frac{\nabla_\theta \pi_\theta(a \mid s)}{\pi_\theta(a \mid s)} =
+  \nabla_\theta \sum_a \pi_\theta(a \mid s) = \nabla_\theta 1 = 0;
+\]
+therefore the term $-b\, \nabla_\theta \log \pi_\theta(A \mid s)$ has mean
+zero (\cref{prop:baseline}): it is a control variate, as in
+\cref{sec:app-kl}. Here $b = m$ is computed from the same samples, which
+adds a small bias that vanishes as the mini-batch grows. Dividing by $s$
+multiplies the whole step by $1/s$, like a learning rate that would depend
+on the mini-batch.
 
 \section{The critic: one noisy target per state}
 \label{sec:app-critic}
 
-The critic should predict $v(s)$, an expectation over all the futures from
-$s$. It is trained on one target per visited state, the
-$\lambda$-return $\hat A_i + V_{\mathrm{old}}(s_i)$
-(\cref{prop:gae-props}) of the one future that was played. This is enough
-because a squared loss is minimised by the conditional mean:
+The critic should predict $v(s)$, the mean return from $s$: an expectation
+over all the futures from $s$. It is trained on one target per visited
+state, the $\lambda$-return $\hat A_i + V_{\mathrm{old}}(s_i)$
+(\cref{prop:gae-props}) of the one future that was played, with the
+squared loss \code{0.5 * (returns[idx] - values).pow(2).mean()}. Why does
+one noisy target per state teach the mean?
 
-\begin{proposition}{Regression on noisy targets}{app-regression}
-  Let $S$ be a random state and $Y$ a random target, with $\E[Y^2] <
-  \infty$. For every function $v$,
+\begin{proposition}{A squared loss is minimised by the mean}{app-regression}
+  Let $S$ be a random state and $Y$ a random target with $\E[Y^2] <
+  \infty$, and write $m(s) = \E[Y \mid S = s]$. For every function $v$,
   \[
     \E\bigl[(Y - v(S))^2\bigr] = \E\bigl[\operatorname{Var}(Y \mid S)\bigr]
-    + \E\bigl[(\E[Y \mid S] - v(S))^2\bigr],
+    + \E\bigl[(m(S) - v(S))^2\bigr].
   \]
-  so the function that minimises the expected squared error is $v(s) =
-  \E[Y \mid S = s]$.
+  Hence the function that minimises the expected squared error is $v = m$.
 \end{proposition}
 
 \begin{proof}
-  Write $m(S) = \E[Y \mid S]$ and $Y - v(S) = (Y - m(S)) + (m(S) - v(S))$.
-  Squaring and taking the expectation conditionally on $S$, the cross term
-  is $2\,(m(S) - v(S))\,\E[Y - m(S) \mid S] = 0$, the first square gives
-  $\operatorname{Var}(Y \mid S)$ and the second is a function of $S$.
-  Taking the expectation over $S$ gives the identity. The first term does
-  not depend on $v$, and the second is nonnegative and zero for $v = m$.
+  Split the error into the target's deviation from its mean and the
+  prediction's deviation from that mean:
+  \[
+    Y - v(S) = \bigl(Y - m(S)\bigr) + \bigl(m(S) - v(S)\bigr).
+  \]
+  Squaring,
+  \[
+    (Y - v(S))^2 = (Y - m(S))^2 + 2\,(Y - m(S))(m(S) - v(S)) +
+    (m(S) - v(S))^2 .
+  \]
+  Take the expectation given $S$, term by term. The first term gives
+  $\E[(Y - m(S))^2 \mid S] = \operatorname{Var}(Y \mid S)$. In the second,
+  $m(S) - v(S)$ is known given $S$ and comes out: $2\,(m(S) - v(S))\,\E[Y
+  - m(S) \mid S] = 2\,(m(S) - v(S)) \cdot 0 = 0$. The third is a function
+  of $S$, unchanged. Taking the expectation over $S$ (tower property) gives
+  the identity. Its first term does not depend on $v$, and its second is
+  nonnegative and zero when $v = m$; therefore $v = m$ minimises the
+  expected squared error.
 \end{proof}
 
-The noise of a single target only adds the constant $\E[\operatorname{Var}
-(Y \mid S)]$ to the expected loss: the network fits the mean of the
-targets, the noise of the targets averaging out over the many visits of
-similar states. Two things still bias the critic: the $\lambda$-return
-contains the old critic's own values (it is exact only for $\lambda = 1$),
-and the states are those of the current policy, so the critic learns the
-value of a policy that keeps changing.
+\begin{pacman}{Two possible futures}{app-two-futures}
+  Suppose that from a state $s$ the game goes two ways with probability
+  $1/2$ each, with returns $10$ and $30$, so that $m(s) = 20$. Each visit
+  of $s$ brings one target, $10$ or $30$. The variance of the target is
+  $\operatorname{Var}(Y \mid s) = \frac{1}{2}(10 - 20)^2 + \frac{1}{2}(30 -
+  20)^2 = 100$, and the expected squared error of a prediction $v$ is
+  \[
+    \tfrac{1}{2}(10 - v)^2 + \tfrac{1}{2}(30 - v)^2 = 100 + (20 - v)^2,
+  \]
+  as \cref{prop:app-regression} says. It is $100$ for $v = 20$ and $125$
+  for $v = 15$: the gradient steps on the noisy targets push $v$ towards
+  $20$, the mean, although no target is ever $20$.
+\end{pacman}
+
+The noise of the targets adds the constant $\E[\operatorname{Var}(Y \mid
+S)]$ to the loss and does not move its minimum. Two things do bias the
+critic: the $\lambda$-return contains the old critic's own values (the
+target is an unbiased sample of the return only for $\lambda = 1$), and the
+states are those of the current policy, which keeps changing.
 
 \paragraph{Where the future is cut.} A trajectory stops for three reasons,
-treated differently. At the \emph{end of a game} the future is empty: the
-value after it is $0$ (\code{not\_done} in \code{compute\_gae}). At the
-\emph{end of the rollout} ($128$ steps), the game goes on: its future is
-replaced by the critic's value of the state reached
-(\code{last\_values}). A game \emph{aborted} after $1000$ moves did not
-end either: its future is also the critic's value, added to the last
-reward, and the game is then marked as ended so that GAE does not reach
-into the next game of the same environment:
+treated differently (\cref{fig:app-rollout}):
+\begin{itemize}
+  \item at the \emph{end of a game}, there is no future: the value after
+    the last step is $0$ (\code{not\_done} in \code{compute\_gae});
+  \item at the \emph{end of the rollout} ($128$ steps), the game goes on:
+    its future is replaced by the critic's value of the state reached
+    (\code{last\_values});
+  \item a game \emph{aborted} after $1000$ moves did not end either: its
+    future is also the critic's value, added to the last reward, and the
+    game is then marked as ended so that GAE does not reach into the next
+    game of the same environment.
+\end{itemize}
+
+\needspace{9\baselineskip}
 \begin{lstlisting}[caption={An aborted game (\code{pacman\_agents.py},
   \code{A2C\_PacmanAgent.run\_episodes})}]
 r = reward_shaped * reward_scale
@@ -265,9 +688,6 @@ if truncated:   # not a real end: bootstrap from the value of the state
 buf_rewards[t, env_idx] = r
 buf_dones[t, env_idx] = float(done or truncated)
 \end{lstlisting}
-
-\Cref{fig:app-rollout} shows the three cuts on the rollout of one
-environment.
 
 \begin{figure}[ht]
   \centering
@@ -304,26 +724,31 @@ environment.
   \label{fig:app-rollout}
 \end{figure}
 
-\paragraph{DQN's target.} The target $y = \sum_{k=0}^{m-1} \gamma^k r_{t+k}
-+ \gamma^m (1 - d)\, Q_{\theta^-}(s_{t+m}, \arg\max_{a'} Q_\theta
-(s_{t+m}, a'))$ ($m = 3$ in the repository, fewer if the game ended) also
-uses one future, sampled from the replay memory. Two differences with the
-critic of PPO: the maximum over noisy estimates is biased upwards
-(\cref{prop:max-bias}), which Double DQN reduces, and the loss is the
+\paragraph{DQN's target.} The target $y = \sum_{k=0}^{m-1} \gamma^k
+r_{t+k} + \gamma^m (1 - d)\, Q_{\theta^-}(s_{t+m}, \arg\max_{a'} Q_\theta
+(s_{t+m}, a'))$ ($m = 3$ in the repository, fewer if the game ended) is
+also one sampled future, taken from the replay memory and cut after $m$
+steps by the target network's value. It differs from PPO's critic in two
+ways. The maximum over noisy estimates is biased upwards
+(\cref{prop:max-bias}), a bias that Double DQN reduces. And the loss is the
 Huber loss, quadratic for errors below $1$ and linear beyond:
 \cref{prop:app-regression} applies only while the errors stay in the
-quadratic part; the large errors count linearly, as in a regression to the
+quadratic part; large errors count linearly, as in a regression to the
 median, and pull the fit less than a squared error would.
 
-\section{The teacher's term: exact over the actions}
+\section{The teacher's term: a weighted mean}
 \label{sec:app-teacher}
 
-The term of \eqref{eq:teacher-loss} sums the inner level exactly: the
-cross-entropy $-\sum_a \pi_i(a) \log p_\theta(a \mid s_i)$ between the
-search's distribution $\boldsymbol{\pi}_i$ and the policy has $5$ terms.
-The states are sampled: each mini-batch draws $256$ stored positions,
-uniformly and with replacement, and weights them ($w_i = 5$ where the
-search overrides the agent, $1$ elsewhere):
+The teacher's term \eqref{eq:teacher-loss} is a nested expectation whose
+inner sum is computed exactly: in each stored position $s_k$, with the
+search's distribution $\boldsymbol{\pi}_k$, the cross-entropy
+\[
+  c_k = -\sum_a \pi_k(a) \log p_\theta(a \mid s_k)
+\]
+has $5$ terms, all computed from one evaluation of the network. The
+positions are sampled: each mini-batch draws $B = 256$ of the $K$ stored
+positions, uniformly and with replacement, and gives each a weight $w_k$,
+$5$ where the search overrides the agent and $1$ elsewhere:
 \begin{lstlisting}[caption={The teacher's term (\code{algorithms.py},
   \code{A2C.update})}]
 j = torch.randint(0, t_targets.shape[0], (t_batch,), device=self.device)
@@ -332,64 +757,94 @@ y, w = t_targets[j], t_weights[j]
 ce = -(y * F.log_softmax(t_logits, dim=1)).sum(dim=1)  # exact over actions
 teacher_loss = (ce * w).sum() / w.sum()                # weighted mean
 \end{lstlisting}
-The quantity aimed at is the weighted mean over the $M$ stored positions,
+The quantity aimed at is the weighted mean over all the stored positions,
 \[
-  \mu = \frac{\sum_{k=1}^M w_k c_k}{\sum_{k=1}^M w_k},
+  \mu = \frac{\sum_{k=1}^{K} w_k c_k}{\sum_{k=1}^{K} w_k}.
 \]
-where $c_k$ is the cross-entropy of position $k$. The code divides by the
-weights of the drawn positions, not by their expectation: it is a
-\emph{ratio estimator}.
+The code divides by the total weight of the drawn positions, not by its
+expectation. The estimate is a ratio of two Monte Carlo estimates, a
+\emph{ratio estimator}, and a ratio of unbiased estimates is in general
+not unbiased.
 
 \begin{proposition}{The weighted mean of a mini-batch}{app-ratio}
   Let $J_1, \dots, J_B$ be drawn uniformly and independently from $\{1,
-  \dots, M\}$, and $\hat\mu_B = \sum_{i=1}^B w_{J_i} c_{J_i} /
-  \sum_{i=1}^B w_{J_i}$, the weights being positive. Then $\hat\mu_B \to
-  \mu$ almost surely as $B \to \infty$, but $\E[\hat\mu_B] \neq \mu$ in
-  general.
+  \dots, K\}$, and
+  \[
+    \hat\mu_B = \frac{\sum_{i=1}^{B} w_{J_i} c_{J_i}}{\sum_{i=1}^{B}
+    w_{J_i}},
+  \]
+  the weights being positive. Then $\hat\mu_B \to \mu$ almost surely as
+  $B \to \infty$, but in general $\E[\hat\mu_B] \neq \mu$.
 \end{proposition}
 
 \begin{proof}
-  Dividing the numerator and the denominator by $B$, the law of large
-  numbers gives $\frac{1}{B} \sum_i w_{J_i} c_{J_i} \to \frac{1}{M}
-  \sum_k w_k c_k$ and $\frac{1}{B} \sum_i w_{J_i} \to \frac{1}{M}
-  \sum_k w_k > 0$ almost surely; the ratio of the limits is $\mu$, and the
-  ratio is continuous where the denominator is positive. For the bias, take
-  $M = 2$, $B = 1$: $\hat\mu_1 = c_{J_1}$, so $\E[\hat\mu_1] = (c_1 +
-  c_2)/2$, which differs from $\mu = (w_1 c_1 + w_2 c_2)/(w_1 + w_2)$ when
-  $w_1 \neq w_2$ and $c_1 \neq c_2$.
+  Divide the numerator and the denominator by $B$. By the law of large
+  numbers, $\frac{1}{B} \sum_{i} w_{J_i} c_{J_i} \to \E[w_J c_J] =
+  \frac{1}{K} \sum_k w_k c_k$ and $\frac{1}{B} \sum_i w_{J_i} \to \E[w_J]
+  = \frac{1}{K} \sum_k w_k > 0$, almost surely. The ratio of two sequences
+  converges to the ratio of their limits when the limit of the denominator
+  is not zero; therefore $\hat\mu_B$ converges to $\frac{1}{K}\sum_k w_k
+  c_k \big/ \frac{1}{K} \sum_k w_k = \mu$. That the expectation can differ
+  is shown by \cref{pac:app-ratio-bias}.
 \end{proof}
 
-With $B = 256$, the bias is small; it changes the weights a little, not
-the direction of the pull.
+\begin{pacman}{The bias of a weighted mean}{app-ratio-bias}
+  Take two stored positions ($K = 2$): an override, $w_1 = 5$, $c_1 = 1$,
+  and an ordinary one, $w_2 = 1$, $c_2 = 3$. The weighted mean is $\mu = (5
+  \times 1 + 1 \times 3)/(5 + 1) = 8/6 = 1.33$.
+  \begin{itemize}
+    \item With $B = 1$, the estimate is $c_{J_1}$: $1$ or $3$ with
+      probability $1/2$ each, so $\E[\hat\mu_1] = 2$. The weights are
+      lost.
+    \item With $B = 2$, the four equally likely draws $(J_1, J_2)$ give
+      $\hat\mu_2 = 1$ for $(1, 1)$, $3$ for $(2, 2)$, and $8/6$ for $(1,
+      2)$ and $(2, 1)$, so $\E[\hat\mu_2] = (1 + 3 + 2 \times 8/6)/4 =
+      1.67$.
+  \end{itemize}
+  The bias goes from $2 - 1.33 = 0.67$ to $1.67 - 1.33 = 0.33$; with $B =
+  256$ it is small.
+\end{pacman}
 
 \section{The search: averages of single simulations}
 \label{sec:app-search}
 
-The search estimates, for each move $a$ of the root, the expected return
-of playing it: an expectation over the ghosts' random moves and over what
-Pacman does next. Each simulation draws one sample of everything: one
-sequence of ghosts' moves (each simulation has its own random stream),
-Pacman's moves chosen by the tree then by the
-network, and the network's value at the horizon. Its return $G$ is one
-sample, and $Q(a) = W(a)/N(a)$ is the average of the $N(a)$ returns of the
-simulations through $a$.
+The search estimates, for each move $a$ of the root, the expected return of
+playing it: an expectation over the ghosts' random moves and over what
+Pacman does next, a nested expectation over many levels (each ghost move,
+each later move of Pacman). Each simulation draws one sample at every
+level: one sequence of ghosts' moves (each simulation has its own random
+stream), Pacman's moves chosen by the tree and then by the network, and the
+network's value at the horizon. Its return $G$ is one sample of the
+quantity, and $Q(a) = W(a)/N(a)$ is the average of the returns of the
+$N(a)$ simulations that played $a$: a Monte Carlo estimate with one sample
+per simulation, as in \cref{sec:app-nested} with $M = 1$. Unlike a played
+game, the search can put the game back in the same state, and it does: all
+its simulations start from the real position.
 
-If the moves below $a$ were fixed, the $N(a)$ returns would be independent
-samples of the same law, and $Q(a)$ an unbiased estimate of its mean with
-standard deviation $\sigma/\sqrt{N(a)}$ (\cref{sec:app-substitutions}).
-They are not: the tree's choices below $a$ change from one simulation to
-the next as the statistics improve, so $Q(a)$ averages the returns of a
-sequence of improving plans. Two further approximations: the value at the
-horizon is the critic's estimate, with its bias; and the tree holds only
-Pacman's moves, so a node averages over all the ghosts' moves that led to
-it, and estimates the return of a fixed sequence of moves rather than of a
-player who reacts to where the ghosts went. The visit counts that serve as
-the teacher's targets, $N(a)/\sum_b N(b)$, are noisy too: two searches of
-the same position disagree on about a third of the moves where the first
-overrides the agent (\cref{pac:planner-agreement}).
+If the moves played below $a$ were the same in every simulation, the $N(a)$
+returns would be independent draws of one law, and $Q(a)$ would be an
+unbiased estimate of its mean, with standard deviation $\sigma/\sqrt{N(a)}$
+(\cref{prop:mc-mean-var}). This is not the case, for three reasons:
+\begin{itemize}
+  \item the tree's choices below $a$ change from one simulation to the
+    next as its statistics improve, so $Q(a)$ averages the returns of a
+    sequence of improving plans;
+  \item the value at the horizon is the critic's estimate, with its bias;
+  \item the tree holds only Pacman's moves, so a node gathers simulations
+    in which the ghosts went different ways: the node estimates the return
+    of a fixed sequence of Pacman's moves, not of a player who would react
+    to where the ghosts went.
+\end{itemize}
+The visit counts that serve as the teacher's targets, $N(a)/\sum_b N(b)$,
+are noisy too: two searches of the same position disagree on about a third
+of the moves where the first overrides the agent
+(\cref{pac:planner-agreement}).
 
 \section{Summary}
 \label{sec:app-code-summary}
+
+For each quantity the repository computes, how each level of its nested
+expectation is replaced:
 
 \begin{center}
   \small
