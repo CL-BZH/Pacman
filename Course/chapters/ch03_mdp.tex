@@ -181,7 +181,9 @@ handled by the same equations.
   ahead counts only $\gamma^k$ of its value. A useful reading: if at each
   step the game could stop for an outside reason with probability $1 -
   \gamma$, the expected total of the rewards actually collected would be
-  exactly $\E[G_t]$; discounting is uncertainty about the future, or
+  exactly $\E[G_t]$ (the reward $k$ steps ahead is collected only if the
+  game has not stopped during these $k$ steps, which has probability
+  $\gamma^k$); discounting is uncertainty about the future, or
   impatience. Property (ii) is the seed of everything that follows: the
   future seen from now is the next reward plus the (discounted) future seen
   from the next step.
@@ -310,6 +312,66 @@ gives equations that involve one value function only.
   \cref{prop:matrix} solves it.
 \end{intuition}
 
+\Cref{fig:backup} draws the equation as a \emph{backup diagram}: from the
+state $s$ at the top, the policy branches over the actions, the
+environment branches over the next states and rewards, and the value of
+$s$ is computed from the bottom up, averaging at each branching with its
+probabilities. The optimality equation of \cref{sec:optimal} has the same
+diagram, with a maximum over the actions instead of the average.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[
+      st/.style={draw, circle, minimum size=0.5cm, inner sep=0pt,
+        font=\scriptsize},
+      ac/.style={fill, circle, minimum size=0.18cm, inner sep=0pt},
+      lab/.style={font=\scriptsize}]
+    \begin{scope}
+      \node[st] (s) at (0, 0) {$s$};
+      \foreach \i/\x in {1/-1.7, 2/0, 3/1.7} {
+        \node[ac] (a\i) at (\x, -1.3) {};
+        \draw (s) -- (a\i);
+      }
+      \foreach \i/\x in {1/-1.7, 2/0, 3/1.7} {
+        \node[st, minimum size=0.4cm] (n\i l) at (\x - 0.4, -2.6) {};
+        \node[st, minimum size=0.4cm] (n\i r) at (\x + 0.4, -2.6) {};
+        \draw (a\i) -- (n\i l);
+        \draw (a\i) -- (n\i r);
+      }
+      \node[lab, anchor=east] at (-1.0, -0.45) {$\pi(a \mid s)$};
+      \node[lab, anchor=east] at (-2.15, -1.95) {$p(s', r \mid s, a)$};
+      \node[lab, anchor=west] at (2.3, -1.3) {action $a$};
+      \node[lab, anchor=west] at (2.4, -2.6) {next state $s'$};
+      \node[font=\small] at (0, -3.35) {$v_\pi(s)$: average, then average};
+    \end{scope}
+    \begin{scope}[xshift=8.4cm]
+      \node[st] (s) at (0, 0) {$s$};
+      \foreach \i/\x in {1/-1.7, 2/0, 3/1.7} {
+        \node[ac] (a\i) at (\x, -1.3) {};
+        \draw (s) -- (a\i);
+      }
+      \draw (-0.6, -0.46) arc[start angle=212, end angle=328,
+        x radius=0.71cm, y radius=0.4cm];
+      \node[lab, anchor=west] at (0.95, -0.45) {$\max_a$};
+      \foreach \i/\x in {1/-1.7, 2/0, 3/1.7} {
+        \node[st, minimum size=0.4cm] (n\i l) at (\x - 0.4, -2.6) {};
+        \node[st, minimum size=0.4cm] (n\i r) at (\x + 0.4, -2.6) {};
+        \draw (a\i) -- (n\i l);
+        \draw (a\i) -- (n\i r);
+      }
+      \node[font=\small] at (0, -3.35) {$v_\star(s)$: average, then
+        maximum};
+    \end{scope}
+  \end{tikzpicture}
+  \caption{Backup diagrams. Open circles are states, black dots are
+    actions. Left: the Bellman expectation equation \eqref{eq:bellman-v};
+    the value of $s$ averages, over the policy's actions, the averages over
+    the next states of $r + \gamma v_\pi(s')$. Right: the optimality
+    equation of \cref{thm:bellman-opt}, where the arc marks a maximum over
+    the actions instead of an average.}
+  \label{fig:backup}
+\end{figure}
+
 The existence part is \cref{prop:v-q}. For uniqueness, and for everything
 that follows, it pays to write the equations with operators.
 
@@ -410,6 +472,25 @@ $v_\pi$ is a fixed point of $\T^\pi$.
   discounted reward collected $k$ steps ahead.
 \end{proof}
 
+\paragraph{A two-state example.} Take two states $A$ and $B$, one
+action (so the policy plays no role) and $\gamma = 0.9$. From $A$ the
+agent receives $1$ and moves to $B$; from $B$ it receives $0$ and moves to
+$A$ or stays in $B$, with probability $1/2$ each. The Bellman equation
+gives two linear equations:
+\[
+  v(A) = 1 + 0.9\, v(B), \qquad v(B) = 0 + 0.9 \left( \tfrac{1}{2} v(A) +
+  \tfrac{1}{2} v(B) \right).
+\]
+The second gives $0.55\, v(B) = 0.45\, v(A)$, so $v(B) = (9/11)\, v(A)$;
+substituting into the first, $v(A) = 1 + (81/110)\, v(A)$, so $v(A) =
+110/29 \approx 3.79$ and $v(B) = 90/29 \approx 3.10$. In matrix form,
+$r_\pi = (1, 0)$ and $P_\pi = \bigl(\begin{smallmatrix} 0 & 1 \\ 1/2 & 1/2
+\end{smallmatrix}\bigr)$, and $(I - 0.9 P_\pi)^{-1} r_\pi$ gives the same
+numbers. The series reads the same answer step by step: starting from
+$A$, the agent collects $1$ now, nothing at the next step (it is in $B$),
+then $1$ with probability $1/2$ two steps later, and so on; the
+discounted sum of these expected rewards is $3.79$.
+
 \begin{intuition}
   $P_\pi^k(s, s')$ is the probability of being in $s'$ after $k$ steps from
   $s$, so $P_\pi^k r_\pi$ is the reward expected at step $k$. The value is
@@ -420,6 +501,7 @@ $v_\pi$ is a fixed point of $\T^\pi$.
 \end{intuition}
 
 \section{Optimal policies}
+\label{sec:optimal}
 
 Value functions order policies: we say that $\pi \geq \pi'$ if $v_\pi(s)
 \geq v_{\pi'}(s)$ for \emph{all} states $s$. It is not obvious that a policy
