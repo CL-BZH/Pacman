@@ -23,7 +23,8 @@ games they lack are played. Otherwise every variant is played on every group.
 
 Usage (from the repository's root; the C++ engine is built at the first run):
     python3 Tools/search_sims.py NET.pth [--variants learned:100:10 learned:400:10]
-        [--games 2000] [--seed 16001] [--reference A.jsonl B.jsonl] [--group 26] [--threads 2]
+        [--games 2000] [--search-games 1300] [--seed 16001] [--reference A.jsonl B.jsonl]
+        [--group 26] [--threads 2]
         [--device auto] [--max-hours 8.5] [--out search_sims.jsonl]
     python3 Tools/search_sims.py NET.pth --summary [--variants ...] [--reference ...] [--out ...]
 '''
@@ -148,6 +149,10 @@ def main():
     p.add_argument("checkpoint")
     p.add_argument("--variants", nargs="+", default=["learned:100:10", "learned:400:10"])
     p.add_argument("--games", type=int, default=2000)
+    p.add_argument("--search-games", type=int, default=0,
+                   help="> 0: the searches play only the first games (the agent alone plays all, "
+                        "as in the references: the number of games played at once can change the "
+                        "network's last bits on a GPU)")
     p.add_argument("--seed", type=int, default=16001)
     p.add_argument("--frames", type=int, default=2)
     p.add_argument("--ghost-model", default=os.path.join(ROOT, "Trainings/ghost_model_v2.npz"))
@@ -228,7 +233,8 @@ def main():
         return True
 
     batches = list(range(0, a.games, 10))
-    groups = [batches[i:i + a.group] for i in range(0, len(batches), a.group)]
+    sb = [k for k in batches if not a.search_games or k < a.search_games]
+    groups = [sb[i:i + a.group] for i in range(0, len(sb), a.group)]
     run(AGENT, batches)                  # the agent alone, all the games at once
     if a.reference:
         if not run(variants[0], groups[0]):
