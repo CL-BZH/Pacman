@@ -983,15 +983,27 @@ shows this effect.
       \bottomrule
     \end{tabular}
   \end{center}
-  Greedy and $\varepsilon$-greedy have a linear regret: each tenfold
-  increase of $T$ multiplies it by about $10$ (by $4$ for $\varepsilon =
-  0.01$, which is still in transition). Thompson sampling adds $14$, $17$,
+  \Cref{fig:bandit-regret} plots these numbers on logarithmic axes, where
+  a regret proportional to $T$ is a line of slope $1$. Greedy and
+  $\varepsilon$-greedy have a linear regret: each tenfold increase of $T$
+  multiplies it by about $10$ (by $4$ for $\varepsilon = 0.01$, which is
+  still in transition). Thompson sampling adds $14$, $17$,
   then $20$ per tenfold increase: the logarithmic growth of the theory. UCB1 is
   also sublinear but has a large constant: its bonus $\sqrt{2 \ln t / n}$,
   designed for the worst case of rewards in $[0, 1]$, keeps exploring
   long after the arms are well estimated, so it is overtaken by
   $\varepsilon = 0.01$ at first and only passes it after $10\,000$ rounds.
   Guarantees of order $\ln T$ say nothing about the constants.
+
+  \begin{center}
+    \includegraphics[width=0.85\textwidth]{../Media/bandit_regret.png}
+    \captionof{figure}{The regrets of the table above (Bernoulli arms), on
+      logarithmic axes. The greedy and $\varepsilon$-greedy curves run
+      parallel to the dashed line of slope $1$: their regret grows in
+      proportion to $T$. Thompson sampling's curve is almost flat: its
+      regret grows like $\ln T$.}
+    \label{fig:bandit-regret}
+  \end{center}
 
   With the option \code{-{}-gaussian}, the arms give Gaussian rewards of
   standard deviation $\sigma = 1$ around the same kind of means (drawn
@@ -1147,16 +1159,35 @@ In a \emph{contextual bandit}, a context $x_t$ (a user, a page, a
 situation) is observed before choosing the arm, and the reward depends on
 both. It is an MDP whose next state does not depend on the action:
 decisions have no long-term consequences, but the policy must generalise
-over contexts. LinUCB (Li et al., 2010) assumes $\E[R \mid x, a] =
-\theta_a^\top x$, estimates $\theta_a$ by ridge regression with matrix
-$M_a = \lambda I + \sum_{t : A_t = a} x_t x_t^\top$, and plays
+over contexts, since a given context may never come twice.
+
+LinUCB (Li et al., 2010) describes the context by a vector $x \in \R^d$
+(features of the user and of the page, say) and assumes that the mean
+reward of each arm is linear in it, $\E[R \mid x, a] = \theta_a^\top x$,
+with an unknown vector $\theta_a$ per arm. It estimates $\theta_a$ by
+\emph{ridge regression}, least squares with a penalty on the size of the
+weights: on the rounds where arm $a$ was played,
+\[
+  \hat\theta_a = \argmin_\theta \Bigl( \sum_{t : A_t = a} (R_t - \theta^\top
+  x_t)^2 + \lambda \norm{\theta}^2 \Bigr) = M_a^{-1} \sum_{t : A_t = a} R_t\,
+  x_t, \qquad M_a = \lambda I + \sum_{t : A_t = a} x_t x_t^\top
+\]
+(setting the gradient with respect to $\theta$ to zero gives $M_a \theta =
+\sum_t R_t x_t$; the term $\lambda I$, with $\lambda > 0$, makes $M_a$
+invertible even before $d$ different contexts have been seen). It then
+plays
 \begin{equation}
   \argmax_a \left( \hat\theta_a^\top x_t + \beta \sqrt{x_t^\top M_a^{-1}
   x_t} \right),
 \end{equation}
-the bonus measuring the uncertainty of the estimate in the direction of the
-context. Contextual bandits are the standard model of recommendation and
-online advertising.
+the estimate of the arm's mean reward in this context plus a bonus that
+measures the uncertainty of the estimate in the direction of the context,
+with a constant $\beta$ that sets the width of the error bar. With a
+single feature always equal to $1$ ($d = 1$, $x_t = 1$), the model has
+no context left: $M_a = \lambda + N_a$, $\hat\theta_a$ is (for small
+$\lambda$) the mean reward of the arm, and the bonus is $\beta /
+\sqrt{\lambda + N_a}$, the $1 / \sqrt{N_a}$ bonus of UCB1. Contextual
+bandits are the standard model of recommendation and online advertising.
 
 \begin{intuition}
   $\sqrt{x^\top M_a^{-1} x}$ is, up to the noise level, the standard
