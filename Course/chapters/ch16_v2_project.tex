@@ -20,8 +20,10 @@ steps, and $34\%$ of its training games at the end.
 
 That figure is not the agent's level. During the training the actions are
 \emph{sampled} from the policy, so the agent sometimes plays a move it
-considers worse; \code{pacman\_play.py} plays the \emph{best} action. On
-$1000$ games, run 1 wins $56.3\%$ of them. How precise is that?
+considers worse; \code{pacman\_play.py} plays the \emph{best} action, the
+one the policy makes most probable (the \emph{greedy} action), whenever a
+ghost is in the game. On $1000$ games, run 1 wins $56.3\%$ of them. How
+precise is that?
 
 \begin{proposition}{Precision of a win rate}{win-rate-error}
   If an agent wins each of $n$ independent games with probability $p$, its
@@ -46,9 +48,11 @@ $1000$ games, run 1 wins $56.3\%$ of them. How precise is that?
   variances.
 \end{proof}
 
-With $p \approx 0.6$: $\sqrt{0.6 \times 0.4 / 1000} = 0.015$, that is $1.6$
-points, for $1000$ games, and $0.9$ for $3000$; for the difference of two
-agents, $\sqrt{2} \times 1.6 = 2.2$ and $1.3$ points. \Cref{app:tests}
+With $p \approx 0.6$, the standard deviation is $\sqrt{0.6 \times 0.4 /
+1000} = 0.0155$, that is $1.6$ points, for $1000$ games, and $\sqrt{0.6
+\times 0.4 / 3000} = 0.009$, that is $0.9$ point, for $3000$; for the
+difference of two agents evaluated on different games, $\sqrt{1.6^2 +
+1.6^2} = \sqrt 2 \times 1.6 = 2.2$ and $1.3$ points. \Cref{app:tests}
 explains how to turn these numbers into a decision. Differences of a few
 points between agents need thousands of games.
 
@@ -68,9 +72,15 @@ points between agents need thousands of games.
   \end{center}
   Part of the drop is selection: among several agents, the one with the
   best score on a set of games is likely to be one that was lucky on it.
-  But the drop is too large for luck and selection alone: $6.2$ points,
-  more than three standard errors of the difference ($1.8$ points), when
-  picking the better of two agents adds only about one point on average.
+  But the drop is too large for luck and selection alone. Run 1's two
+  scores are independent estimates of the same rate, from $1000$ and from
+  $3000$ games, so their difference has the standard deviation
+  $\sqrt{1.6^2 + 0.9^2} = 1.8$ points (\cref{prop:win-rate-error}); the
+  drop, $6.2$ points, is more than three of them. Selection does not
+  explain the rest: for two agents of equal strength whose scores have a
+  standard deviation $\sigma = 1.6$ points, the better of the two scores
+  exceeds the true rate by $\sigma / \sqrt{\pi} \approx 0.9$ point on
+  average (the mean of the larger of two independent normal variables).
   The two evaluations must also have differed in some other way that was
   not identified (an earlier version of the code, or of the evaluation
   options). Either way, the score that served to choose an agent cannot
@@ -261,7 +271,8 @@ on $3000$ others: $64.8\%$ (run 4: $59.9\%$).
 
 The training games are played with sampled actions, and the policy's
 entropy stayed at about $0.38$ nats: the sampled moves kept costing about
-$10$ points of games won, while the best move kept improving. Run 2 had
+$10$ points of games won ($54\%$ of the training games against
+$64.5\%$ with the best move), while the best move kept improving. Run 2 had
 shown the opposite: a rising training curve over an agent that did not
 improve. In both cases the curve was the wrong measurement, which is the
 lesson of \cref{rem:lesson-curve} again.
@@ -313,7 +324,9 @@ cores.
   iteration, then $4.9$, $4.7$ and $4.3$: the network learnt about half of
   its corrections at once, then little more. On the $200$ games of each
   iteration the agent alone won $60\%$, $62\%$, $66.5\%$ and $67.5\%$, a
-  rise that is within the noise ($3.4$ points per measurement). On the same
+  rise that is within the noise: one measurement on $200$ games has a
+  standard deviation of $\sqrt{0.65 \times 0.35 / 200} = 3.4$ points
+  (\cref{prop:win-rate-error}). On the same
   $3000$ new games, compared game by game:
   \begin{center}
     \begin{tabular}{@{}lc@{}}
@@ -443,8 +456,11 @@ field of view.
 \label{sec:v2-fair}
 
 The first direction can be measured cheaply. A search whose ghosts follow a
-generic model, with each ghost's two probabilities estimated from its moves
-in the current game, is fair: it uses only what Pacman sees. Before running
+generic model is fair: it uses only what Pacman sees. In this model each
+ghost chases Pacman with some probability, flees him with another when he
+has power, and moves at random otherwise, the two probabilities being
+estimated from the ghost's moves in the current game (\cref{sec:mcts-v2}).
+Before running
 it, a rule was fixed: if this search stays near the agent's level, a model
 of the ghosts learnt from many games (a world model) would not be worth
 building, since the estimated model already knows the form of the ghosts'
@@ -604,6 +620,16 @@ stopped one step too early.
   predict sums of rewards over $200$ moves, noisier targets.
 \end{pacman}
 
+\begin{figure}[!t]
+  \centering
+  \includegraphics[width=0.62\textwidth]{../Media/v2_danger_map.png}
+  \caption{The danger $d(c)$ of each cookie at the end of run~12, in points
+    of loss rate (here $100\,d(c)$): how much more often a game was lost when
+    this cookie was still on the board with $20$ cookies left. Cells without
+    a number have a danger of $0$; walls are dark, the ghosts' house grey.}
+  \label{fig:v2-danger}
+\end{figure}
+
 \begin{pacman}{Pacman's own heat map}{heat-shaping}
   The agents leave the same cookies for the end (\cref{sec:v2-alike}), and
   the cost of doing so, a loss some $200$ moves later, is almost beyond the
@@ -613,9 +639,12 @@ stopped one step too early.
   his own recent games, and each reward receives the potential-based
   shaping $\gamma \Phi(s') - \Phi(s)$ with $\Phi(s) = -5 \sum_c d(c)$ over the
   cells that still hold a cookie ($\Phi = 0$ at the end of a game). Eating a
-  dangerous cookie is rewarded at once, and the optimal policies are
-  unchanged (Ng, Harada and Russell, 1999; exactly so for a fixed map, here
-  learnt slowly). The dangers, at most $0.05$, point at the border of the
+  cookie of danger $d(c)$ raises $\Phi$ by $5\, d(c)$, so it is rewarded at
+  once, about $5\, d(c)$ more than an ordinary cookie. Yet the optimal
+  policies are unchanged (Ng, Harada and Russell, 1999): along a game the
+  shaping terms add up to $-\Phi(s_0)$, the same for every policy from the
+  same start (\cref{sec:irl}); this is exact for a fixed map, and here the
+  map is learnt slowly. The dangers, at most $0.05$, point at the border of the
   maze, next to the corridors left for last (\cref{fig:v2-danger}). On the
   same $3000$ games, the last four checkpoints of run~12 won $64.9\%$,
   $61.6\%$, $61.8\%$ and $63.8\%$: a mean of $63.0\%$, $1.4$ points above
@@ -630,16 +659,6 @@ stopped one step too early.
   The shaping probably helps by a point or two; showing it would take three
   or four more runs on each side.
 \end{pacman}
-
-\begin{figure}[ht]
-  \centering
-  \includegraphics[width=0.62\textwidth]{../Media/v2_danger_map.png}
-  \caption{The danger $d(c)$ of each cookie at the end of run~12, in points
-    of loss rate (here $100\,d(c)$): how much more often a game was lost when
-    this cookie was still on the board with $20$ cookies left. Cells without
-    a number have a danger of $0$; walls are dark, the ghosts' house grey.}
-  \label{fig:v2-danger}
-\end{figure}
 
 \begin{pacman}{A deeper network}{deeper-net}
   Is the network the limit? Run~14 is run~12 with five convolutions of $64$
@@ -657,6 +676,28 @@ stopped one step too early.
   data or a smaller learning rate; at this budget, capacity is not what
   limits Pacman.
 \end{pacman}
+
+\begin{remark}{Lesson: a final checkpoint is a sample}{lesson-checkpoint}
+  A paired test on $3000$ games is exact for the two networks compared, not
+  for the settings that produced them: two checkpoints of one run differed
+  here by several points, and the final networks of two runs with the same
+  settings by $4.4$ points (\cref{pac:two-runs}); the late starts, the new
+  rewards and the longer training are each credited on one run. Evaluate
+  several checkpoints near the end of a run, repeat a run before crediting its
+  setting, and continue a run at a small learning rate to see whether it had
+  stopped too early.
+\end{remark}
+
+\begin{figure}[!t]
+  \centering
+  \includegraphics[width=\textwidth]{../Media/v2_distance_planes.png}
+  \caption{The distance planes of one position (game of seed $60001$, move
+    $34$, top left: Pacman P, ghosts $0$, $1$, $2$, cookies and the two green
+    power cookies). Then the maze distance in moves from Pacman and from each
+    ghost to every cell (darker is nearer), and in green the cells that
+    Pacman reaches strictly before any ghost could.}
+  \label{fig:v2-planes}
+\end{figure}
 
 \begin{pacman}{Distances given to the network}{distance-planes}
   Three $3 \times 3$ convolutions see $7 \times 7$ cells, while the maze
@@ -677,17 +718,6 @@ stopped one step too early.
   computing them was not what held it back.
 \end{pacman}
 
-\begin{figure}[ht]
-  \centering
-  \includegraphics[width=\textwidth]{../Media/v2_distance_planes.png}
-  \caption{The distance planes of one position (game of seed $60001$, move
-    $34$, top left: Pacman P, ghosts $0$, $1$, $2$, cookies and the two green
-    power cookies). Then the maze distance in moves from Pacman and from each
-    ghost to every cell (darker is nearer), and in green the cells that
-    Pacman reaches strictly before any ghost could.}
-  \label{fig:v2-planes}
-\end{figure}
-
 \begin{pacman}{Averaging the last checkpoints}{swa}
   The last checkpoints of a run differ by up to $4$ points, so which one is
   kept is partly luck. Their average, the weights averaged one by one
@@ -704,17 +734,6 @@ stopped one step too early.
   $61.0$ to $66.0\%$ for single checkpoints): a free and steadier way to pick
   a run's final network, which does not move the plateau.
 \end{pacman}
-
-\begin{remark}{Lesson: a final checkpoint is a sample}{lesson-checkpoint}
-  A paired test on $3000$ games is exact for the two networks compared, not
-  for the settings that produced them: two checkpoints of one run differed
-  here by several points, and the final networks of two runs with the same
-  settings by $4.4$ points (\cref{pac:two-runs}); the late starts, the new
-  rewards and the longer training are each credited on one run. Evaluate
-  several checkpoints near the end of a run, repeat a run before crediting its
-  setting, and continue a run at a small learning rate to see whether it had
-  stopped too early.
-\end{remark}
 
 \begin{pacman}{Death starts}{death-starts}
   Late starts practise the end of the game; \emph{death starts} practise the
@@ -734,8 +753,10 @@ stopped one step too early.
   Deciding beforehand what result would stop a line of work (here: a fair
   search near the agent's level) lets the result decide, instead of being
   read to fit a plan. It also tells how precise the measurement must be:
-  enough to tell $70\%$ from $80\%$. That needs about $160$ games played by
-  both players; the $60$ that one Kaggle session allowed were too few, and
+  enough to tell $70\%$ from $80\%$. If the two players disagree on about
+  a fifth of the games, the power formula of \cref{prop:app-power} gives
+  $n = (2.8 / 0.10)^2 \times 0.2 \approx 160$ games played by both
+  players; the $60$ that one Kaggle session allowed were too few, and
   the rule was applied on weaker evidence than it asked for. And the rule
   is only as good
   as the reasoning behind it: check the assumptions (here, that the
@@ -881,8 +902,10 @@ search: the MCTS with the learnt ghost model
 (\cref{sec:ghost-world-model}), $100$ simulations, horizon $10$. Run~6
 played $400$ games alone (\code{Tools/teacher\_data.py}), and at a quarter
 of the positions where the
-search would be used (a ghost near, more than one move), the search's visit
-distribution over the moves was kept: $20\,404$ positions of $399$ games, on
+search would be used (a ghost near, and more than one move possible), the
+search's visit distribution over the moves (the fraction of its
+simulations that started with each move) was kept:
+$20\,404$ positions of $399$ games, on
 $1663$ of which ($8.2\%$) the search's most visited move differs from the
 agent's. Write $s_i$ for such a position, $\boldsymbol{\pi}_i$ for the
 search's visit distribution on it, $\mathbf{p}_\theta(s_i)$ for the
@@ -955,7 +978,8 @@ The training curve pointed the other way. In training, where the moves are
 sampled, run~17 won $49.5\%$ of the games started from the beginning,
 against $57.1\%$ for run~18 (about $48\,000$ games each), and ate fewer
 ghosts ($1.6$ against $2.0$ per game); the evaluation plays the most likely
-move while a ghost is in the game. Why the sampled play got worse while the
+move while a ghost is in the game, and samples only once all the ghosts
+are eaten. Why the sampled play got worse while the
 greedy play got better was not tested; the curve alone would have rejected
 the network that scored highest on its own (\cref{rem:lesson-curve}).
 
@@ -1082,8 +1106,11 @@ positions.
 \section{The taught network inside the search}
 \label{sec:v2-search-nets}
 
-A search uses its network three times: as prior (PUCT), as rollout policy
-and as value at the end of the rollouts. If the taught network is better,
+A search uses its network three times: as prior (the probabilities that
+PUCT uses to decide which moves to explore first, \cref{ch:model-based}),
+as rollout policy (the moves Pacman plays in the simulations) and as value
+at the end of the rollouts (the estimate of what the rest of the game is
+worth). If the taught network is better,
 is the search built on it better too? If so, it would be a stronger teacher
 for a next round, and the loop of AlphaZero (a better network makes a
 better search, which makes a better teacher) could go on. Each network
@@ -1135,8 +1162,10 @@ points, but no more. With $2000$ games and disagreements on $q = 758 /
 points would have had only an even chance of being found significant, and
 one of $3.9$ points four chances in five (\cref{prop:app-power}). The
 search adds less on top of run~20 ($6.2$ points against $9.3$; the
-difference of $3.1$ points is not significant either, $p = 0.12$ by a
-normal test on the per-game differences), and it overrides run~20 much
+difference of $3.1$ points is not significant either: $p = 0.12$ by a
+normal test on the per-game differences, which compares the mean
+difference of the two gains with its standard error), and it overrides
+run~20 much
 less often ($5.9\%$ of its searches against $9.6\%$): the taught network
 does by itself part of what the search did. Teacher and student have come
 closer, mostly because the student rose.
