@@ -3,10 +3,14 @@
 
 Pacman shares its maze with ghosts. In this course they follow fixed rules,
 so from Pacman's point of view they are part of the environment, and the
-problem is an MDP. If the ghosts learned too, each agent would face an
-environment that changes as the others learn: the problem would become a
-\emph{game}. Multi-agent RL covers competitive games (chess, Go, poker,
-StarCraft), cooperative teams (robots, traffic lights, network routing)
+problem is an MDP: the probability of each next state depends only on the
+current state and on Pacman's action. If the ghosts learned too, the way
+they react to a given situation would change during training; for Pacman,
+the transition probabilities of its ``MDP'' would drift over time, and the
+single-agent theory, which assumes fixed transition probabilities, would
+no longer apply. The problem would become a \emph{game}. Multi-agent RL
+covers competitive games (chess, Go, poker, StarCraft), cooperative teams
+(robots, traffic lights, network routing)
 and mixed situations (markets, negotiation).
 
 \section{Markov games}
@@ -20,7 +24,11 @@ and mixed situations (markets, negotiation).
   expected discounted return.
 \end{definition}
 
-With one agent it is an MDP; with one state it is a repeated matrix game.
+A policy of agent $i$ is \emph{stationary} if it depends only on the
+current state (not on the time or on the past), and \emph{stochastic} if
+it gives a probability to each action rather than a single action. With one
+agent the definition is that of an MDP; with one state it is a matrix game
+played again and again.
 The game is \emph{fully cooperative} if all the rewards are equal,
 \emph{zero-sum} if $n = 2$ and $r_1 = -r_2$. In general there is no single
 optimal policy: the best policy of an agent depends on those of the others.
@@ -53,8 +61,8 @@ policies (Fink, 1964).
   choice, given what the others do: it is stable, not necessarily good. In
   the prisoner's dilemma both players betray each other at the
   equilibrium, although both would be better off cooperating. In
-  multi-agent RL ``optimal'' therefore has no single meaning, and the
-  answer depends on what the other agents do.
+  multi-agent RL ``optimal'' therefore has no single meaning: the best a
+  player can do depends on what the other players do.
 \end{intuition}
 
 \section{Two-player zero-sum games}
@@ -62,20 +70,95 @@ policies (Fink, 1964).
 Zero-sum games are the multi-agent case where the single-agent theory
 extends most completely. In a \emph{matrix game}, player 1 chooses a row
 $j$ and player 2 a column $k$, and player 1 receives $A_{jk}$ from player
-2. A \emph{mixed strategy} is a probability vector over the rows ($x$) or
-the columns ($y$); with mixed strategies, player 1's expected gain is
-$x^\top A y = \sum_{j, k} x_j A_{jk} y_k$. Von Neumann's minimax theorem
-states that
+2 (player 2's gain is $-A_{jk}$). A \emph{mixed strategy} is a probability
+vector over the rows ($x$) or the columns ($y$): the player draws the row
+or the column at random with these probabilities. If the two players draw
+independently, player 1's expected gain is $x^\top A y = \sum_{j, k} x_j
+A_{jk} y_k$.
+
+\paragraph{A worked example.} Player 1 does not know what player 2 will
+play. Take
+\[
+  A = \begin{pmatrix} 2 & -1 \\ -1 & 1 \end{pmatrix}.
+\]
+Without mixing, each player is exploited: if player 1 plays row 1, player
+2 answers column 2 and player 1 loses $1$; if he plays row 2, player 2
+answers column 1, and he loses $1$ again. Let player 1 play row 1 with
+probability $p$. His expected gain is $2p - (1 - p) = 3p - 1$ against
+column 1, and $-p + (1 - p) = 1 - 2p$ against column 2. His worst case,
+$\min(3p - 1, 1 - 2p)$, is the lower of two lines
+(\cref{fig:minimax}); it is largest where they cross, $3p - 1 = 1 - 2p$,
+at $p = 0.4$, where it equals $0.2$. By mixing, player 1
+\emph{guarantees} $0.2$ per game on average, whatever player 2 does. The
+same computation for player 2, who plays column 1 with probability $q$,
+gives $3q - 1$ against row 1 and $1 - 2q$ against row 2; the larger of the
+two is smallest at $q = 0.4$, where it equals $0.2$: player 2 guarantees
+to concede at most $0.2$. The two guarantees meet.
+
+\begin{figure}[!t]
+  \centering
+  \begin{tikzpicture}[x=5cm, y=0.9cm]
+    \draw[->] (0, -1.25) -- (0, 2.35) node[above, font=\small]
+      {gain of player 1};
+    \draw[->] (0, 0) -- (1.12, 0) node[right, font=\small] {$p$};
+    \foreach \v in {-1, 1, 2} {
+      \draw (0, \v) -- (-0.015, \v) node[left, font=\scriptsize] {$\v$};
+    }
+    \draw (-0.015, 0) node[left, font=\scriptsize] {$0$};
+    \draw (1, 0) -- (1, -0.07) node[below, font=\scriptsize] {$1$};
+    \draw[defblue!60, thin] (0, -1) -- (1, 2);
+    \draw[thmred!60, thin] (0, 1) -- (1, -1);
+    \draw[very thick, black] (0, -1) -- (0.4, 0.2) -- (1, -1);
+    \fill (0.4, 0.2) circle[radius=1.6pt];
+    \draw[densely dashed, gray] (0.4, 0.2) -- (0.4, 0)
+      node[below, font=\scriptsize, black] {$0.4$};
+    \node[font=\scriptsize, defblue, anchor=west] at (1.01, 2)
+      {column 1: $3p - 1$};
+    \node[font=\scriptsize, thmred, anchor=south west] at (0.03, 0.95)
+      {column 2: $1 - 2p$};
+    \node[font=\scriptsize, anchor=south] at (0.4, 0.5)
+      {value $0.2$};
+    \node[font=\scriptsize, anchor=west] at (1.01, -1)
+      {worst case: $\min(3p - 1, 1 - 2p)$};
+  \end{tikzpicture}
+  \caption{The game of the worked example. Blue and red: player 1's
+    expected gains against column 1 and column 2 when he plays row 1 with
+    probability $p$. Thick black: his worst case, largest at $p = 0.4$,
+    where it equals the value of the game, $0.2$.}
+  \label{fig:minimax}
+\end{figure}
+
+In general, player 1 may look at the worst
+case of each $x$, $\min_y x^\top A y$, and choose the $x$ whose worst case
+is best: he then \emph{guarantees} $\max_x \min_y x^\top A y$, whatever
+player 2 does. Player 2 can likewise guarantee to concede no more than
+$\min_y \max_x x^\top A y$. One inequality between these two numbers is
+easy. For all $x$ and $y$,
+\[
+  \min_{y'} x^\top A y' \leq x^\top A y \leq \max_{x'} x'^\top A y .
+\]
+The left-hand side does not depend on $y$ and the right-hand side does not
+depend on $x$; taking the maximum over $x$ on the left and the minimum over
+$y$ on the right keeps the inequality, so $\max_x \min_y x^\top A y \leq
+\min_y \max_x x^\top A y$. Von Neumann's \emph{minimax theorem} states that,
+with mixed strategies, the two are equal:
 \[
   \max_x \min_y x^\top A y = \min_y \max_x x^\top A y:
 \]
-the best that player 1 can guarantee, whatever player 2 does (left), equals
-the least that player 2 can concede, whatever player 1 does (right). This
-common \emph{value} $\mathrm{val}(A)$ is computed by linear programming.
+the best that player 1 can guarantee equals the least that player 2 can
+concede, as in the example. This common \emph{value} $\mathrm{val}(A)$ is
+computed by linear
+programming: maximise $v$ over $(x, v)$ under the constraints $\sum_j x_j
+A_{jk} \geq v$ for every column $k$, $x \geq 0$ and $\sum_j x_j = 1$ (the
+worst case of a mixed $y$ is always reached at a single column, since
+$x^\top A y$ is an average of the $x^\top A e_k$, where $e_k$ is the
+$k$-th basis vector).
+
 In rock--paper--scissors, $A$ has $0$ on the diagonal, $+1$ where player 1
-wins and $-1$ where he loses; the uniform strategy $x = (1/3, 1/3, 1/3)$
-gains $0$ on average against every column, so it guarantees $0$, and by
-symmetry player 2 can guarantee the same: $\mathrm{val}(A) = 0$.
+wins and $-1$ where he loses. The uniform strategy $x = (1/3, 1/3, 1/3)$
+gains $\frac{1}{3}(0 + 1 - 1) = 0$ on average against every column, so it
+guarantees $0$, and by symmetry player 2 can guarantee the same:
+$\mathrm{val}(A) = 0$.
 
 Shapley (1953) extended the Bellman equations: the
 value of a zero-sum Markov game satisfies
@@ -129,42 +212,91 @@ the value of the matrix game indexed by the two actions.
   only the uniform mixture is safe.
 \end{intuition}
 
-Minimax-Q (Littman, 1994) is the corresponding Q-learning: it learns
-$Q(s, a_1, a_2)$ with the target $r + \gamma\, \mathrm{val}[Q(s', \cdot,
-\cdot)]$, solving a small linear program at each update, and converges to
-the value of the game under the same conditions as Q-learning. Nash-Q
-extends the idea to general-sum games, but needs restrictive assumptions:
-equilibria are no longer unique or interchangeable.
+Minimax-Q (Littman, 1994) is the corresponding Q-learning. It learns a
+table $Q(s, a_1, a_2)$ indexed by the actions of both players, and after
+each transition $(s, a_1, a_2, r, s')$ it updates
+\[
+  Q(s, a_1, a_2) \leftarrow Q(s, a_1, a_2) + \alpha \Bigl( r + \gamma\,
+  \mathrm{val}\bigl[Q(s', \cdot, \cdot)\bigr] - Q(s, a_1, a_2) \Bigr),
+\]
+where $\mathrm{val}[Q(s', \cdot, \cdot)]$ is the value of the matrix game
+whose entries are the $Q(s', b_1, b_2)$, computed by the small linear
+program above. Where Q-learning takes a maximum over the next actions,
+minimax-Q solves a matrix game, and it converges to the value of the game
+under the same conditions as Q-learning. Nash-Q extends the idea to
+general-sum games, but needs restrictive assumptions: there, a game can
+have several equilibria with different values, and players who aim at
+different equilibria may end up at none.
 
 \paragraph{Self-play.} In symmetric games, an agent can learn by playing
 against copies of itself. TD-Gammon (Tesauro, 1995), AlphaZero
-(\cref{ch:model-based}) and OpenAI Five learnt this way. Pure self-play
-may cycle (as in rock--paper--scissors, where each best response is beaten
-by the next) or overfit to its own style. \emph{Fictitious play} best
-responds to the \emph{average} of the past opponents, and converges to
-equilibrium in zero-sum games; population methods keep a league of past
-and exploiting agents (AlphaStar, Vinyals et al., 2019) or compute
-equilibria of the meta-game between policies (PSRO, Lanctot et al.,
-2017). Imperfect-information games such as poker require different tools
-(counterfactual regret minimisation, which beat professional players at
-heads-up and six-player no-limit hold'em).
+(\cref{ch:model-based}) and OpenAI Five learnt this way. Pure self-play,
+in which each new version learns to beat the latest one, may cycle, or
+overfit to its own style. Rock--paper--scissors shows the cycle in its
+simplest form: if each player plays the best reply to the other's last
+action, then rock is answered by paper, paper by scissors, scissors by
+rock, and the play goes round forever (\cref{fig:fictitious}, left).
+
+\emph{Fictitious play} (Brown, 1951) best responds instead to the
+\emph{average} of the opponent's past play: at round $t$, player 1 counts
+how often player 2 has played each action so far, and plays the best reply
+to these frequencies, as if player 2 were a mixed strategy with these
+probabilities. Each action is still deterministic, yet the frequencies of
+the actions played tend to the equilibrium in every two-player zero-sum
+game (Robinson, 1951); in rock--paper--scissors they tend to $(1/3, 1/3,
+1/3)$ (\cref{fig:fictitious}, right). The script
+\texttt{Course/code/fictitious\_play.py} plays both schemes; after $3000$
+rounds of fictitious play, the frequencies are $(0.340, 0.324, 0.336)$.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\textwidth]{../Media/fictitious_play.png}
+  \caption{Two learners at rock--paper--scissors. Left: each player plays
+    the best reply to the other's last action; the play cycles. Right:
+    fictitious play, where each player plays the best reply to the
+    frequencies of the other's past actions (both start from one
+    fictitious past rock); the frequencies of player 1's actions tend to
+    $1/3$ each (dashed line), the equilibrium.}
+  \label{fig:fictitious}
+\end{figure}
+
+Population methods follow the same idea with neural networks: they keep a
+league of past and exploiting agents (AlphaStar, Vinyals et al., 2019) or
+compute equilibria of the meta-game between policies (PSRO, Lanctot et
+al., 2017). Imperfect-information games such as poker, where a player does
+not see the opponent's cards, require different tools.
+\emph{Counterfactual regret minimisation} (CFR) plays, at each decision
+point, each action with a probability proportional to its positive
+accumulated regret (how much more it would have gained than the actions
+actually played), and its average strategy tends to an equilibrium in
+two-player zero-sum games; methods built on it beat professional players
+at heads-up and six-player no-limit hold'em.
 
 \section{Learning in cooperative teams}
 
 \paragraph{Independent learners.} The simplest approach lets each agent run
 its own single-agent algorithm (independent Q-learning, or independent PPO),
 treating the others as part of the environment. It often works, but the
-environment of each agent is non-stationary while the others learn, so the
-convergence guarantees are lost, and the replay memory of DQN holds
-transitions generated by obsolete policies of the others.
+environment of each agent is non-stationary while the others learn. Take
+two robots that must both push a box to move it: for robot 1, the reward of
+\emph{push} is high when robot 2 pushes and low when it does not. Early in
+training, robot 2 pushes rarely, so robot 1 learns that pushing is
+useless; as robot 2's policy changes, the value robot 1 has learnt is no
+longer the value of its current situation. The convergence guarantees,
+which assume fixed transition and reward probabilities, are lost, and the
+replay memory of DQN holds transitions generated by obsolete policies of
+the others.
 
 \paragraph{Centralised training, decentralised execution.} In simulation,
 training can use information that will not be available at execution: the
 global state and the actions of all the agents. MADDPG (Lowe et al., 2017)
 gives each agent a centralised critic $Q_i(s, a_1, \dots, a_n)$ and a
 decentralised actor $\mu_i(o_i)$ of its own observation, trained as in DDPG
-(\cref{ch:continuous}); since the critic sees all the actions, its
-environment is stationary. MAPPO does the same with PPO and a centralised
+(\cref{ch:continuous}). Given the state and \emph{all} the actions, the
+next state and the reward have fixed probabilities, whatever the policies
+of the agents; so the critic, which sees all the actions, learns in a
+stationary environment, and the non-stationarity of independent learners
+disappears. MAPPO does the same with PPO and a centralised
 value function, and is a strong baseline for cooperative tasks.
 
 \begin{intuition}
@@ -207,9 +339,24 @@ agents' values are combined can depend on the situation.
 
 The joint Q-function is trained by the DQN loss on the common reward, its
 maximum in the target is computed agent by agent, and each agent acts
-greedily on its own $Q_i$. The price is representational: monotonic
-mixtures cannot express every joint Q-function (for instance, when the
-best action of an agent depends on what another does).
+greedily on its own $Q_i$. For example, with two agents, two actions $A$,
+$B$ each, $Q_1 = (1, 0)$ and $Q_2 = (2, 0)$ (values of $A$ and $B$), VDN
+gives the joint values $Q_{\mathrm{tot}}(A, A) = 3$, $(A, B) = 1$, $(B, A)
+= 2$, $(B, B) = 0$; the best joint action $(A, A)$ is made of each agent's
+own best action.
+
+The price is representational: monotonic mixtures cannot express every
+joint Q-function. Consider the coordination game where both agents earn
+$1$ if they choose the same action and $0$ otherwise. Suppose some
+non-decreasing $f_s$ and values $Q_1$, $Q_2$ gave these joint values, and
+say $Q_2(A) \geq Q_2(B)$ (otherwise exchange the names). If $Q_1(A) \geq
+Q_1(B)$, then $1 = Q_{\mathrm{tot}}(B, B) = f_s(Q_1(B), Q_2(B)) \leq
+f_s(Q_1(A), Q_2(B)) = Q_{\mathrm{tot}}(A, B) = 0$, a contradiction; if
+$Q_1(B) \geq Q_1(A)$, then $1 = Q_{\mathrm{tot}}(A, A) = f_s(Q_1(A),
+Q_2(A)) \leq f_s(Q_1(B), Q_2(A)) = Q_{\mathrm{tot}}(B, A) = 0$, again a
+contradiction. The obstacle is that the best action of agent 1 depends on
+what agent 2 does, which a single number $Q_1(a_1)$ per action cannot
+express.
 
 \begin{pacman}{Learning ghosts}{ghosts-team}
   The ghosts of \code{ghost\_agents.py} follow fixed rules. Making them
@@ -257,9 +404,13 @@ best action of an agent depends on what another does).
 \begin{itemize}[nosep]
   \item Markov games generalise MDPs to several agents; the solution
     concept is an equilibrium, not an optimal policy.
-  \item In two-player zero-sum games, Shapley's operator is a contraction
-    and minimax-Q learns the value; self-play, fictitious play and leagues
-    train agents against themselves.
+  \item In two-player zero-sum matrix games, mixed strategies make the
+    guaranteed gain of one player equal to the guaranteed loss of the
+    other (minimax theorem); in Markov games, Shapley's operator is a
+    contraction and minimax-Q learns the value.
+  \item Best responses to the latest opponent can cycle; fictitious play
+    and leagues, which answer the history of opponents, avoid the
+    cycle.
   \item For cooperative teams, centralised training with decentralised
     execution (MADDPG, MAPPO) restores stationarity, and monotonic value
     decomposition (VDN, QMIX) makes the joint maximisation decentralised.
