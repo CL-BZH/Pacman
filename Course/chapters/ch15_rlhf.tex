@@ -17,12 +17,16 @@ state is the text so far, whose actions are the tokens of the vocabulary,
 and whose transitions are deterministic (appending the token). The reward
 is usually given only at the end, for the whole answer, so the problem can
 also be seen as a contextual bandit (\cref{ch:bandits}) whose context is $x$
-and whose ``arm'' is the whole answer $y$.
+and whose ``arm'' is the whole answer $y$. The number of arms is enormous:
+with a vocabulary of $50\,000$ tokens, there are $50\,000^{100}$ possible
+answers of $100$ tokens, so no method can list them, and every sum ``over
+all answers'' in this chapter is a quantity to estimate from samples, never
+to compute.
 
 The standard pipeline (Ouyang et al., 2022, building on Christiano et al.,
 2017) has three stages:
 \begin{enumerate}[nosep]
-  \item \textbf{Supervised fine-tuning:} behaviour cloning
+  \item \textbf{Supervised fine-tuning (SFT):} behaviour cloning
     (\cref{ch:imitation}) on demonstrations of good answers, giving the
     reference policy $\pi_{\mathrm{ref}}$;
   \item \textbf{Reward modelling:} learning a reward $r_\phi(x, y)$ from
@@ -41,16 +45,30 @@ $x$, two answers are sampled and a labeller says which is better, $y_w$
   \Prob(y_w \succ y_l \mid x) = \sigma\left( r(x, y_w) - r(x, y_l) \right),
   \qquad \sigma(u) = \frac{1}{1 + e^{-u}},
 \end{equation}
-for a latent reward $r$. The reward model, usually the language model with
-a scalar head, is fitted by maximum likelihood:
+for a latent reward $r$, a number per answer that nobody observes. The
+reward model, usually the language model with a scalar head (a final
+linear layer that outputs one number instead of a distribution over
+tokens), is fitted by maximum likelihood: under \eqref{eq:bt}, the
+probability of the label actually given, ``$y_w$ won'', is $\sigma(r_\phi(x,
+y_w) - r_\phi(x, y_l))$, and maximising the mean log-probability of the
+labels is minimising
 \begin{equation}
   \label{eq:rm-loss}
   \mathcal{L}(\phi) = -\E_{(x, y_w, y_l)}\left[ \log \sigma\left( r_\phi(x,
   y_w) - r_\phi(x, y_l) \right) \right].
 \end{equation}
-The reward is only defined up to an additive function of $x$, which
-cancels in \eqref{eq:bt}; this is harmless, since the policy is compared
-on the same prompt.
+This is the loss of logistic regression, with the difference of two
+rewards as input. Its derivative with respect to the margin $m = r_\phi(x,
+y_w) - r_\phi(x, y_l)$ is $-\sigma(-m)$ (computed in
+\cref{sec:dpo} below), so each gradient step raises the reward of the
+winner and lowers that of the loser, by an amount that is large when the
+model ranks the pair wrongly ($m < 0$) and small when it already ranks it
+right with a large margin.
+
+The reward is only defined up to an additive function of $x$: replacing
+$r(x, y)$ by $r(x, y) + c(x)$ does not change the difference in
+\eqref{eq:bt}, hence no probability. This is harmless, since the policy
+only ever compares answers to the same prompt.
 
 For example, with $r(x, y_1) = 1.5$ and $r(x, y_2) = 0.5$, the model says
 that $y_1$ is preferred with probability $\sigma(1) = 0.73$; if the
@@ -76,11 +94,18 @@ Kullback--Leibler penalty towards the reference policy:
   \mathrm{KL}\left( \pi(\cdot \mid x) \,\|\, \pi_{\mathrm{ref}}(\cdot \mid
   x) \right) \right].
 \end{equation}
-The penalty matters: the reward model is accurate only near the answers
-it was trained on, and an unconstrained policy finds answers where it is
-wrong (\emph{reward hacking}, or overoptimisation: the true quality rises,
-then falls as the learnt reward keeps rising). It also preserves the
-fluency and the diversity of the reference model.
+Here $\beta > 0$ sets the strength of the penalty. The penalty matters:
+the reward model is accurate only near the answers it was trained on, and
+an unconstrained policy finds answers where it is wrong. If, say, the
+labellers slightly preferred longer answers, the reward model may give a
+bonus to length itself, and the policy then learns to pad its answers.
+This is \emph{reward hacking}, or overoptimisation: as the policy moves
+away from $\pi_{\mathrm{ref}}$, the learnt reward keeps rising while the
+true quality, as judged by people, first rises and then falls (Gao et al.,
+2023, measured this with a large ``gold'' reward model standing in for
+people). The penalty keeps the policy where the reward model can be
+trusted, and also preserves the fluency and the diversity of the reference
+model.
 
 \begin{proposition}{Optimal policy of the KL-regularised objective}{rlhf-opt}
   For each prompt $x$, the objective \eqref{eq:rlhf-objective} is
@@ -126,6 +151,29 @@ fluency and the diversity of the reference model.
   go, and so how much the learnt reward is trusted.
 \end{intuition}
 
+For example, take three answers with reference probabilities $(0.5, 0.3,
+0.2)$ and rewards $(0, 1, 2)$; the reference policy earns $0.5 \times 0 +
+0.3 \times 1 + 0.2 \times 2 = 0.7$ on average. With $\beta = 1$, the
+weights $\pi_{\mathrm{ref}}(y) e^{r(y)}$ are $0.5$, $0.3 e = 0.815$ and
+$0.2 e^2 = 1.478$; their sum is $Z = 2.793$, and $\pi^\star = (0.179,
+0.292, 0.529)$. The mean reward rises to $1.35$ at the cost of a KL
+divergence $0.32$ to the reference. With $\beta = 0.5$ the tilt is
+stronger, $\pi^\star = (0.037, 0.163, 0.801)$, with mean reward $1.76$ and
+KL $0.92$; with $\beta = 2$ it is weaker, $\pi^\star = (0.325, 0.322,
+0.353)$, with mean reward $1.03$ and KL $0.08$ (\cref{fig:kl-tilt}). The
+script \texttt{Course/code/kl\_tilt.py} computes these values.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.72\textwidth]{../Media/kl_tilt.png}
+  \caption{The optimal policy \eqref{eq:rlhf-opt} on three answers. Grey:
+    the reference probabilities. Blue, darker for smaller $\beta$: the
+    optimal policy, which moves probability towards the answers of higher
+    reward, the more so as $\beta$ (the weight of the KL penalty) is
+    smaller.}
+  \label{fig:kl-tilt}
+\end{figure}
+
 This is the same computation as soft policy improvement
 (\cref{lem:soft-improvement}), with the reference policy as prior. The
 normalising constant $Z(x)$ is a sum over all possible answers, so
@@ -147,7 +195,15 @@ which doubles the memory. Since the reward is given per answer, a baseline
 can instead be computed by sampling several answers per prompt: GRPO (Shao
 et al., 2024) samples $G$ answers, and uses as advantage of each answer its
 reward standardised within the group, $A_i = (r_i - \mathrm{mean}(r)) /
-\mathrm{std}(r)$, in the clipped PPO objective. The mean is the baseline of
+\mathrm{std}(r)$, in the clipped PPO objective. For example, with $G = 4$
+answers to a mathematics question, graded $1$ if correct and $0$ otherwise,
+and rewards $(1, 0, 0, 1)$: the mean is $0.5$ and the standard deviation
+$0.5$, so the advantages are $(+1, -1, -1, +1)$, and the two correct
+answers are reinforced as much as the two wrong ones are discouraged. If
+all four answers are correct (or all wrong), every advantage is $0$ (the
+standard deviation is $0$, and implementations add a small constant to
+avoid dividing by it): the prompt teaches nothing, since nothing
+distinguishes the attempts. The mean is the baseline of
 \cref{ch:pg} estimated by Monte Carlo instead of a network; the division by
 the standard deviation is an extra normalisation per prompt, which
 reweights the prompts and so changes the objective slightly. With rewards
@@ -164,6 +220,7 @@ reason at length before answering.
 \end{intuition}
 
 \section{Direct preference optimisation}
+\label{sec:dpo}
 
 Rafailov et al.\ (2023) observed that \eqref{eq:rlhf-opt} can be inverted:
 it expresses the reward in terms of the optimal policy,
@@ -219,7 +276,13 @@ $\sigma' = \sigma (1 - \sigma)$ and $1 - \sigma(m) = \sigma(-m)$. So the
 gradient of the loss is $-\sigma(-m)\, \nabla_\theta m$: a step raises the
 margin with the weight $\sigma(-m)$, close to $1$ when the pair is ranked
 wrongly ($m < 0$) and close to $0$ when it is ranked right with a large
-margin.
+margin. For example, with $\beta = 0.1$, if the policy has made the
+preferred answer $e^2 \approx 7.4$ times more likely than the reference
+does (log-ratio $+2$) and the rejected one $e$ times less likely
+(log-ratio $-1$), the margin is $m = 0.1 \times (2 - (-1)) = 0.3$ and the
+weight $\sigma(-0.3) = 0.43$; the pair still counts, because its implicit
+rewards differ by only $0.3$, which, under \eqref{eq:bt}, means the
+preferred answer wins only $\sigma(0.3) = 57\%$ of the time.
 
 \begin{lstlisting}[caption={DPO loss (PyTorch); \code{logp} are summed token
   log-probabilities of the answers}]
@@ -230,10 +293,15 @@ def dpo_loss(logp_w, logp_l, ref_logp_w, ref_logp_l, beta=0.1):
 
 DPO is supervised learning on a fixed dataset of comparisons: no sampling
 during training, no reward model, no value network. It is an
-\emph{offline} method (\cref{ch:imitation}), and shares their limit: the
-data are answers of another policy, whereas PPO with a reward model can
-evaluate the new answers of the current policy. Online and iterative
-variants sample fresh pairs from the current policy and label them.
+\emph{offline} method (\cref{ch:imitation}), and shares the limit of
+offline methods: the data are answers of another policy, and the loss
+says nothing about the answers the trained policy will produce, whereas
+PPO with a reward model can score the new answers of the current policy.
+The loss only constrains the \emph{difference} of two log-ratios, so it
+can also be lowered by making both answers less likely, the rejected one
+faster; this has been observed in practice, the probability mass then
+going to answers outside the data. Online and iterative variants sample
+fresh pairs from the current policy and have them labelled.
 
 \section{Feedback from AI}
 
@@ -255,5 +323,6 @@ good; and the data distribution moves with the policy.
     model; its optimum is the reference reweighted by $e^{r/\beta}$, and
     it is optimised with PPO and GAE, or with group baselines (GRPO).
   \item DPO inverts the optimal-policy formula and turns the problem into
-    a classification loss on comparisons, with no RL loop.
+    a classification loss on comparisons, with no RL loop; like every
+    offline method, it learns only from answers it did not produce.
 \end{itemize}
