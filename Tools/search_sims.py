@@ -1,28 +1,31 @@
 '''
-Does the fair search get stronger with more simulations? One network, the same games, the search
-with different numbers of simulations (the C++ engine).
-
-If the answer is yes, the search is limited by its budget, and a bigger search is worth using, at
-play time and as a teacher. If it is no, more simulations will not help: the limit is in the
-search itself (its learnt ghost model, its open-loop tree).
+What limits the fair search? One network, the same games, several variants of the search (the
+C++ engine). A variant is MODEL:SIMS:HORIZON:
+    MODEL    learned (the ghost model learnt from watched games, --ghost-model: the fair search)
+             or exact (the ghosts' own rules: not a fair player, a measurement of what a perfect
+             ghost model would bring);
+    SIMS     the simulations per search;
+    HORIZON  the moves of each rollout before the network's value ends it.
+Examples: learned:400:10 against learned:100:10 asks whether the search is limited by its budget;
+exact:100:10 whether by its ghost model; learned:100:20 whether by its short rollouts.
 
 The games are the batches of 10 games of Tools/mcts_eval.py (seeds SEED + i), played by groups of
---group batches, as Tools/search_nets.py plays them. Each group is written to --out as soon as it
+--group batches, as Tools/search_nets.py plays them; the variants take turns, group by group, so
+that a run stopped early still gives paired results. Each group is written to --out as soon as it
 ends; a run started again skips the groups already played. --max-hours: no group is started that
-would end after it (estimated from the last group, scaled by the number of simulations).
+would end after it (estimated from the variant's last group, or scaled from another variant's).
 
-Reusing an earlier run (--reference, a search_nets.jsonl of the same network, same seeds, same
-group size, same device): the agent alone is replayed on all the games and the search with the
-smallest number of simulations on the first group only. If every one of these games ends as in the
-reference (same software, same device: the games are reproduced bit for bit), the reference's
-games of the smallest search are used for all the other groups, and only the bigger searches are
-played. Otherwise every search is played on every group, in turn.
+Reusing earlier runs (--reference, files of Tools/search_nets.py or of this script, the same
+network, seeds, group size and device): the agent alone is replayed on all the games and the first
+variant on the first group. If every one of these games ends as in the references (same software,
+same device: the games are reproduced bit for bit), the references' games are used, and only the
+games they lack are played. Otherwise every variant is played on every group.
 
 Usage (from the repository's root; the C++ engine is built at the first run):
-    python3 Tools/search_sims.py NET.pth [--sims 100 400] [--games 2000] [--seed 16001]
-        [--reference search_nets_2000.jsonl] [--group 26] [--threads 2] [--device auto]
-        [--max-hours 8.5] [--out search_sims.jsonl]
-    python3 Tools/search_sims.py NET.pth --summary [--sims 100 400] [--reference ...] [--out ...]
+    python3 Tools/search_sims.py NET.pth [--variants learned:100:10 learned:400:10]
+        [--games 2000] [--seed 16001] [--reference A.jsonl B.jsonl] [--group 26] [--threads 2]
+        [--device auto] [--max-hours 8.5] [--out search_sims.jsonl]
+    python3 Tools/search_sims.py NET.pth --summary [--variants ...] [--reference ...] [--out ...]
 '''
 import sys, os, json, time, argparse, contextlib, io
 from math import sqrt
@@ -31,22 +34,44 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "Tools"))
 from search_nets import sign_test, load
 
+AGENT = ("agent", 0, 0)
 
-def records(net, path, default_sims=None):
-    '''{(config, sims): {seed: record}} for the network; records without "sims" get default_sims.'''
+
+def parse(v):
+    model, sims, horizon = v.split(":")
+    assert model in ("learned", "exact"), f"unknown ghost model {model}"
+    return (model, int(sims), int(horizon))
+
+
+def name(key):
+    if key == AGENT:
+        return "agent alone"
+    model, sims, horizon = key
+    return f"{model} {sims} sims h{horizon}"
+
+
+def key_of(r):
+    '''The variant of a record; the older files had no model (learned) or horizon (10), and the
+    files of Tools/search_nets.py no sims (100).'''
+    if r["config"] == "agent":
+        return AGENT
+    return (r.get("model") or "learned", r.get("sims") or 100, r.get("horizon") or 10)
+
+
+def records(net, paths):
+    '''{variant: {seed: record}} for the network, from one or several files.'''
     out = {}
-    for r in load(path) if path else []:
-        if r["net"] != net:
-            continue
-        sims = 0 if r["config"] == "agent" else r.get("sims", default_sims)
-        out.setdefault((r["config"], sims), {})[r["seed"]] = r
+    for path in paths:
+        for r in load(path):
+            if r["net"] == net:
+                out.setdefault(key_of(r), {})[r["seed"]] = r
     return out
 
 
-def check(new, ref, small):
-    '''Games of the agent alone and of the smallest search replayed: (same, compared).'''
+def check(new, ref, base):
+    '''The games of the agent alone and of the first variant replayed: (same, compared).'''
     same = n = 0
-    for key in (("agent", 0), ("search", small)):
+    for key in (AGENT, base):
         for s, r in new.get(key, {}).items():
             if s in ref.get(key, {}):
                 n += 1
@@ -64,71 +89,69 @@ def paired(a, b, seeds):
     return x, y, 100 * d, 100 * 1.96 * se
 
 
-def merged(net, out, reference, sims):
-    '''The games of each player, with the reference's smallest search if it was reproduced.'''
-    new = records(net, out)
-    ref = records(net, reference, default_sims=min(sims)) if reference else {}
-    same, n = check(new, ref, min(sims))
+def merged(net, out, references, base):
+    '''The games of each player, with the references' games if they were reproduced.'''
+    new = records(net, [out])
+    ref = records(net, references)
+    same, n = check(new, ref, base)
     reproduced = n > 0 and same == n
     res = {k: dict(v) for k, v in new.items()}
     if reproduced:
-        for key in (("agent", 0), ("search", min(sims))):
-            for s, r in ref.get(key, {}).items():
+        for key, games in ref.items():
+            for s, r in games.items():
                 res.setdefault(key, {}).setdefault(s, r)
     return res, same, n, reproduced
 
 
-def summary(net, out, reference, sims):
-    res, same, n, reproduced = merged(net, out, reference, sims)
-    if reference:
-        print(f"Reproduction of {reference}: {same} of {n} replayed games end as there"
-              + (" (reproduced: its games are used)" if reproduced else
+def summary(net, out, references, variants):
+    res, same, n, reproduced = merged(net, out, references, variants[0])
+    if references:
+        print(f"Reproduction of {', '.join(references)}: {same} of {n} replayed games end as there"
+              + (" (reproduced: their games are used)" if reproduced else
                  " (NOT reproduced: only the games of this run are used)"))
-    keys = [("agent", 0)] + [("search", m) for m in sims]
-    keys = [k for k in keys if k in res]
+    keys = [k for k in [AGENT] + variants if k in res]
     if len(keys) < 2:
         print("not enough games")
         return
     seeds = sorted(set.intersection(*(set(res[k]) for k in keys)))
     n = len(seeds)
-    print(f"{n} games played by all of: " + ", ".join(
-        "the agent alone" if c == "agent" else f"the search with {m} simulations" for c, m in keys))
-    for c, m in keys:
-        g = [res[(c, m)][s] for s in seeds]
+    if not n:
+        print("no game played by all of: " + ", ".join(name(k) for k in keys))
+        return
+    print(f"{n} games played by all of: " + ", ".join(name(k) for k in keys))
+    for k in keys:
+        g = [res[k][s] for s in seeds]
         w = sum(r["won"] for r in g)
         se = 100 * sqrt(w / n * (1 - w / n) / n)
-        name = "agent alone" if c == "agent" else f"search {m:4d} sims"
         extra = ""
-        if c == "search":
+        if k != AGENT:
             searches = sum(r["searches"] for r in g)
             extra = (f"; {searches / n:.0f} searches per game, "
                      f"{100 * sum(r['changed'] for r in g) / max(searches, 1):.1f}% of their moves "
                      f"changed")
-        print(f"  {name}: won {w}/{n} = {100 * w / n:.1f}% (+/- {se:.1f}){extra}")
-    pairs = [(keys[j], keys[i]) for i in range(len(keys)) for j in range(i + 1, len(keys))]
-    for a, b in pairs:
-        x, y, d, h = paired(res[a], res[b], seeds)
-        na = "agent alone" if a[0] == "agent" else f"search {a[1]}"
-        nb = "agent alone" if b[0] == "agent" else f"search {b[1]}"
-        print(f"  {na} against {nb}: {x} games won only by the first, {y} only by the second, "
-              f"p = {sign_test(x, y):.3g}; difference {d:+.1f} points (95%: {d - h:+.1f} to "
-              f"{d + h:+.1f})")
-        q = (x + y) / n
-        print(f"      with {100 * q:.0f}% of the games ending differently, a true difference of "
-              f"{100 * 1.96 * sqrt(q / n):.1f} points is found significant half the time, "
-              f"{100 * 2.8 * sqrt(q / n):.1f} points four times in five")
+        print(f"  {name(k):>24s}: won {w}/{n} = {100 * w / n:.1f}% (+/- {se:.1f}){extra}")
+    for i in range(len(keys)):
+        for j in range(i + 1, len(keys)):
+            a, b = keys[j], keys[i]
+            x, y, d, h = paired(res[a], res[b], seeds)
+            print(f"  {name(a)} against {name(b)}: {x} games won only by the first, {y} only by "
+                  f"the second, p = {sign_test(x, y):.3g}; difference {d:+.1f} points (95%: "
+                  f"{d - h:+.1f} to {d + h:+.1f})")
+            q = (x + y) / n
+            print(f"      with {100 * q:.0f}% of the games ending differently, a true difference "
+                  f"of {100 * 1.96 * sqrt(q / n):.1f} points is found significant half the time, "
+                  f"{100 * 2.8 * sqrt(q / n):.1f} points four times in five")
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("checkpoint")
-    p.add_argument("--sims", type=int, nargs="+", default=[100, 400])
+    p.add_argument("--variants", nargs="+", default=["learned:100:10", "learned:400:10"])
     p.add_argument("--games", type=int, default=2000)
     p.add_argument("--seed", type=int, default=16001)
-    p.add_argument("--horizon", type=int, default=10)
     p.add_argument("--frames", type=int, default=2)
     p.add_argument("--ghost-model", default=os.path.join(ROOT, "Trainings/ghost_model_v2.npz"))
-    p.add_argument("--reference", default=None)
+    p.add_argument("--reference", nargs="*", default=[])
     p.add_argument("--group", type=int, default=26, help="batches of 10 games played at once")
     p.add_argument("--threads", type=int, default=2)
     p.add_argument("--device", default="auto")
@@ -136,10 +159,10 @@ def main():
     p.add_argument("--out", default="search_sims.jsonl")
     p.add_argument("--summary", action="store_true")
     a = p.parse_args()
-    sims = sorted(set(a.sims))
+    variants = [parse(v) for v in a.variants]
     net = os.path.splitext(os.path.basename(a.checkpoint))[0]
     if a.summary:
-        summary(net, a.out, a.reference, sims)
+        summary(net, a.out, a.reference, variants)
         return
     import torch
     torch.set_num_threads(1)
@@ -148,71 +171,82 @@ def main():
     from pacman_agents import A2C_PacmanAgent
     from cpp.play import CppPlayer
     device = ("cuda" if torch.cuda.is_available() else "cpu") if a.device == "auto" else a.device
-    done = {(r["config"], r.get("sims", 0), r["batch"]) for r in load(a.out) if r["net"] == net}
     t0 = time.time()
     env = PacmanEnvironment(GAMES["v2"])
     with contextlib.redirect_stdout(io.StringIO()):
         agent = A2C_PacmanAgent([env], n_frames=a.frames)
         agent.load(a.checkpoint)
+    have = {k: set(v) for k, v in records(net, [a.out]).items()}   # a run started again skips them
 
-    def play(m, firsts):
-        '''m = 0: the agent alone; m > 0: the search with m simulations.'''
-        config = "search" if m else "agent"
-        player = CppPlayer(agent, ghost_model="learned" if m else None, ghost_model_file=a.ghost_model,
-                           sims=m or 100, horizon=a.horizon, lanes=10 * len(firsts), threads=a.threads,
-                           device=device)
+    def play(key, firsts):
+        model, sims, horizon = key
+        player = CppPlayer(agent, ghost_model=None if key == AGENT else model,
+                           ghost_model_file=a.ghost_model, sims=sims or 100, horizon=horizon or 10,
+                           lanes=10 * len(firsts), threads=a.threads, device=device)
         t = time.time()
         recs = player.play([range(k, min(k + 10, a.games)) for k in firsts], a.seed)
         with open(a.out, "a") as f:
             for r in recs:
-                f.write(json.dumps({"net": net, "config": config, "sims": m,
-                                    "batch": (r["game"] - 1) // 10 * 10, "seed": r["seed"],
-                                    "won": bool(not r["lost"] and not r["aborted"]),
+                f.write(json.dumps({"net": net, "config": "agent" if key == AGENT else "search",
+                                    "model": None if key == AGENT else model, "sims": sims,
+                                    "horizon": horizon, "batch": (r["game"] - 1) // 10 * 10,
+                                    "seed": r["seed"], "won": bool(not r["lost"] and not r["aborted"]),
                                     "searches": r["searches"], "changed": r["changed"]}) + "\n")
-        done.update((config, m, k) for k in firsts)
+                have.setdefault(key, set()).add(r["seed"])
         won = sum(not r["lost"] and not r["aborted"] for r in recs)
-        name = f"search {m} sims" if m else "agent alone"
-        print(f"[{(time.time() - t0) / 60:.0f} min] {name}, games {firsts[0] + 1}-"
+        print(f"[{(time.time() - t0) / 60:.0f} min] {name(key)}, games {firsts[0] + 1}-"
               f"{min(firsts[-1] + 10, a.games)}: won {won}/{len(recs)}, "
               f"{sum(r['searches'] for r in recs)} searches, {time.time() - t:.0f} s", flush=True)
         return time.time() - t
 
-    batches = list(range(0, a.games, 10))
-    groups = [batches[i:i + a.group] for i in range(0, len(batches), a.group)]
-    speed = {}   # seconds per simulation-game, from the last group of searches
+    def missing(key, g):
+        return [k for k in g
+                if not all(a.seed + i in have.get(key, ()) for i in range(k, min(k + 10, a.games)))]
 
-    def run(m, g):
-        todo = [k for k in g if ("search" if m else "agent", m, k) not in done]
+    speed = {}   # seconds per game and simulation of each variant, from its last group
+
+    def run(key, g):
+        todo = missing(key, g)
         if not todo:
             return True
-        if m and a.max_hours:
-            per = speed.get("s") or 6. / 100     # 6 s per game at 100 simulations (T4)
-            est = per * m * 10 * len(todo)
+        if key != AGENT and a.max_hours:
+            if key in speed:
+                per = speed[key]
+            elif speed:   # scaled from another variant, the rollouts' length counted in full
+                k0, s0 = next(iter(speed.items()))
+                per = s0 * key[2] / k0[2]
+            else:
+                per = 6. / 100 * key[2] / 10   # 6 s per game at 100 simulations, horizon 10 (T4)
+            est = per * key[1] * 10 * len(todo)
             if time.time() - t0 + 1.1 * est > a.max_hours * 3600:
-                print(f"Stopping: the next group ({m} simulations) would end after {a.max_hours} h",
+                print(f"Stopping: the next group ({name(key)}) would end after {a.max_hours} h",
                       flush=True)
                 return False
-        dt = play(m, todo)
-        if m:
-            speed["s"] = dt / (m * 10 * len(todo))
+        dt = play(key, todo)
+        if key != AGENT:
+            speed[key] = dt / (key[1] * 10 * len(todo))
         return True
 
-    run(0, batches)                      # the agent alone, all the games at once
-    small, big = sims[0], sims[1:]
-    reproduced = False
+    batches = list(range(0, a.games, 10))
+    groups = [batches[i:i + a.group] for i in range(0, len(batches), a.group)]
+    run(AGENT, batches)                  # the agent alone, all the games at once
     if a.reference:
-        if not run(small, groups[0]):
-            return summary(net, a.out, a.reference, sims)
-        same, n = check(records(net, a.out), records(net, a.reference, default_sims=small), small)
+        if not run(variants[0], groups[0]):
+            return summary(net, a.out, a.reference, variants)
+        ref = records(net, a.reference)
+        same, n = check(records(net, [a.out]), ref, variants[0])
         reproduced = n > 0 and same == n
-        print(f"Reproduction of the reference: {same} of {n} games end as there; "
-              + ("its games of the search with " f"{small} simulations are used" if reproduced else
-                 "every search is played on every group"), flush=True)
+        print(f"Reproduction of the references: {same} of {n} games end as there; "
+              + ("their games are used" if reproduced else "every variant is played on every group"),
+              flush=True)
+        if reproduced:
+            for key, games in ref.items():
+                have.setdefault(key, set()).update(games)
     for g in groups:
-        for m in ([] if reproduced else [small]) + big:
-            if not run(m, g):
-                return summary(net, a.out, a.reference, sims)
-    summary(net, a.out, a.reference, sims)
+        for key in variants:
+            if not run(key, g):
+                return summary(net, a.out, a.reference, variants)
+    summary(net, a.out, a.reference, variants)
 
 
 if __name__ == "__main__":

@@ -1714,7 +1714,9 @@ points below it. Untried: a next round labelled by the search on run 20 (the tea
 stronger; the gain would have to come from learning more of its corrections), a closed-loop
 search, or the search itself at play time. 400 simulations instead of 100 did not make the fair search
 measurably stronger (+1.0 point on 1300 games, at most about 4): the limit is in the search itself
-(ghost model, open-loop tree or short rollouts), not in its budget </li>
+(ghost model, open-loop tree or short rollouts), not in its budget. Running: the same 1300 games
+with the ghosts' real rules in the search (a measurement, not a fair player) and with rollouts of 20
+moves (`Tools/search_sims_kaggle.ipynb`) </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target, lower it when well above) instead of the fixed linear decay (see the course,
 chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with
