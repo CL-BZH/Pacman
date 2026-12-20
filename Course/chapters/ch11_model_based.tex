@@ -209,14 +209,14 @@ simulations gives an estimate $\hat q(s, a)$.
         font=\scriptsize},
       ac/.style={draw, fill=black, circle, minimum size=0.14cm, inner
         sep=0pt},
-      est/.style={draw, rectangle, fill=pacgreen!35, minimum size=0.25cm,
+      est/.style={draw, rectangle, fill=pacgreen!35, minimum size=0.2cm,
         inner sep=0pt}]
     \node[st, fill=defblue!15] (s) at (0, 0) {$s$};
-    \foreach \a/\y/\lab in {1/1.1/E, 2/0/N, 3/-1.1/W} {
+    \foreach \a/\y/\lab/\pos in {1/1.2/E/above, 2/0/N/above, 3/-1.2/W/below} {
       \node[ac] (a\a) at (1.4, \y) {};
       \draw[->] (s) -- (a\a);
-      \node[font=\scriptsize, above left] at (a\a) {\lab};
-      \foreach \k/\dy in {1/0.28, 2/0, 3/-0.28} {
+      \node[font=\scriptsize, \pos=1pt] at (a\a) {\lab};
+      \foreach \k/\dy in {1/0.3, 2/0, 3/-0.3} {
         \draw[decorate, decoration={snake, amplitude=1pt, segment
           length=4pt}, gray] (a\a) -- (5.2, \y + \dy);
         \node[est] at (5.35, \y + \dy) {};
@@ -224,8 +224,8 @@ simulations gives an estimate $\hat q(s, a)$.
       \node[font=\scriptsize, anchor=west] at (5.65, \y) {average:
         $\hat q(s, \text{\lab})$};
     }
-    \draw[<->] (1.5, -1.75) -- node[below, font=\scriptsize] {at most $H$
-      moves of the rollout policy, then $V$ (green)} (5.2, -1.75);
+    \draw[<->] (1.5, -1.95) -- node[below, font=\scriptsize] {at most $H$
+      moves of the rollout policy, then $V$ (green)} (5.2, -1.95);
   \end{tikzpicture}
   \caption{A depth-one search with rollouts. Each candidate move ($3$ here)
     is played in $N$ copies of the game ($3$ drawn per move), each followed
