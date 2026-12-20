@@ -33,8 +33,10 @@ starting point.
   \end{algorithmic}
 \end{algobox}
 
-The algorithm above updates $v$ \emph{in place}: the new value of a state is
-used immediately for the following states of the same sweep. This variant
+Each pass of the \textbf{for} loop over all the states is called a
+\emph{sweep}. The algorithm above updates $v$ \emph{in place}: the new
+value of a state is used immediately for the following states of the same
+sweep. This variant
 (Gauss--Seidel) also converges, usually faster; we prove the convergence of
 the synchronous variant, which is a direct consequence of the contraction.
 
@@ -243,6 +245,13 @@ one sweep of evaluation interleaved with an improvement in every state.
   gives the result.
 \end{proof}
 
+For example, with $\gamma = 0.99$, stopping when two sweeps differ by
+less than $\varepsilon = 10^{-3}$ guarantees values within $0.99 \times
+10^{-3} / 0.01 \approx 0.1$ of $v_\star$ by (ii), and then, by (iii), a
+greedy policy whose value is within $2 \times 0.99 \times 0.1 / 0.01
+\approx 20$ of the optimum. Bound (iii) is very pessimistic, but it shows
+how the horizon $1 / (1 - \gamma) = 100$ multiplies small errors.
+
 \begin{intuition}
   Statement (iii) is what matters in practice: approximate values give
   good decisions. An error $\delta$ in the values can make the agent choose
@@ -358,6 +367,40 @@ version can be solved exactly, which shows what an optimal policy does.
   needs (at least) two ghosts.
 \end{pacman}
 
+\Cref{fig:dp-escape} shows the solution for one position of the ghost.
+On the left, each open cell is coloured by $v_\star$ when Pacman is on
+that cell and the ghost at $(7, 12)$, and the arrow is the optimal move
+from there (a dot means staying in place). Near the cookie and on the side
+away from the ghost the values are high; the arrows from Pacman's starting
+cell (orange square) do not take the shortest route, which passes next to
+the ghost. On the right, the largest error of value iteration, $\max_s
+\abs{v_k(s) - v_\star(s)}$, after each sweep. For $24$ sweeps it decreases
+by only $1\%$ per sweep, as the bound $\gamma^k \norm{v_0 -
+v_\star}_\infty$ of \cref{thm:vi-conv} allows: starting from $v_0 = 0$,
+the $+10$ of the cookie travels one cell per sweep, and until it has
+reached the states farthest from it (for example Pacman at $(1, 13)$ with
+the ghost at $(1, 9)$, whose value is $7.25$ but whose estimate after $10$
+sweeps is still $-1.57$, the living costs only), their error stays large.
+Once it has arrived everywhere, the error falls by a factor of about
+$0.56$ per sweep, far faster than the guaranteed $\gamma = 0.99$:
+presumably because the episodes end quickly (Pacman reaches the cookie in
+a few dozen moves), so that what the iterates still miss, the rewards of
+very long games, shrinks quickly. The bound of the theorem is a worst
+case.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\textwidth]{../Media/dp_escape.png}
+  \caption{The reduced game solved by DP (\code{dp\_escape.py}). Left:
+    $v_\star$ for every cell of Pacman, with the ghost G at $(7, 12)$ and
+    the power cookie C at $(9, 13)$; the arrows are the optimal moves, the
+    orange square is Pacman's cell in the example. Right: the largest
+    error of value iteration after each sweep (blue, logarithmic scale),
+    and the bound $\gamma^k \norm{v_0 - v_\star}_\infty$ (dashed).}
+  \label{fig:dp-escape}
+\end{figure}
+
+\needspace{20\baselineskip}
 The heart of the script is the Bellman backup and the value iteration
 loop; \code{T[k][a]} lists the triples (probability, reward, next state) of
 the transition from state \code{k} with action \code{a}, the next state

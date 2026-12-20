@@ -35,10 +35,17 @@ boxes explain the intuition behind the main formulas.
 
 - `rl_with_pacman.tex`: main file; `chapters/`: one file per chapter; `course.sty`: style;
   `figures/`: TikZ figures.
-- `code/bandits.py`: the bandit testbed (chapter 2).
-- `code/dp_escape.py`: exact dynamic programming on a reduced Pacman game (chapter 4).
-- `code/td_escape.py`: Q-learning and SARSA on the same game (chapter 5).
+- `code/bandits.py`: the bandit testbed (chapter 2); `code/bandit_regret_plot.py` plots its
+  table.
+- `code/dp_escape.py`: exact dynamic programming on a reduced Pacman game (chapter 4); with a
+  file name, also draws the optimal values and the convergence of value iteration.
+- `code/td_escape.py`: Q-learning and SARSA on the same game (chapter 5);
+  `code/td_escape_curve.py` draws their learning curves.
 - `code/vfa_escape.py`: linear TD and LSTD on the same game (chapter 6).
+- `code/chain_exploration.py`: random versus optimistic exploration of a chain (chapter 13).
+- `code/fictitious_play.py`: best responses and fictitious play at rock-paper-scissors
+  (chapter 14).
+- `code/kl_tilt.py`: the optimal KL-regularised policy on three answers (chapter 15).
 
 ## Compiling
 

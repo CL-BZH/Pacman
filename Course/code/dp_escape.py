@@ -1,5 +1,8 @@
 """
 Dynamic programming on a reduced Pacman game (course, chapter 4).
+Usage: python3 dp_escape.py [figure.png]   (with a file name, also draws the
+optimal values for one ghost position and the convergence of value
+iteration)
 
 Maze pacman_map3 of game v1, Pacman and ONE ghost (aggressiveness 0.74),
 no cookies. Pacman must reach a power cookie placed in a corner; reaching it
@@ -80,12 +83,14 @@ for k, (p, g) in enumerate(S):
 def backup(v, k, a):
     return sum(pr * (r + (GAMMA * v[s2] if s2 >= 0 else 0.0)) for pr, r, s2 in T[k][a])
 
-def value_iteration(tol=1e-8):
+def value_iteration(tol=1e-8, history=None):
     v = np.zeros(nS); it = 0
     while True:
         it += 1
         new = np.array([max(backup(v, k, a) for a in range(nA)) for k in range(nS)])
         delta = np.max(np.abs(new - v)); v = new
+        if history is not None:
+            history.append(v.copy())
         if delta < tol:
             return v, it
 
@@ -143,7 +148,8 @@ def expected_moves(pi, tol=1e-9):
 if __name__ == "__main__":
     print("Solving the reduced game by value and policy iteration (about 15 seconds)...",
           flush=True)
-    v, it_vi = value_iteration()
+    history = []
+    v, it_vi = value_iteration(history=history)
     pi_vi = greedy(v)
     pi_pi, v_pi, it_pi = policy_iteration()
     print(f"{nS} states; value iteration: {it_vi} sweeps; "
@@ -163,3 +169,64 @@ if __name__ == "__main__":
     print(f"start Pacman (5, 7), ghost (7, 12): v* = {v[k]:.2f}; success optimal "
           f"{ps_opt[k]:.3f} in {em_opt[k]:.1f} moves on average, "
           f"shortest path {ps_naive[k]:.3f}")
+
+    if len(sys.argv) > 1:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        G0, P0 = (7, 12), (5, 7)
+        H, W = max(c[0] for c in cells) + 2, max(c[1] for c in cells) + 2
+        val = np.full((H, W), np.nan)
+        arrows = []
+        for c in cells:
+            if c in (G0, GOAL):
+                continue
+            kk = sid[(c, G0)]
+            val[c] = v[kk]
+            d = MOVES[ACTIONS[pi_vi[kk]]]
+            arrows.append((c[1], c[0], d[1], -d[0]))
+        fig, axs = plt.subplots(1, 2, figsize=(9.0, 3.4),
+                                gridspec_kw={"width_ratios": [1.25, 1]})
+        ax = axs[0]
+        wall = np.where(np.isnan(val), 1.0, np.nan)
+        for c in (G0, GOAL):
+            wall[c] = np.nan
+        ax.imshow(wall, cmap="Greys", vmin=0, vmax=1.4)
+        im = ax.imshow(val, cmap="Blues", vmin=-10, vmax=10)
+        for x, y, dx, dy in arrows:
+            if dx == 0 and dy == 0:
+                ax.plot(x, y, "o", ms=2.5, color="#e45756")
+            else:
+                ax.annotate("", (x + 0.32 * dx, y - 0.32 * dy),
+                            (x - 0.32 * dx, y + 0.32 * dy),
+                            arrowprops=dict(arrowstyle="->", lw=0.9,
+                                            color="#e45756"))
+        ax.text(G0[1], G0[0], "G", ha="center", va="center", fontsize=9,
+                fontweight="bold", color="#b22222")
+        ax.text(GOAL[1], GOAL[0], "C", ha="center", va="center", fontsize=9,
+                fontweight="bold", color="#2e7d32")
+        ax.plot(P0[1], P0[0], "s", ms=11, mfc="none", mec="#f28e2b", mew=1.6)
+        ax.set_xticks([]); ax.set_yticks([])
+        ax.set_title("optimal values and moves, ghost at (7, 12)", fontsize=9)
+        cb = fig.colorbar(im, ax=ax, fraction=0.035, pad=0.02)
+        cb.ax.tick_params(labelsize=7)
+        cb.set_label(r"$v_\star$", fontsize=8)
+        ax = axs[1]
+        err = [np.max(np.abs(h - v_pi)) for h in history]
+        k = np.arange(1, len(err) + 1)
+        e0 = np.max(np.abs(v_pi))
+        ax.semilogy(k, err, "o-", ms=3, color="#4c78a8",
+                    label=r"$\|v_k - v_\star\|_\infty$")
+        ax.semilogy(k, e0 * GAMMA ** k, "--", color="#999999",
+                    label=r"bound $\gamma^k \|v_0 - v_\star\|_\infty$")
+        ax.set_xlabel("sweep $k$")
+        ax.set_ylabel("largest error")
+        ax.set_title("value iteration", fontsize=9)
+        ax.legend(frameon=False, fontsize=8, loc="lower left")
+        ax.spines[["top", "right"]].set_visible(False)
+        fig.tight_layout()
+        fig.savefig(sys.argv[1], dpi=150)
+        print("errors after 10, 20, 40 sweeps:",
+              [f"{err[i - 1]:.2e}" for i in (10, 20, 40)],
+              f"bound after 40: {e0 * GAMMA ** 40:.1f}")
+        print("saved", sys.argv[1])
