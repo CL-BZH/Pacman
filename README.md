@@ -22,7 +22,7 @@ for the exact numbers and the tests):
 | every other change of the training (runs 7 to 15: frames, death starts, γ, reward shaping, a larger network, distance inputs) | 53% to 64% |
 | the agent taught by the search: expert iteration, or PPO pulled towards the fair search's choices (runs 17 and 20) | 67% to 70% |
 | the agent with a search that knows the ghosts' rules (MCTS) | 78% to 82% |
-| the agent with a fair search: a ghost model learned from watched games | 73% to 75% |
+| the agent with a fair search: a ghost model learned from watched games (100 or 400 simulations) | 73% to 76% |
 
 ![plateau](./Media/v2_plateau.png)
 
@@ -47,6 +47,9 @@ What came out of it:
   4.6 points more than run 6 alone, but inside the fair search only 1.5 points more, within the
   noise: the search overrides it less often, and the student, still 5 points below its teacher,
   has come closer to it mostly by rising ("The taught network inside the search").
+* **Nor did a bigger search.** With 400 simulations instead of 100, the fair search won 1.0 point
+  more on the same 1300 games (at most about 4, p = 0.57), for 3.7 times the computing time: the
+  search is limited by what it models, not by its budget ("Four times more simulations").
 * **Measuring is most of the work.** Thousands of games per agent, paired comparisons with exact
   sign tests, several checkpoints per run (two identical runs differ by up to 4 points), and no
   explanation of a difference that the test does not establish. The lessons are listed in
@@ -1284,6 +1287,27 @@ fair search (the learned ghost model, 100 simulations), on a Kaggle T4 in 6.5 ho
   use a teacher hardly stronger than the last one; its gain would have to come from the student
   learning more of the same corrections (run 20 carried over about half of them to new positions).
 
+**Four times more simulations.** Is the search limited by its budget? The search on run 20 played
+the first 1300 of the same games with 400 simulations instead of 100 (`Tools/search_sims.py`,
+`Tools/search_sims_kaggle.ipynb`, the same Kaggle T4, 8.4 hours; per-game results in
+`Trainings/A2C/PPO_v2/search_sims_1300.jsonl`). The run first replayed run 20 alone on the 2000
+games and the 100-simulation search on 260 of them: all 2260 games ended exactly as above, so the
+earlier 100-simulation games were paired with the new ones.
+
+| Run 20, same 1300 games | Won | Moves changed by the search |
+|---|---|---|
+| alone | 68.5% | |
+| with the search, 100 simulations | 74.8% | 5.9% of the searches |
+| with the search, 400 simulations | 75.8% | 8.4% |
+
+400 against 100 simulations: 229 games won only by the first, 216 only by the second, p = 0.57,
++1.0 point (95%: -2.2 to +4.2); a difference of 3.2 points had an even chance of being found, 4.5
+points four chances in five. A search took 3.7 times as long (21.7 s per game against 5.9 s). The
+bigger search overrides the network more often but wins no measurably more: the search is not
+limited by its budget beyond 100 simulations. The limit is in the search itself (its learnt ghost
+model, its open-loop tree, or its 10-move rollouts ended by the network's value); which of these
+matters is not tested yet.
+
 **A GPU and a CPU play different games.** Run 20 alone had been evaluated on a CPU on the same
 seeds: it won 71.7% of these 2000 games there, 68.8% on the Kaggle GPU, and 804 of the 2000 games
 ended differently, about as many as two independent sets of games would (840 for an agent winning
@@ -1688,9 +1712,9 @@ against 69.1%). The fair search on top of the taught network was not measurably 
 run 6 (75.0% against 73.5% of 2000 games, p = 0.29), and the taught network alone is still 4.7
 points below it. Untried: a next round labelled by the search on run 20 (the teacher would be hardly
 stronger; the gain would have to come from learning more of its corrections), a closed-loop
-search, or the search itself at play time. Running: does the fair search get stronger with 400 simulations
-instead of 100, on the same games (`Tools/search_sims.py`, `Tools/search_sims_kaggle.ipynb`)? If it
-does, the search is limited by its budget; if not, by its ghost model or its open-loop tree </li>
+search, or the search itself at play time. 400 simulations instead of 100 did not make the fair search
+measurably stronger (+1.0 point on 1300 games, at most about 4): the limit is in the search itself
+(ghost model, open-loop tree or short rollouts), not in its budget </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target, lower it when well above) instead of the fixed linear decay (see the course,
 chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with

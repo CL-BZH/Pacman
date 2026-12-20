@@ -1177,6 +1177,48 @@ its gain would have to come from the student learning more of the same
 corrections; run~20 carried over about half of them to new positions
 (\cref{pac:teacher-round3}).
 
+Is the search then limited by its budget? With more simulations, its
+estimates of the moves' values are less noisy, and it might find more of
+the corrections that the network misses. The search on run~20 played the
+first $1300$ of the same games again with $400$ simulations instead of
+$100$ (\code{Tools/search\_sims.py}, on the same Kaggle GPU, $8.4$
+hours). Before that, the run replayed run~20 alone on the $2000$ games and
+the search with $100$ simulations on the first $260$: all $2260$ games
+ended exactly as in the run above, so its games with $100$ simulations
+could be paired with the new ones.
+
+\begin{pacman}{Four times more simulations}{search-sims}
+  \begin{center}
+    \begin{tabular}{@{}lcc@{}}
+      \toprule
+      Run~20, same $1300$ games & won & moves changed \\
+      \midrule
+      alone & $68.5\%$ & \\
+      with the search, $100$ simulations & $74.8\%$ & $5.9\%$ \\
+      with the search, $400$ simulations & $75.8\%$ & $8.4\%$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  The search with $400$ simulations against the one with $100$: $229$
+  games won only by the first, $216$ only by the second ($p = 0.57$),
+  $+1.0$ point ($95\%$ interval: $-2.2$ to $+4.2$). With disagreements on
+  $q = 445 / 1300 = 0.34$ of the games, a real difference of $1.96
+  \sqrt{0.34 / 1300} = 3.2$ points had an even chance of being found
+  significant, and one of $2.8 \sqrt{0.34 / 1300} = 4.5$ points four
+  chances in five (\cref{prop:app-power}). A search took $3.7$ times as
+  long: $21.7$ seconds per game against $5.9$.
+\end{pacman}
+
+Fourth answer, then: four times more simulations did not make a
+measurably stronger search. The interval excludes a gain of more than
+about $4$ points. The bigger search does override the network more often
+($8.4\%$ of its searches against $5.9\%$), but these extra changes win no
+measurable number of extra games. So the search is not limited by its
+budget, at least beyond $100$ simulations; whatever limits it is in the
+search itself: its learnt model of the ghosts, its open-loop tree
+(\cref{ch:model-based}), or its rollouts of $10$ moves ended by the
+network's value. Which of these matters is not tested yet.
+
 \begin{remark}{Lesson: a GPU and a CPU play different games}%
   {lesson-device}
   Run~20 alone was evaluated twice on the same $2000$ seeds: on a CPU
@@ -1222,8 +1264,8 @@ and 20, their last three):
     \midrule
     agent with the MCTS (slow, knows the ghosts' rules) & $78$--$82\%$ \\
     agent with the MCTS, ghosts estimated (fair, $60$ games) & no gain \\
-    agent with the MCTS, ghost model learnt (fair, $310$ and $2000$
-      games) & $73$--$75\%$ \\
+    agent with the MCTS, ghost model learnt (fair, $310$ to $2000$
+      games, $100$ or $400$ simulations) & $73$--$76\%$ \\
     \bottomrule
   \end{tabular}
 \end{center}
@@ -1312,5 +1354,11 @@ The methods, in the order they were needed:
     to explain was not significant.
   \item \textbf{Pair on one device}: a seed fixes a game only on one
     device; results obtained on a GPU and on a CPU are independent
-    samples, not paired ones (\cref{rem:lesson-device}).
+    samples, not paired ones (\cref{rem:lesson-device}). On one device and
+    with the same software, games are reproduced exactly, and earlier
+    results can be reused after a check on a few hundred games
+    (\cref{pac:search-sims}).
+  \item \textbf{Find the limit before spending}: a bigger search, a better
+    network inside it, were each measured on the same games before being
+    used as a teacher; neither was measurably stronger.
 \end{enumerate}
