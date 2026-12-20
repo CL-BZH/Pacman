@@ -16,9 +16,17 @@ decisions back to the network.
 \section{Models and background planning}
 
 A \emph{model} predicts the next state and reward, $\hat p(s', r \mid s,
-a)$, either as a distribution or as a sampler. It can be known (the rules
-of a board game, a physics simulator, a copy of the Pacman environment) or
-learnt from the transitions observed, by supervised learning.
+a)$. A \emph{distribution model} gives the probability of every possible
+outcome, as the transition probabilities of the reduced game of
+\cref{pac:dp-escape} do; dynamic programming needs one. A \emph{sample
+model} only draws one outcome at random, with the right probabilities: a
+copy of the Pacman environment is such a model, since playing a move in
+the copy draws the ghosts' moves at random but does not list their
+probabilities. Sample models are much easier to obtain (any simulator is
+one), and they are enough for everything in this chapter. A model can be
+known (the rules of a board game, a physics simulator, a copy of the game)
+or learnt from the transitions observed, by supervised learning: from
+pairs $(s, a)$ as inputs and the observed $(r, s')$ as targets.
 
 \begin{algobox}{Dyna-Q (Sutton, 1990)}
   \begin{algorithmic}[1]
@@ -41,13 +49,36 @@ Here the model is a table that remembers, for each pair $(s, a)$ already
 played, the last reward and next state observed (exact for a deterministic
 game; a stochastic game needs a model that stores or samples several
 outcomes). Each real transition is reused through the model many times,
-propagating values much faster than with Q-learning alone: in the corridor
-of \cref{pac:td-corridor}, the reward that needed three episodes to reach
-the first cell reaches it after one episode and a few planning steps.
-\emph{Prioritised sweeping}
-chooses the simulated updates where they matter: when a value changes, the
-predecessors of the state are queued with a priority equal to the size of
-the change they would undergo.
+propagating values much faster than with Q-learning alone.
+
+\begin{pacman}{Dyna in the corridor}{dyna-corridor}
+  Take the corridor of \cref{pac:td-corridor} ($s_1 \to s_2 \to s_3$, then
+  the power cookie and $+10$; $\gamma = 0.9$), with one action per cell,
+  $Q = 0$ at the start and Q-learning with $\alpha = 0.5$. The real steps
+  of the first episode change only $Q(s_3)$, to $0.5 \times 10 = 5$, as in
+  TD(0): when $s_1$ and $s_2$ were updated, the next values were still
+  $0$. But the model now holds the three transitions. Suppose the two
+  planning steps after the last real step draw $s_2$, then $s_1$:
+  \begin{itemize}[nosep]
+    \item $s_2$: the model says ``reward $0$, next $s_3$'', so the target is
+      $0 + 0.9 \times 5 = 4.5$ and $Q(s_2) = 0.5 \times 4.5 = 2.25$;
+    \item $s_1$: the target is $0 + 0.9 \times 2.25 = 2.025$, and $Q(s_1) =
+      1.01$.
+  \end{itemize}
+  After a single real episode, the reward has reached $s_1$, which took
+  three episodes without planning. The planning steps cost computation
+  but no real experience.
+\end{pacman}
+
+The order of the planning steps matters: had they drawn $s_1$ before
+$s_2$, the update of $s_1$ would have used $Q(s_2) = 0$ and changed
+nothing. \emph{Prioritised sweeping} chooses the simulated updates where
+they matter. When the value of a state changes by $\Delta$, each pair $(s,
+a)$ that leads to it is queued with the priority $\abs{\gamma \Delta}$, the
+size of the change its own target has just undergone; the planning steps
+take the pair of highest priority first. In the corridor, the change of
+$Q(s_3)$ queues $s_2$; updating $s_2$ queues $s_1$: the news travels
+backwards in the right order, as a wave.
 
 A learnt model is wrong, and planning amplifies its errors: the planner
 seeks the actions whose predicted outcome is best, including those where
@@ -98,6 +129,14 @@ effect of model errors on values.
   \gamma)$, and divide by $1 - \gamma$.
 \end{proof}
 
+For example, with $\gamma = 0.99$, rewards in $[-1, 1]$ ($R_{\max} = 1$),
+and errors $\varepsilon_r = \varepsilon_p = 0.01$ (each transition
+probability off by $1\%$ in total), the bound is $0.01 / 0.01 + 0.99
+\times 0.01 / 0.0001 = 1 + 99 = 100$: as large as the values themselves,
+which are at most $R_{\max} / (1 - \gamma) = 100$. With long horizons,
+small one-step errors can make a model useless for evaluating policies
+over the whole horizon.
+
 \begin{intuition}
   A model that is wrong about the rewards by $\varepsilon_r$ makes that
   error at every simulated step, hence $\varepsilon_r / (1 - \gamma)$ over
@@ -131,7 +170,8 @@ walks into a trap that only closes a few moves later.
 Suppose we can simulate the game from the current state: here, a copy of
 the environment (\code{PacmanEnvironment.clone()}). To evaluate a move $a$
 in state $s$, play $a$ in a copy, then let a \emph{rollout policy} $\pi$
-play for at most $H$ moves, and score the simulation by
+play for at most $H$ moves (\cref{fig:rollouts}), and score the simulation
+by
 \begin{equation}
   \label{eq:rollout-return}
   \hat G = \sum_{k=0}^{m-1} \gamma^k R_{k+1} + \gamma^m\, V(S_m),
@@ -161,6 +201,39 @@ simulations gives an estimate $\hat q(s, a)$.
   improvement theorem (\cref{thm:pi-improvement}) applied to the policy
   that plays the maximising action in $s$ and follows $\pi$ elsewhere.
 \end{proof}
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[
+      st/.style={draw, circle, minimum size=0.55cm, inner sep=0pt,
+        font=\scriptsize},
+      ac/.style={draw, fill=black, circle, minimum size=0.14cm, inner
+        sep=0pt},
+      est/.style={draw, rectangle, fill=pacgreen!35, minimum size=0.25cm,
+        inner sep=0pt}]
+    \node[st, fill=defblue!15] (s) at (0, 0) {$s$};
+    \foreach \a/\y/\lab in {1/1.1/E, 2/0/N, 3/-1.1/W} {
+      \node[ac] (a\a) at (1.4, \y) {};
+      \draw[->] (s) -- (a\a);
+      \node[font=\scriptsize, above left] at (a\a) {\lab};
+      \foreach \k/\dy in {1/0.28, 2/0, 3/-0.28} {
+        \draw[decorate, decoration={snake, amplitude=1pt, segment
+          length=4pt}, gray] (a\a) -- (5.2, \y + \dy);
+        \node[est] at (5.35, \y + \dy) {};
+      }
+      \node[font=\scriptsize, anchor=west] at (5.65, \y) {average:
+        $\hat q(s, \text{\lab})$};
+    }
+    \draw[<->] (1.5, -1.75) -- node[below, font=\scriptsize] {at most $H$
+      moves of the rollout policy, then $V$ (green)} (5.2, -1.75);
+  \end{tikzpicture}
+  \caption{A depth-one search with rollouts. Each candidate move ($3$ here)
+    is played in $N$ copies of the game ($3$ drawn per move), each followed
+    by a simulation of at most $H$ moves of the rollout policy, whose last
+    state is valued by $V$. The average score of the simulations of a move
+    estimates its value.}
+  \label{fig:rollouts}
+\end{figure}
 
 In the repository the rollout policy is the trained agent itself (greedy
 moves), and $V$ its value head; the rollouts therefore estimate what
@@ -207,8 +280,10 @@ against $\sqrt{18} = 4.2$ for independent simulations.
   quarter of the agent's moves. The reason is noise: the returns of a
   simulation range from $-35$ (death) to $+20$ and more (a ghost eaten),
   so the standard deviation of a mean of $20$ of them is of the order of
-  a few points, while the difference in value between two reasonable moves
-  is often a fraction of a point. The maximum of noisy estimates then picks
+  a few points (with a standard deviation of $15$ for one simulation, for
+  example, $15 / \sqrt{20} = 3.4$ for the mean of $20$), while the
+  difference in value between two reasonable moves is often a fraction of
+  a point. The maximum of noisy estimates then picks
   a random move (\cref{prop:max-bias}). The death rate is a much more
   robust signal: a trap shows up as many deaths for one move and few for
   another. The safety mode changes the agent's move about $0.6$ times per
@@ -277,12 +352,18 @@ $c > 0$ a constant that sets how much to explore. The first term favours
 the moves that have done well so far; the second is large for the moves
 tried rarely compared with their siblings, and grows slowly (like the
 logarithm of $N(s)$) for a move that is not tried, so that every move is
-eventually tried again. Kocsis and Szepesv\'ari proved that, with
+eventually tried again. For example, after $10$ simulations of a node with
+$c = 1.4$, a move tried $6$ times with mean $0.5$ scores $0.5 + 1.4
+\sqrt{\ln 10 / 6} = 1.37$, and a move tried $4$ times with mean $0.4$
+scores $0.4 + 1.4 \sqrt{\ln 10 / 4} = 1.46$: the next simulation goes to the
+second move, which looks worse but is less known. Kocsis and
+Szepesv\'ari proved that, with
 suitable $c$, the probability of choosing a wrong move at the root tends
 to $0$ as the number of simulations grows. In a stochastic game such as
 Pacman, the tree is built over sequences of the agent's moves
 (``open-loop'' MCTS), each simulation replaying the sequence on a fresh
-copy of the game, or the tree also branches on chance outcomes.
+copy of the game, or the tree also branches on chance outcomes
+(\cref{sec:mcts-v2} returns to this choice).
 
 \begin{figure}[ht]
   \centering
@@ -391,8 +472,19 @@ where $p_a(s)$ is the network's probability of the move $a$ (the
 so the search explores first the moves the network finds promising, and it
 decreases as $1 / (1 + N(s, a))$ as the move is tried; the factor
 $\sqrt{N(s)}$ makes the bonus of the rarely tried moves grow as the node is
-visited, so that they are eventually tried. The leaves are evaluated with
-$v$ instead of rollouts. The games of self-play provide the
+visited, so that they are eventually tried. For example, with $c = 1.5$
+and $N(s) = 10$, take three moves: $a$ with prior $0.6$, tried $7$ times,
+mean $0.2$; $b$ with prior $0.3$, tried $3$ times, mean $0.25$; $d$ with
+prior $0.1$, never tried. Their scores are
+\[
+  0.2 + 1.5 \times 0.6 \times \frac{\sqrt{10}}{8} = 0.56, \qquad
+  0.25 + 1.5 \times 0.3 \times \frac{\sqrt{10}}{4} = 0.61, \qquad
+  0 + 1.5 \times 0.1 \times \frac{\sqrt{10}}{1} = 0.47,
+\]
+and the next simulation goes to $b$. Before any simulation (all the means
+and counts at $0$), the scores are proportional to the priors, and the
+first simulation follows the network's favourite. The leaves are
+evaluated with $v$ instead of rollouts. The games of self-play provide the
 training data: the network is trained to predict the visit distribution of
 the search, $\boldsymbol{\pi}_t \propto N(s_t, \cdot)$, and the final
 result $z$ of the game,
@@ -427,14 +519,57 @@ the next searches better, and so on.
 \subsection{MuZero}
 
 MuZero (Schrittwieser et al., 2020) plans without knowing the rules. It
-learns three functions: a representation $h$ mapping observations to a
-latent state, a dynamics function $g(\zeta, a) = (\hat r, \zeta')$, and a
-prediction function $f(\zeta) = (\mathbf{p}, v)$, where $\zeta$ is the
-latent state (not the game result $z$ of AlphaZero). The latent model is not
-trained to reconstruct observations, only to predict, along real trajectories
-unrolled for a few steps, the rewards, the values and the search policies:
-it models only what matters for planning. MuZero matched AlphaZero in board
-games and set the state of the art on Atari at the time.
+learns three functions (\cref{fig:muzero}): a representation $h$ mapping
+observations to a latent state, a dynamics function $g(\zeta, a) = (\hat r,
+\zeta')$, and a prediction function $f(\zeta) = (\mathbf{p}, v)$, where
+$\zeta$ is the latent state (not the game result $z$ of AlphaZero), a
+vector of numbers that need not mean anything to a human. The search of
+AlphaZero runs unchanged, but on latent states: expanding a node applies
+$g$ instead of playing the move in a copy of the game.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[
+      box/.style={draw, rounded corners, minimum width=0.8cm, minimum
+        height=0.55cm, font=\scriptsize},
+      lat/.style={draw, circle, minimum size=0.6cm, inner sep=0pt,
+        font=\scriptsize, fill=defblue!12},
+      outp/.style={font=\scriptsize, text=thmred}]
+    \node[font=\scriptsize] (o) at (0, 0) {observation};
+    \node[box] (h) at (1.6, 0) {$h$};
+    \node[lat] (z0) at (2.9, 0) {$\zeta^0$};
+    \node[box] (g1) at (4.4, 0) {$g$};
+    \node[lat] (z1) at (5.9, 0) {$\zeta^1$};
+    \node[box] (g2) at (7.4, 0) {$g$};
+    \node[lat] (z2) at (8.9, 0) {$\zeta^2$};
+    \draw[->] (o) -- (h); \draw[->] (h) -- (z0); \draw[->] (z0) -- (g1);
+    \draw[->] (g1) -- (z1); \draw[->] (z1) -- (g2); \draw[->] (g2) --
+      (z2);
+    \node[font=\scriptsize] (a1) at (4.4, 0.95) {$a^1$};
+    \node[font=\scriptsize] (a2) at (7.4, 0.95) {$a^2$};
+    \draw[->] (a1) -- (g1); \draw[->] (a2) -- (g2);
+    \node[outp] at (4.4, -0.65) {$\hat r^1$};
+    \node[outp] at (7.4, -0.65) {$\hat r^2$};
+    \foreach \z in {z0, z1, z2} {
+      \node[box] (f\z) at ($(\z) + (0, -1.3)$) {$f$};
+      \draw[->] (\z) -- (f\z);
+      \node[outp] at ($(\z) + (0, -2.0)$) {$\mathbf{p}, v$};
+    }
+  \end{tikzpicture}
+  \caption{MuZero's model, unrolled for two moves. The representation
+    $h$ turns the observation into a latent state $\zeta^0$; the dynamics
+    $g$ applies a move to a latent state and predicts its reward; the
+    prediction $f$ gives a policy and a value for each latent state. The
+    red outputs are the only ones trained, against the real rewards, the
+    values and the search's visit distributions.}
+  \label{fig:muzero}
+\end{figure}
+
+The latent model is not trained to reconstruct observations (to draw the
+next screen), only to predict, along real trajectories unrolled for a few
+steps, the rewards, the values and the search policies: it models only
+what matters for planning. MuZero matched AlphaZero in board games and set
+the state of the art on Atari at the time.
 
 \section{What does the search know about the ghosts?}
 \label{sec:ghost-models}
@@ -492,6 +627,21 @@ For example, after a single move towards Pacman with $q = 1/2$, the
 posterior is proportional to $p (1 - p) (1 + p)/2$; its maximum, where the
 derivative $1 - 3 p^2$ of $p (1 - p)(1 + p) = p - p^3$ vanishes, is at $p =
 1/\sqrt{3} = 0.58$, a little above the prior's maximum $0.5$.
+\Cref{fig:ghost-posterior} shows how the posterior narrows as moves are
+observed.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.7\textwidth]{../Media/ghost_posterior.png}
+  \caption{The posterior density of $p$ (\cref{prop:ghost-estimator}) for
+    a simulated ghost with $p = 0.74$, whose reachable cells go towards
+    Pacman in a random share $q_i$ (script \code{Tools/course\_figures.py
+    posterior}). After $5$ moves, all towards Pacman, the maximum is at
+    $0.79$ but the spread is wide (standard deviation $0.18$); after $100$
+    moves ($88$ towards Pacman) it is at $0.76$, with a standard deviation
+    of $0.06$.}
+  \label{fig:ghost-posterior}
+\end{figure}
 
 \begin{intuition}
   A move towards Pacman is evidence that the ghost chases, but weak
@@ -646,7 +796,61 @@ his moves are deterministic; only the ghosts differ from one simulation to
 the next. The open-loop tree still loses something: a later move cannot
 depend on where the ghosts went in between, so the tree values fixed plans,
 not plans that react to the ghosts, and the difference matters most in
-close encounters.
+close encounters. A \emph{closed-loop} tree would branch on the ghosts'
+moves too, with one child per outcome; with three ghosts of up to five
+moves each, a single step of the game has up to $5 \times 125 = 625$
+children, and the simulations would be spread far too thin.
+\Cref{fig:open-loop} compares the two.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[
+      nd/.style={draw, circle, minimum size=0.42cm, inner sep=0pt,
+        font=\tiny},
+      ch/.style={draw, diamond, minimum size=0.36cm, inner sep=0pt, fill=
+        gray!25},
+      ttl/.style={font=\scriptsize\bfseries}]
+    % open loop
+    \node[ttl] at (0, 0.7) {open loop};
+    \node[nd] (r) at (0, 0) {};
+    \node[nd] (e) at (-0.9, -1.1) {};
+    \node[nd] (w) at (0.9, -1.1) {};
+    \node[nd] (en) at (-1.4, -2.2) {};
+    \node[nd] (es) at (-0.4, -2.2) {};
+    \draw[->] (r) -- node[left, font=\tiny] {E} (e);
+    \draw[->] (r) -- node[right, font=\tiny] {W} (w);
+    \draw[->] (e) -- node[left, font=\tiny] {N} (en);
+    \draw[->] (e) -- node[right, font=\tiny] {S} (es);
+    \node[font=\scriptsize, align=center] at (0, -3.05) {one node per
+      sequence of moves;\\ the ghosts differ in each simulation};
+    % closed loop
+    \begin{scope}[xshift=6.6cm]
+      \node[ttl] at (0, 0.7) {closed loop};
+      \node[nd] (r) at (0, 0) {};
+      \node[ch] (ce) at (-1.2, -0.9) {};
+      \node[ch] (cw) at (1.2, -0.9) {};
+      \draw[->] (r) -- node[left, font=\tiny] {E} (ce);
+      \draw[->] (r) -- node[right, font=\tiny] {W} (cw);
+      \foreach \x/\k in {-2.0/1, -1.2/2, -0.4/3} {
+        \node[nd] (g\k) at (\x, -1.9) {};
+        \draw[->, gray] (ce) -- (g\k);
+      }
+      \foreach \x/\k in {0.6/4, 1.8/5} {
+        \node[nd] (g\k) at (\x, -1.9) {};
+        \draw[->, gray] (cw) -- (g\k);
+      }
+      \node[font=\scriptsize, align=center] at (0, -3.05) {a chance node
+        (grey) per move,\\ one child per outcome of the ghosts};
+    \end{scope}
+  \end{tikzpicture}
+  \caption{Open-loop and closed-loop trees. The open-loop tree has a node
+    per sequence of Pacman's moves; each simulation replays the sequence
+    with its own random moves of the ghosts, and the node averages over
+    them. The closed-loop tree adds a chance node after each move, with one
+    child per outcome of the ghosts' moves, so that the next move can
+    depend on where they went, at the cost of many more nodes.}
+  \label{fig:open-loop}
+\end{figure}
 
 \begin{remark}{The reward belongs to the move}{edge-reward}
   The value of a node is the return of the \emph{move that leads to it},
@@ -665,6 +869,14 @@ close encounters.
   penalty $-35$ was counted nowhere. In a tight spot, where every safe move
   had a slightly negative outlook, walking into the ghost looked best: the
   search won $3$ of $20$ games that the agent alone won $14$ times.
+
+  For example, take two moves from a node, with $\gamma = 0.99$: a safe
+  move with reward $-0.15$, after which the value estimate is $-2$, and a
+  move onto the ghost, reward $-35$, game over. With the reward included,
+  the safe move is worth $-0.15 + 0.99 \times (-2) = -2.13$ and the fatal
+  one $-35$. Without it, the safe move's node gets the return from that
+  node, $-2$, and the fatal one $0$, its terminal value: the search
+  prefers to be caught.
 \end{remark}
 
 \paragraph{The search of the repository.} \code{pacman\_mcts.py} combines
@@ -695,7 +907,9 @@ elsewhere the agent plays alone.
       \State descend the tree with PUCT, playing each chosen move on the
         copy; add a \emph{virtual loss} to each move taken (count one more
         visit and subtract a fixed loss from its total return, until the
-        backup)
+        backup; for example, a move with $4$ visits and total $-2$, mean
+        $-0.5$, becomes $5$ visits and total $-12$, mean $-2.4$, with a
+        loss of $10$)
       \State stop at a node not yet expanded, or when the game ends
     \EndFor
     \For{$h = 0, \dots, H$} \Comment{one batched network call per step}
@@ -999,7 +1213,9 @@ moves, and the divergences add up.
   ($p = 0.23$), and the exact search against it $66$ against $49$
   ($p = 0.14$). The fair search gains less than the exact one, but is
   significantly different from neither: the games cannot tell whether the
-  model costs half of the gain or nothing.
+  model costs half of the gain or nothing. On $2000$ other games, the same
+  fair search added $9.3$ points to this agent, a clear gain ($p = 1.5
+  \times 10^{-10}$, \cref{pac:search-nets}).
 \end{pacman}
 
 Per move near Pacman, the learnt model is $0.010$ nat from the true rules
@@ -1009,8 +1225,10 @@ down the tree,
 then $10$ moves of the agent) holds some $30$ ghost moves: by
 \cref{prop:kl-chain}, about $0.3$ nat between the simulated futures and the
 real ones, if the simulated boards resemble the real ones. That is not small
-(Pinsker's inequality only bounds the total variation by
-$\sqrt{0.15} \approx 0.39$); only the search's decisions can say whether it
+(Pinsker's inequality, $D_{TV} \le \sqrt{\mathrm{KL}/2}$, only bounds the
+total variation between the simulated and the real futures by $\sqrt{0.3 /
+2} = \sqrt{0.15} \approx 0.39$: the probability of any set of futures may
+differ by up to $0.39$); only the search's decisions can say whether it
 matters. Does it change them? The search is itself random: two searches
 with different random numbers do not always choose the same move. The
 model's effect must be compared with that noise.
@@ -1127,7 +1345,8 @@ was close calls.
     learnt from watched games, a fair search won $72.9\%$ of $310$ games,
     against $68.1\%$ for the agent and $78.4\%$ with the rules (not
     significantly different from either); on $990$ positions, it chose the
-    exact search's move about as often as a second exact search did.
+    exact search's move about as often as a second exact search did; on
+    $2000$ games it added $9.3$ points to the agent, a clear gain.
   \item Taught to the network, the search lifts the agent alone: expert
     iteration gained little on \code{v2}; the search's choices added to the
     PPO loss, which keeps learning from the game's rewards, gained $4$

@@ -12,8 +12,8 @@ the folder `Course` ([PDF](Course/rl_with_pacman.pdf)).
 Two games are played. On the original game (`v1`, 2 ghosts), the A2C agent trained with PPO wins
 about 96% of the games, and a short look-ahead search on top of it about 97.5% to 98%. Game `v2`
 (3 ghosts that come back, a larger maze; see "Game v2") is much harder. The win rates below are on
-thousands of games for the agents alone, on 310 games for the searches (see the sections for the
-exact numbers and the tests):
+thousands of games for the agents alone, on 100 to 2000 games for the searches (see the sections
+for the exact numbers and the tests):
 
 | Game `v2` | Won |
 |---|---|
@@ -22,7 +22,7 @@ exact numbers and the tests):
 | every other change of the training (runs 7 to 15: frames, death starts, γ, reward shaping, a larger network, distance inputs) | 53% to 64% |
 | the agent taught by the search: expert iteration, or PPO pulled towards the fair search's choices (runs 17 and 20) | 67% to 70% |
 | the agent with a search that knows the ghosts' rules (MCTS) | 78% to 82% |
-| the agent with a fair search: a ghost model learned from watched games | 73% |
+| the agent with a fair search: a ghost model learned from watched games | 73% to 75% |
 
 ![plateau](./Media/v2_plateau.png)
 
@@ -42,7 +42,11 @@ What came out of it:
   game gave no gain; a model learned from 1000 watched games predicts the ghosts almost as well as
   their code, and the search's decisions with it match those made with the rules within the
   search's own noise. In won games, the difference between the two searches (5.5 points) is not
-  significant.
+  significant, and on 2000 games the fair search adds 9 points to the agent alone.
+* **A better network did not make a measurably better search.** The taught network (run 20) wins
+  4.6 points more than run 6 alone, but inside the fair search only 1.5 points more, within the
+  noise: the search overrides it less often, and the student, still 5 points below its teacher,
+  has come closer to it mostly by rising ("The taught network inside the search").
 * **Measuring is most of the work.** Thousands of games per agent, paired comparisons with exact
   sign tests, several checkpoints per run (two identical runs differ by up to 4 points), and no
   explanation of a difference that the test does not establish. The lessons are listed in
@@ -1246,6 +1250,49 @@ The network is saved as `Trainings/A2C/PPO_v2/pacman_a2c_teacher_r3.pth`:
 
     python pacman_play.py -g v2 -c Trainings/A2C/PPO_v2/pacman_a2c_teacher_r3.pth -n 1000
 
+#### The taught network inside the search
+
+A search uses its network as prior, as rollout policy and as value. Is the fair search built on the
+taught network (run 20) stronger than the one built on run 6? If so it would be a stronger teacher
+for a next round. Each network played the same 2000 games (seeds 16001 to 18000) alone and with the
+fair search (the learned ghost model, 100 simulations), on a Kaggle T4 in 6.5 hours
+(`Tools/search_nets_kaggle.ipynb`; per-game results in
+`Trainings/A2C/PPO_v2/search_nets_2000.jsonl`):
+
+| Same 2000 games | Alone | With the fair search | Moves changed by the search |
+|---|---|---|---|
+| run 6 | 64.2% | 73.5% | 9.6% of the searches |
+| run 20 (taught) | 68.8% | 75.0% | 5.9% |
+
+| Paired comparison | Won only by the first | Only by the second | p | Difference (95%) |
+|---|---|---|---|---|
+| search on run 6 / run 6 alone | 513 | 327 | 1.5e-10 | +9.3 (+6.5 to +12.1) |
+| search on run 20 / run 20 alone | 462 | 338 | 1.3e-5 | +6.2 (+3.4 to +9.0) |
+| search on run 20 / search on run 6 | 394 | 364 | 0.29 | +1.5 (-1.2 to +4.2) |
+| run 20 alone / run 6 alone | 488 | 396 | 0.002 | +4.6 (+1.7 to +7.5) |
+| search on run 6 / run 20 alone | 456 | 362 | 0.001 | +4.7 (+1.9 to +7.5) |
+
+* The fair search is a strong player: it adds 9.3 points to run 6, which the 310 games of the
+  previous comparison could not establish (+4.8, p = 0.23).
+* The better network did not make a measurably better search: +1.5 points, an interval that
+  allows at most about 4. With 2000 games and disagreements on 38% of them, a difference of 2.7
+  points would have had an even chance of being found, one of 3.9 points four chances in five.
+  The search adds less on top of run 20 (6.2 points against 9.3; the difference is not significant,
+  p = 0.12) and overrides it less often (5.9% of its searches against 9.6%): the taught network
+  does by itself part of what the search did.
+* The student is still 4.7 points below the search built on run 6. A next round of teaching would
+  use a teacher hardly stronger than the last one; its gain would have to come from the student
+  learning more of the same corrections (run 20 carried over about half of them to new positions).
+
+**A GPU and a CPU play different games.** Run 20 alone had been evaluated on a CPU on the same
+seeds: it won 71.7% of these 2000 games there, 68.8% on the Kaggle GPU, and 804 of the 2000 games
+ended differently, about as many as two independent sets of games would (840 for an agent winning
+70%). The network's outputs differ in their last bits between the devices; at a near-tie the most
+probable move changes, and the game then takes another course. A seed fixes a game only on one
+device: the two evaluations are independent samples (their gap, 430 against 374 games, p = 0.05,
+is about what luck gives). The comparisons above, all on the same GPU, are paired; comparisons
+across devices are not.
+
 #### Death starts (run 8)
 
 Late starts practise the end of the game; death starts practise the situations in which Pacman was
@@ -1637,9 +1684,11 @@ positions of run 6's games and a coefficient of 1; a second round on run 17's ga
 nothing, run 19): a stronger teacher (400 simulations, whose corrections a second search repeats
 more often), a smaller coefficient, and a repeated run. A stronger teacher (400 simulations,
 eight times more positions, run 20) carried over better but did not win clearly more (70.3%
-against 69.1%). Next: the fair search on top of the taught network (does a better network make the
-search stronger than 73%?), with the C++ engine: `Tools/search_nets.py`,
-`Tools/search_nets_kaggle.ipynb` </li>
+against 69.1%). The fair search on top of the taught network was not measurably stronger than on
+run 6 (75.0% against 73.5% of 2000 games, p = 0.29), and the taught network alone is still 4.7
+points below it. Untried: a next round labelled by the search on run 20 (the teacher would be hardly
+stronger; the gain would have to come from learning more of its corrections), a closed-loop
+search, or the search itself at play time </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target, lower it when well above) instead of the fixed linear decay (see the course,
 chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with

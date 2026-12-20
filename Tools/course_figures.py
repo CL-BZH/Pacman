@@ -11,6 +11,7 @@ summary charts, from the evaluation results reported in the README, copied below
     python3 Tools/course_figures.py signtest    Media/stats_sign_test.png
     python3 Tools/course_figures.py power       Media/stats_power.png
     python3 Tools/course_figures.py nested      Media/stats_nested.png
+    python3 Tools/course_figures.py posterior   Media/ghost_posterior.png
     python3 Tools/course_figures.py all         (all of them, in Media/)
 
 danger: the dangers of run 12's heat-map shaping (Trainings/A2C/PPO_v2/run12_heat.npz).
@@ -450,11 +451,47 @@ def nested(out):
     print("saved", out)
 
 
+def posterior(out):
+    """The posterior of a ghost's chase probability p (course, chapter 11,
+    Proposition "Estimating a ghost's chase probability") after 0, 5, 20 and
+    100 simulated moves of a ghost with p = 0.74, each move having a random
+    share q of its reachable cells that go towards Pacman."""
+    rng = np.random.default_rng(3)
+    p_true = 0.74
+    grid = np.linspace(0.0005, 0.9995, 1000)
+    logpost = np.log(grid * (1 - grid))                 # Beta(2, 2) prior
+    shown = {0: None, 5: None, 20: None, 100: None}
+    for i in range(101):
+        if i in shown:
+            post = np.exp(logpost - logpost.max())
+            shown[i] = post / (post.sum() * (grid[1] - grid[0]))
+        if i == 100:
+            break
+        n = rng.choice([2, 3, 4])                       # reachable cells
+        m = rng.integers(1, n)                          # of which towards Pacman
+        q = m / n
+        towards = rng.random() < p_true + (1 - p_true) * q
+        logpost += np.log(grid + (1 - grid) * q) if towards else np.log((1 - grid) * (1 - q))
+    fig, ax = plt.subplots(figsize=(5.4, 2.9))
+    for (k, dens), col in zip(shown.items(), ["#bbbbbb", "#9ecae9", "#4c78a8", "#1f3b63"]):
+        ax.plot(grid, dens, color=col, lw=1.8, label=f"{k} moves" if k else "prior Beta(2, 2)")
+    ax.axvline(p_true, color="#e45756", lw=1, ls="--")
+    ax.text(0.85, 4.6, "true p = 0.74\n(dashed)", color="#e45756", fontsize=8)
+    ax.set_xlabel("chase probability p")
+    ax.set_ylabel("posterior density")
+    ax.legend(frameon=False, fontsize=8, loc="upper left")
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(out, dpi=150)
+    print("saved", out)
+
+
 FIGURES = {"danger": ("v2_danger_map.png", danger), "planes": ("v2_distance_planes.png", planes),
            "ghostmodel": ("v2_ghost_model.png", ghostmodel),
            "agreement": ("v2_planner_agreement.png", agreement), "plateau": ("v2_plateau.png", plateau),
            "ceiling": ("v2_ceiling.png", ceiling), "signtest": ("stats_sign_test.png", signtest),
-           "power": ("stats_power.png", power), "nested": ("stats_nested.png", nested)}
+           "power": ("stats_power.png", power), "nested": ("stats_nested.png", nested),
+           "posterior": ("ghost_posterior.png", posterior)}
 
 if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else "all"
