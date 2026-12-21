@@ -1217,7 +1217,57 @@ measurable number of extra games. So the search is not limited by its
 budget, at least beyond $100$ simulations; whatever limits it is in the
 search itself: its learnt model of the ghosts, its open-loop tree
 (\cref{ch:model-based}), or its rollouts of $10$ moves ended by the
-network's value. Which of these matters is not tested yet.
+network's value. Which of these matters was tested next.
+
+The same $1300$ games were played by two more variants of the search with
+$100$ simulations (\code{Tools/search\_sims.py}, $6.6$ hours on the same
+GPU, the earlier games again reproduced exactly): one whose simulated
+ghosts follow their real rules instead of the learnt model (not a fair
+player, since Pacman cannot know these rules: a measurement of what a
+perfect ghost model would bring), and one whose rollouts last $20$ moves
+instead of $10$.
+
+\begin{pacman}{What limits the search}{search-variants}
+  \begin{center}
+    \begin{tabular}{@{}lcc@{}}
+      \toprule
+      Run~20, same $1300$ games & won & against the fair search \\
+      \midrule
+      alone & $68.5\%$ & \\
+      fair search ($100$ simulations, rollouts of $10$) & $74.8\%$ & \\
+      $\quad$ with $400$ simulations & $75.8\%$ & $+1.0$
+        ($-2.2$ to $+4.2$) \\
+      $\quad$ with rollouts of $20$ moves & $75.0\%$ & $+0.2$
+        ($-3.1$ to $+3.4$) \\
+      $\quad$ with the ghosts' real rules & $78.6\%$ & $+3.8$
+        ($+0.5$ to $+7.0$) \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  In the last column, the paired difference with the fair search, in
+  points, and its $95\%$ interval. Rollouts of $20$ moves: $237$ games
+  won only by them, $235$ only by the fair search ($p = 0.96$), for $1.8$
+  times the computing time ($10.7$ seconds per game against $5.9$). The
+  real rules: $257$ against $208$ ($p = 0.026$), for the same computing
+  time.
+\end{pacman}
+
+Fifth answer: of the three suspects, only the ghost model makes a
+measurable difference. A perfect model would add about $4$ points to the
+search ($95\%$ interval: $0.5$ to $7$), while longer rollouts add nothing
+measurable, nor do more simulations. Two cautions. Three comparisons were
+made, and with three chances of a false alarm at $5\%$ each, a single
+$p = 0.026$ is suggestive rather than conclusive (the Bonferroni correction of
+\cref{prop:app-many} would ask for $p < 0.05 / 3 = 0.017$). But the earlier
+measurement on $310$ other games, with run~6, went the same way ($66$
+against $49$, \cref{pac:learned-ghosts}); pooled, the two give $323$
+against $257$, $p = 0.007$. And the learnt model already captures
+$97\%$ of the predictable log-likelihood of the ghosts' moves
+(\cref{pac:learned-ghosts}): the remaining $3\%$ is small on average but
+apparently costs games, probably because it is concentrated in the
+moments that decide a game (a likely reason, not tested yet). The fair
+search's limit is thus in its ghost model, and the measurement to make
+next is where the model's predictions go wrong.
 
 \begin{remark}{Lesson: a GPU and a CPU play different games}%
   {lesson-device}

@@ -49,7 +49,9 @@ What came out of it:
   has come closer to it mostly by rising ("The taught network inside the search").
 * **Nor did a bigger search.** With 400 simulations instead of 100, the fair search won 1.0 point
   more on the same 1300 games (at most about 4, p = 0.57), for 3.7 times the computing time: the
-  search is limited by what it models, not by its budget ("Four times more simulations").
+  search is limited by what it models, not by its budget ("Four times more simulations"). Longer
+  rollouts did not help either; the ghosts' real rules added about 4 points: the limit is the learnt
+  ghost model ("What limits the search").
 * **Measuring is most of the work.** Thousands of games per agent, paired comparisons with exact
   sign tests, several checkpoints per run (two identical runs differ by up to 4 points), and no
   explanation of a difference that the test does not establish. The lessons are listed in
@@ -1306,7 +1308,28 @@ points four chances in five. A search took 3.7 times as long (21.7 s per game ag
 bigger search overrides the network more often but wins no measurably more: the search is not
 limited by its budget beyond 100 simulations. The limit is in the search itself (its learnt ghost
 model, its open-loop tree, or its 10-move rollouts ended by the network's value); which of these
-matters is not tested yet.
+matters was tested next.
+
+**What limits the search.** The same 1300 games, played by two more variants of the 100-simulation
+search (`Tools/search_sims.py`, 6.6 hours on the same Kaggle T4, the earlier games again reproduced
+exactly; per-game results in `Trainings/A2C/PPO_v2/search_variants_1300.jsonl`): one whose simulated
+ghosts follow their real rules (not a fair player: a measurement of what a perfect ghost model would
+bring), one with rollouts of 20 moves instead of 10.
+
+| Run 20, same 1300 games | Won | Against the fair search (points, 95% interval) |
+|---|---|---|
+| alone | 68.5% | |
+| fair search (100 simulations, rollouts of 10 moves) | 74.8% | |
+| with 400 simulations | 75.8% | +1.0 (-2.2 to +4.2), p = 0.57 |
+| with rollouts of 20 moves | 75.0% | +0.2 (-3.1 to +3.4), p = 0.96 |
+| with the ghosts' real rules | 78.6% | +3.8 (+0.5 to +7.0), p = 0.026 |
+
+Only the ghost model makes a measurable difference: a perfect one would add about 4 points. With
+three comparisons, p = 0.026 alone is suggestive rather than conclusive (Bonferroni asks for
+p < 0.017), but the earlier 310 games with run 6 went the same way (66 against 49); pooled, 323
+against 257, p = 0.007. The learnt model already captures 97% of the predictable log-likelihood of
+the ghosts' moves; the remaining 3% probably falls on the moments that decide games (not tested
+yet). Longer rollouts cost 1.8 times the time (10.7 s per game against 5.9) for nothing measurable.
 
 **A GPU and a CPU play different games.** Run 20 alone had been evaluated on a CPU on the same
 seeds: it won 71.7% of these 2000 games there, 68.8% on the Kaggle GPU, and 804 of the 2000 games
@@ -1714,9 +1737,9 @@ points below it. Untried: a next round labelled by the search on run 20 (the tea
 stronger; the gain would have to come from learning more of its corrections), a closed-loop
 search, or the search itself at play time. 400 simulations instead of 100 did not make the fair search
 measurably stronger (+1.0 point on 1300 games, at most about 4): the limit is in the search itself
-(ghost model, open-loop tree or short rollouts), not in its budget. Running: the same 1300 games
-with the ghosts' real rules in the search (a measurement, not a fair player) and with rollouts of 20
-moves (`Tools/search_sims_kaggle.ipynb`) </li>
+(ghost model, open-loop tree or short rollouts), not in its budget; nor did rollouts of 20 moves.
+The ghosts' real rules in the search added 3.8 points (p = 0.026): the limit is the learnt ghost
+model. Next: find where its predictions go wrong, then improve it </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target, lower it when well above) instead of the fixed linear decay (see the course,
 chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with
