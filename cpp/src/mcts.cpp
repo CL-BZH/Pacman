@@ -191,10 +191,20 @@ Steps<int> Search::select_action(Game real, Frames frames, int agent_action) {
     if (real.ghosts.empty() || !ghost_near(real)) co_return agent_action;
     if (moves(real).size() == 1) co_return agent_action;
     const std::vector<MoveStats> stats = co_await search(real, frames);
-    // max(stats, key=(visits, Q)): the first of the best
+    // max(stats, key=(visits, Q)): the first of the best; or, with choose_by_value, the move of
+    // highest Q among those visited (ties: the most visited, then the first)
     const MoveStats* best = &stats[0];
-    for (const MoveStats& s : stats)
-        if (s.visits > best->visits || (s.visits == best->visits && s.q > best->q)) best = &s;
+    if (config_.choose_by_value) {
+        best = nullptr;
+        for (const MoveStats& s : stats)
+            if (s.visits > 0 && (best == nullptr || s.q > best->q ||
+                                 (s.q == best->q && s.visits > best->visits)))
+                best = &s;
+        if (best == nullptr) best = &stats[0];
+    } else {
+        for (const MoveStats& s : stats)
+            if (s.visits > best->visits || (s.visits == best->visits && s.q > best->q)) best = &s;
+    }
     if (real.target(best->move) == real.target(agent_action)) co_return agent_action;
     ++n_changed;
     co_return best->move;

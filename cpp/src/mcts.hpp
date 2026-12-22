@@ -28,6 +28,11 @@ struct SearchConfig {
     double value_scale = 35.;
     double virtual_loss = 10.;
     double gamma = 0.99;        // the agent's discount
+    // The move played after a search: the most visited (false, as pacman_mcts.py), or the one of
+    // highest mean value among the moves searched (true; C++ only). In a search whose simulations
+    // all run in one wave, the visits are chosen before any result is known (by the priors and
+    // the virtual losses), so only the values carry what the simulations found.
+    bool choose_by_value = false;
 };
 
 // The image the agent sees (agent.observation_of): feature_image, (planes, rows-2, columns-2).

@@ -1,6 +1,6 @@
 '''
 What limits the fair search? One network, the same games, several variants of the search (the
-C++ engine). A variant is MODEL:SIMS:HORIZON[:BATCH]:
+C++ engine). A variant is MODEL:SIMS:HORIZON[:BATCH[:q]]:
     MODEL    learned (the ghost model learnt from watched games, --ghost-model: the fair search),
              another learnt model's .npz file (named by its file name without .npz in the
              results), or exact (the ghosts' own rules: not a fair player, a measurement of what
@@ -9,7 +9,9 @@ C++ engine). A variant is MODEL:SIMS:HORIZON[:BATCH]:
     HORIZON  the moves of each rollout before the network's value ends it;
     BATCH    the simulations of a wave (default 1): they descend together, with virtual losses,
              and their positions are evaluated in one call of the network (faster, and a
-             slightly different search).
+             slightly different search);
+    q        the move played is the one of highest mean value, not the most visited (in one
+             wave, the visits are chosen before any result is known).
 Examples: learned:400:10 against learned:100:10 asks whether the search is limited by its budget;
 exact:100:10 whether by its ghost model; learned:100:20 whether by its short rollouts.
 
@@ -39,16 +41,19 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "Tools"))
 from search_nets import sign_test, load
 
-AGENT = ("agent", 0, 0, 0)
+AGENT = ("agent", 0, 0, 0, "")
 
 
 MODEL_FILES = {}   # the model files of the variants other than "learned" and "exact", by name
 
 
 def parse(v):
-    batch = 1
+    batch, choose = 1, ""
     parts = v.split(":")
-    if len(parts) == 4:
+    if len(parts) == 5:
+        model, sims, horizon, batch, choose = parts
+        assert choose == "q", f"{v}: the fifth field can only be q"
+    elif len(parts) == 4:
         model, sims, horizon, batch = parts
     else:
         model, sims, horizon = parts
@@ -57,14 +62,15 @@ def parse(v):
         MODEL_FILES[name_] = model
         model = name_
     assert model in ("learned", "exact") or model in MODEL_FILES, f"unknown ghost model {model}"
-    return (model, int(sims), int(horizon), int(batch))
+    return (model, int(sims), int(horizon), int(batch), choose)
 
 
 def name(key):
     if key == AGENT:
         return "agent alone"
-    model, sims, horizon, batch = key
-    return f"{model} {sims} sims h{horizon}" + (f" b{batch}" if batch > 1 else "")
+    model, sims, horizon, batch, choose = key
+    return (f"{model} {sims} sims h{horizon}" + (f" b{batch}" if batch > 1 else "")
+            + (" by value" if choose else ""))
 
 
 def key_of(r):
@@ -73,7 +79,7 @@ def key_of(r):
     if r["config"] == "agent":
         return AGENT
     return (r.get("model") or "learned", r.get("sims") or 100, r.get("horizon") or 10,
-            r.get("batch_size") or 1)
+            r.get("batch_size") or 1, "q" if r.get("choose") == "value" else "")
 
 
 def records(net, paths):
@@ -205,11 +211,12 @@ def main():
     have = {k: set(v) for k, v in records(net, [a.out]).items()}   # a run started again skips them
 
     def play(key, firsts):
-        model, sims, horizon, batch = key
+        model, sims, horizon, batch, choose = key
         player = CppPlayer(agent, ghost_model=None if key == AGENT else
                            ("exact" if model == "exact" else "learned"),
                            ghost_model_file=MODEL_FILES.get(model, a.ghost_model),
                            sims=sims or 100, horizon=horizon or 10, batch=batch or 1,
+                           choose="value" if choose else "visits",
                            lanes=10 * len(firsts), threads=a.threads, device=device)
         t = time.time()
         recs = player.play([range(k, min(k + 10, a.games)) for k in firsts], a.seed)
@@ -218,6 +225,7 @@ def main():
                 f.write(json.dumps({"net": net, "config": "agent" if key == AGENT else "search",
                                     "model": None if key == AGENT else model, "sims": sims,
                                     "horizon": horizon, "batch_size": batch,
+                                    "choose": "value" if choose else "visits",
                                     "batch": (r["game"] - 1) // 10 * 10,
                                     "seed": r["seed"], "won": bool(not r["lost"] and not r["aborted"]),
                                     "searches": r["searches"], "changed": r["changed"]}) + "\n")

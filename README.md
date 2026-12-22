@@ -1427,9 +1427,26 @@ network on this container's CPU (first 120 moves, 90 searches):
 
 With 2 cores, the search of 25 simulations in one wave takes 77 ms, under a tenth of a second. But
 simulations that do not see each other's results make a different search; whether it wins as many
-games is the next measurement (`Tools/search_sims_kaggle.ipynb` on a GPU, comparing with the GPU
-games above, or `Tools/search_sims_kaggle_cpu.ipynb` on Kaggle's CPU, outside the GPU quota, which
-plays the reference search again since a CPU plays other games than a GPU).
+games was measured on Kaggle's CPU (`Tools/search_sims_kaggle_cpu.ipynb`, outside the GPU quota;
+a CPU plays other games than a GPU, so the reference search was played again; 650 games in 11.3
+hours, per-game results in `Trainings/A2C/PPO_v2/search_waves_cpu_650.jsonl`):
+
+| Run 20, same 650 games (CPU) | Won | Moves changed by the search |
+|---|---|---|
+| alone | 68.6% | |
+| search with routes, 25 simulations one at a time | 77.4% | 3.9% |
+| 25 simulations in one wave | 68.0% | 0.6% |
+| 10 simulations in one wave | 68.5% | 1.3% |
+
+In one wave the search gains nothing (-0.6 and -0.2 points against the network alone; against 25
+simulations one at a time, -9.4 points, p = 9e-5). The reason is in how the move is chosen: the most
+visited one. In one wave every simulation chooses its path before any result is known, so the visits
+follow only the network's priors (spread by the virtual losses), and the most visited move is
+almost always the network's own: the search changes 0.6% of the moves instead of 3.9%. What the
+simulations found is only in the moves' mean values. The engine can now choose the move of highest
+mean value instead (`choose="value"`, variants `...:BATCH:q`); untested yet. On the CPU in parallel
+games, the waves were also slower, not faster (4000 s against 2900 s per group): one wave per game
+makes network calls of thousands of positions.
 
 **Pincers.** How is Pacman caught? `Tools/trap_analysis.py` lets run 20 play 500 games alone (seeds
 70001 on) and classifies every position by the ghosts within 6 moves of Pacman: *chased* if at
@@ -1869,7 +1886,8 @@ routes learnt from watched games remove three quarters of it (`ghost_model_v3.np
 search with them won 78.6% of 2000 games (+3.5 points, p = 0.007). A search of 25 simulations keeps
 about nine tenths of the gain (76.7% on 1300 games) at 0.25 s per search on one CPU core, 10
 simulations two thirds (74.6%) at 0.11 s. In waves (one network call for the simulations of a wave)
-on 2 cores, 25 simulations take 77 ms. Running: does the search in waves win as many games? </li>
+on 2 cores, 25 simulations take 77 ms, but in one wave the search gains nothing (68.0%): the
+most visited move ignores the results. Next: one wave choosing by mean value, and waves of 5 </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target, lower it when well above) instead of the fixed linear decay (see the course,
 chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with

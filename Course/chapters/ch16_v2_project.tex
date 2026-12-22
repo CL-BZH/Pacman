@@ -1402,9 +1402,47 @@ Seventh answer: most of the search's gain comes from its first
 simulations. With $25$ simulations the search keeps about nine tenths
 of it ($8.2$ of $9.2$ points), with $10$ about two thirds ($6.2$ of
 $9.2$). A search of $10$ simulations already fits a tenth of a second
-on one core; one of $25$ would need to be about $2.5$ times faster, for
-instance by evaluating the positions of several simulations in one call
-of the network, or by using several cores (not tried yet).
+on one core; one of $25$ would need to be about $2.5$ times faster.
+
+Two ways to make it faster exist in the engine already. The simulations
+can run in \emph{waves}: those of a wave descend together, kept apart by
+virtual losses (\cref{ch:model-based}), and their positions are
+evaluated in one call of the network, which on a CPU costs much less per
+position than one call each; and the network's computation can be spread
+over several cores. On $2$ cores, $25$ simulations in one wave take
+$77$ milliseconds instead of $239$. But do they win as many games?
+
+\begin{pacman}{A search in one wave}{search-wave}
+  \begin{center}
+    \begin{tabular}{@{}lcc@{}}
+      \toprule
+      Run~20, same $650$ games (CPU) & won & moves changed \\
+      \midrule
+      alone & $68.6\%$ & \\
+      $25$ simulations one at a time & $77.4\%$ & $3.9\%$ \\
+      $25$ simulations in one wave & $68.0\%$ & $0.6\%$ \\
+      $10$ simulations in one wave & $68.5\%$ & $1.3\%$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  Played on Kaggle's CPU (a CPU plays other games than a GPU, so the
+  search one simulation at a time was played again: $77.4\%$, as on the
+  GPU). One wave of $25$ against one simulation at a time: $88$ games
+  won only by the first, $149$ only by the second ($p = 9 \times
+  10^{-5}$), $-9.4$ points; against the network alone, $-0.6$ point.
+\end{pacman}
+
+In one wave the search gains nothing, and the reason is in the rule that
+picks the move: the most visited one. In a wave, every simulation chooses
+its path before any result is known, so the visits follow only the
+network's priors, spread by the virtual losses; the most visited move is
+then almost always the network's own move, and the search changes $0.6\%$
+of the moves instead of $3.9\%$. What the simulations found is in the
+moves' mean values $Q$ only. Choosing the move of highest $Q$ would use
+it, at the price of noisier estimates (each move gets only a few
+simulations); that variant is the next measurement. The lesson is
+general: visit counts are a good decision rule only when the visits have
+followed the results.
 
 \begin{remark}{Lesson: a GPU and a CPU play different games}%
   {lesson-device}
