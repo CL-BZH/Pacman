@@ -1371,6 +1371,14 @@ at random, so most pincers open again). Whether the second ghost closes the pinc
 the way it takes around a block: exactly the choice that `ghost_model_v2` could not predict (50/50
 at the crossings) and the routes of `ghost_model_v3` now predict (a likely link, to be measured).
 
+Who closes the pincer? In the 134 games lost in a pincer, at Pacman's last move, the way back (the
+cell he came from) was blocked by ghost 0 in 92 games, ghost 1 in 61, ghost 2 in 27; the way ahead
+by ghost 0 in 29, ghost 1 in 46, ghost 2 in 63 (a way can be blocked by two ghosts). Ghost 0, which
+moves before Pacman and so aims at the cell he is leaving, mostly follows his trail; ghost 2, which
+heads for the cells nearest to him in a straight line rather than along the maze, mostly comes from
+in front; ghost 1, which follows the maze to his new cell, does both. The most frequent pincers:
+ghosts 0 and 1 behind with ghost 2 in front (30), ghost 0 behind with ghost 1 in front (28).
+
 **A GPU and a CPU play different games.** Run 20 alone had been evaluated on a CPU on the same
 seeds: it won 71.7% of these 2000 games there, 68.8% on the Kaggle GPU, and 804 of the 2000 games
 ended differently, about as many as two independent sets of games would (840 for an agent winning

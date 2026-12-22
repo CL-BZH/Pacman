@@ -33,30 +33,42 @@ def init(ckpt, frames):
     _ctx = (env, agent)
 
 
-def kind(env, dist, near):
-    '''The kind of Pacman's position (see the module's docstring).'''
+def kind(env, dist, near, came_from=None):
+    '''
+    The kind of Pacman's position (see the module's docstring), and for a pincer the ways out:
+    [(way, ids of the ghosts blocking it)], way "back" (the cell Pacman came from), "ahead" (the
+    cell straight on) or "side".
+    '''
     from pacman_search import neighbour_cells
     if env.power_credit > 0:
-        return "power"
+        return "power", None
     pac = tuple(int(c) for c in env.current_pacman_pos)
-    ghosts = [tuple(int(c) for c in g.pos) for g in env.ghosts]
-    close = [g for g in ghosts if dist[pac][g] <= near]
+    close = [(int(g.id), tuple(int(c) for c in g.pos)) for g in env.ghosts]
+    close = [(i, g) for i, g in close if dist[pac][g] <= near]
     if not close:
-        return "free"
-    blockers = []
+        return "free", None
+    ways = []
     for n in neighbour_cells(env, pac):
         if n == pac:
             continue
-        b = {k for k, g in enumerate(close) if dist[n][g] < dist[pac][g]}
+        b = {i for i, g in close if dist[n][g] < dist[pac][g]}
         if not b:
-            return "chased"   # a way out that leads away from every near ghost
-        blockers.append(b)
+            return "chased", None   # a way out that leads away from every near ghost
+        if came_from is None:
+            way = "?"
+        elif n == came_from:
+            way = "back"
+        elif (n[0] - pac[0], n[1] - pac[1]) == (pac[0] - came_from[0], pac[1] - came_from[1]):
+            way = "ahead"
+        else:
+            way = "side"
+        ways.append((way, sorted(b)))
     # every way out is blocked: by two different ghosts (a pincer) or by one
-    for i in range(len(blockers)):
-        for j in range(i + 1, len(blockers)):
-            if any(a != b for a in blockers[i] for b in blockers[j]):
-                return "pincer"
-    return "cornered"
+    for i in range(len(ways)):
+        for j in range(i + 1, len(ways)):
+            if any(a != b for a in ways[i][1] for b in ways[j][1]):
+                return "pincer", ways
+    return "cornered", None
 
 
 def play(task):
@@ -65,15 +77,23 @@ def play(task):
     import pacman_play as pp
     state = pp.new_game(agent, seed)
     dist = env.maze_distances()
-    kinds = []
+    kinds, ways = [], []
+    came_from = None   # the last cell Pacman left
     n = 0
     while not env.end and n < 1000:
         n += 1
-        kinds.append(kind(env, dist, near))
+        k, w = kind(env, dist, near, came_from)
+        kinds.append(k)
+        ways.append(w)
         _, action = agent.select_action(state, stockastic=False)
+        before = tuple(int(c) for c in env.current_pacman_pos)
         env.step(action)
+        if tuple(int(c) for c in env.current_pacman_pos) != before:
+            came_from = before
         state = agent.observe(0)
-    return {"seed": seed, "lost": bool(env.dead), "kinds": kinds}
+    # the ways out are kept for the last 10 positions of a lost game only
+    return {"seed": seed, "lost": bool(env.dead), "kinds": kinds,
+            "ways": ways[-10:] if env.dead else []}
 
 
 def report(games, within):
@@ -106,6 +126,29 @@ def report(games, within):
         while t > 0 and ks[t - 1] == "pincer":
             t -= 1
         first[len(ks) - t] += 1
+    print("\nLost games in a pincer at Pacman's last move: which ghosts block which way out")
+    blocks = Counter()
+    pairs = Counter()
+    n = 0
+    for g in lost:
+        w = g.get("ways", [None])[-1] if g.get("ways") else None
+        if not w:
+            continue
+        n += 1
+        for way, ids in w:
+            for i in ids:
+                blocks[(way, i)] += 1
+        back = [ids for way, ids in w if way == "back"]
+        ahead = [ids for way, ids in w if way in ("ahead", "side")]
+        if back and ahead:
+            pairs[(tuple(back[0]), tuple(sorted({i for ids in ahead for i in ids})))] += 1
+    print(f"  {n} such games; ways out blocked by each ghost:")
+    for way in ("back", "ahead", "side"):
+        print(f"    {way:5s}: " + ", ".join(f"ghost {i} {blocks[(way, i)]}" for i in range(3)))
+    print("  (ghosts behind) -> (ghosts in front or on the side), most frequent:")
+    for (b, a), c in pairs.most_common(8):
+        print(f"    behind {list(b)}, in front {list(a)}: {c}")
+
     print("\nLost games: for how many moves Pacman had been in a pincer when he was caught "
           "(0: not in a pincer at his last move):")
     print("  " + ", ".join(f"{m}: {first[m]}" for m in sorted(first)))
