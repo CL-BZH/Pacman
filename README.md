@@ -1393,6 +1393,24 @@ On these 700 games alone, which played no part in the decision to look further: 
 With routes against without: 371 against 300, p = 0.007, +3.5 points (95%: +1.0 to +6.1); against
 the network alone, +9.8 points (+7.1 to +12.4). The routes are a measured gain.
 
+**A small search, for real time.** In a game played in real time, the search must decide in about a
+tenth of a second, and a search of 100 simulations takes 1.4 s on one CPU core. The search with
+routes played the first 1300 games again with 10 and with 25 simulations (`--check agent`: only
+the network replayed to check the references, 2000 of 2000 games identical; 56 minutes on the same
+Kaggle T4; per-game results in `Trainings/A2C/PPO_v2/search_v3_small_1300.jsonl`). The time per
+search was measured on one core of this repository's container (one game, the network on the CPU):
+
+| Run 20, same 1300 games | Won | Against 100 simulations | Time per search (one CPU core) |
+|---|---|---|---|
+| alone | 68.5% | | about 1 ms per move |
+| search with routes, 10 simulations | 74.6% | -3.0 (-6.2 to +0.2), p = 0.075 | 0.11 s |
+| search with routes, 25 simulations | 76.7% | -0.9 (-4.0 to +2.2), p = 0.59 | 0.25 s |
+| search with routes, 100 simulations | 77.6% | | 1.4 s |
+
+Against the network alone: +6.2 points with 10 simulations (p = 0.0003), +8.2 with 25 (p = 1e-6),
++9.2 with 100. 25 simulations keep about nine tenths of the search's gain, 10 about two thirds. A
+search runs at about 200 of a game's 250 to 300 moves (when a ghost is near).
+
 **Pincers.** How is Pacman caught? `Tools/trap_analysis.py` lets run 20 play 500 games alone (seeds
 70001 on) and classifies every position by the ghosts within 6 moves of Pacman: *chased* if at
 least one of his moves leads away from all of them, *pincer* if every move brings him nearer to a
@@ -1828,8 +1846,10 @@ measurably stronger (+1.0 point on 1300 games, at most about 4): the limit is in
 The ghosts' real rules in the search added 3.8 points (p = 0.026): the limit is the learnt ghost
 model. Its error is mostly at crossings where a chasing ghost has two equally short moves; the
 routes learnt from watched games remove three quarters of it (`ghost_model_v3.npz`). The fair
-search with them won 78.6% of 2000 games (+3.5 points, p = 0.007). Next: a teaching round with this
-search as the teacher </li>
+search with them won 78.6% of 2000 games (+3.5 points, p = 0.007). A search of 25 simulations keeps
+about nine tenths of the gain (76.7% on 1300 games) at 0.25 s per search on one CPU core, 10
+simulations two thirds (74.6%) at 0.11 s. Next: make the small search fast enough for real time
+(the network's calls batched over several simulations, several cores), or a teaching round </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target, lower it when well above) instead of the fixed linear decay (see the course,
 chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with

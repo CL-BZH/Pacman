@@ -1368,6 +1368,44 @@ against $75.0\%$, $371$ against $300$ ($p = 0.007$), $+3.5$ points
 are now a measured gain: the fair search with them is the best player of
 the project, and the natural teacher of a next round.
 
+\paragraph{A search small enough for real time.} In a game played in real
+time, Pacman must choose each move in about a tenth of a second, and a
+search of $100$ simulations takes $1.4$ seconds on one CPU core. Since
+$400$ simulations did no better than $100$, how much of the gain does a
+much smaller search keep? The search with routes played the first $1300$
+games again with $10$ and with $25$ simulations ($56$ minutes on the same
+GPU; only the network was replayed to check the earlier games, all $2000$
+again identical).
+
+\begin{pacman}{Smaller searches}{search-small}
+  \begin{center}
+    \begin{tabular}{@{}lcc@{}}
+      \toprule
+      Run~20, same $1300$ games & won & time per search \\
+      \midrule
+      alone & $68.5\%$ & \\
+      search with routes, $10$ simulations & $74.6\%$ & $0.11$ s \\
+      search with routes, $25$ simulations & $76.7\%$ & $0.25$ s \\
+      search with routes, $100$ simulations & $77.6\%$ & $1.4$ s \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  The time is that of one search on one CPU core of the machine that
+  wrote this chapter, the network on the CPU. Against the network alone:
+  $+6.2$ points with $10$ simulations ($p = 0.0003$), $+8.2$ with $25$
+  ($p = 10^{-6}$), $+9.2$ with $100$. Against $100$ simulations: $-3.0$
+  points with $10$ ($95\%$ interval: $-6.2$ to $+0.2$, $p = 0.075$),
+  $-0.9$ with $25$ ($-4.0$ to $+2.2$, $p = 0.59$).
+\end{pacman}
+
+Seventh answer: most of the search's gain comes from its first
+simulations. With $25$ simulations the search keeps about nine tenths
+of it ($8.2$ of $9.2$ points), with $10$ about two thirds ($6.2$ of
+$9.2$). A search of $10$ simulations already fits a tenth of a second
+on one core; one of $25$ would need to be about $2.5$ times faster, for
+instance by evaluating the positions of several simulations in one call
+of the network, or by using several cores (not tried yet).
+
 \begin{remark}{Lesson: a GPU and a CPU play different games}%
   {lesson-device}
   Run~20 alone was evaluated twice on the same $2000$ seeds: on a CPU
@@ -1416,6 +1454,7 @@ and 20, their last three):
     agent with the MCTS, ghost model learnt (fair, $310$ to $2000$
       games) & $73$--$76\%$ \\
     agent with the MCTS, ghost model learnt with routes (fair) & $79\%$ \\
+    the same, $25$ or $10$ simulations (fair, near real time) & $77$, $75\%$ \\
     \bottomrule
   \end{tabular}
 \end{center}
