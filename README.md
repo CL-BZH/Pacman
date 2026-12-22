@@ -1354,6 +1354,23 @@ no routes for ghost 2 (whose chase is random). The result, `Trainings/ghost_mode
 uses the routes too (the same bits as the Python model, `tests/test_cpp.py`). Running: does the fair
 search win more with it, on the same 1300 games (`Tools/search_sims_kaggle.ipynb`)?
 
+**Pincers.** How is Pacman caught? `Tools/trap_analysis.py` lets run 20 play 500 games alone (seeds
+70001 on) and classifies every position by the ghosts within 6 moves of Pacman: *chased* if at
+least one of his moves leads away from all of them, *pincer* if every move brings him nearer to a
+ghost and two different ghosts do the blocking (one in front and one behind in a corridor, or one on
+each way out of a crossing). Report in `Trainings/traps_run20.txt`.
+
+| Lost games (153 of 500): position k moves before Pacman is caught | k = 1 | 3 | 5 | 8 |
+|---|---|---|---|---|
+| pincer | 88% | 84% | 38% | 17% |
+| chased (a way out still free) | 10% | 13% | 55% | 73% |
+
+Nearly every loss ends in a pincer, which closes 3 to 5 moves before Pacman is caught. Pincers are
+3.4% of all the positions, and Pacman is caught within 5 moves of 12% of them (the ghosts also move
+at random, so most pincers open again). Whether the second ghost closes the pincer often depends on
+the way it takes around a block: exactly the choice that `ghost_model_v2` could not predict (50/50
+at the crossings) and the routes of `ghost_model_v3` now predict (a likely link, to be measured).
+
 **A GPU and a CPU play different games.** Run 20 alone had been evaluated on a CPU on the same
 seeds: it won 71.7% of these 2000 games there, 68.8% on the Kaggle GPU, and 804 of the 2000 games
 ended differently, about as many as two independent sets of games would (840 for an agent winning
