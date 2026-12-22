@@ -1,12 +1,15 @@
 '''
 What limits the fair search? One network, the same games, several variants of the search (the
-C++ engine). A variant is MODEL:SIMS:HORIZON:
+C++ engine). A variant is MODEL:SIMS:HORIZON[:BATCH]:
     MODEL    learned (the ghost model learnt from watched games, --ghost-model: the fair search),
              another learnt model's .npz file (named by its file name without .npz in the
              results), or exact (the ghosts' own rules: not a fair player, a measurement of what
              a perfect ghost model would bring);
     SIMS     the simulations per search;
-    HORIZON  the moves of each rollout before the network's value ends it.
+    HORIZON  the moves of each rollout before the network's value ends it;
+    BATCH    the simulations of a wave (default 1): they descend together, with virtual losses,
+             and their positions are evaluated in one call of the network (faster, and a
+             slightly different search).
 Examples: learned:400:10 against learned:100:10 asks whether the search is limited by its budget;
 exact:100:10 whether by its ghost model; learned:100:20 whether by its short rollouts.
 
@@ -36,27 +39,32 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "Tools"))
 from search_nets import sign_test, load
 
-AGENT = ("agent", 0, 0)
+AGENT = ("agent", 0, 0, 0)
 
 
 MODEL_FILES = {}   # the model files of the variants other than "learned" and "exact", by name
 
 
 def parse(v):
-    model, sims, horizon = v.rsplit(":", 2)
+    batch = 1
+    parts = v.split(":")
+    if len(parts) == 4:
+        model, sims, horizon, batch = parts
+    else:
+        model, sims, horizon = parts
     if model.endswith(".npz"):
         name_ = os.path.splitext(os.path.basename(model))[0]
         MODEL_FILES[name_] = model
         model = name_
     assert model in ("learned", "exact") or model in MODEL_FILES, f"unknown ghost model {model}"
-    return (model, int(sims), int(horizon))
+    return (model, int(sims), int(horizon), int(batch))
 
 
 def name(key):
     if key == AGENT:
         return "agent alone"
-    model, sims, horizon = key
-    return f"{model} {sims} sims h{horizon}"
+    model, sims, horizon, batch = key
+    return f"{model} {sims} sims h{horizon}" + (f" b{batch}" if batch > 1 else "")
 
 
 def key_of(r):
@@ -64,7 +72,8 @@ def key_of(r):
     files of Tools/search_nets.py no sims (100).'''
     if r["config"] == "agent":
         return AGENT
-    return (r.get("model") or "learned", r.get("sims") or 100, r.get("horizon") or 10)
+    return (r.get("model") or "learned", r.get("sims") or 100, r.get("horizon") or 10,
+            r.get("batch_size") or 1)
 
 
 def records(net, paths):
@@ -196,11 +205,11 @@ def main():
     have = {k: set(v) for k, v in records(net, [a.out]).items()}   # a run started again skips them
 
     def play(key, firsts):
-        model, sims, horizon = key
+        model, sims, horizon, batch = key
         player = CppPlayer(agent, ghost_model=None if key == AGENT else
                            ("exact" if model == "exact" else "learned"),
                            ghost_model_file=MODEL_FILES.get(model, a.ghost_model),
-                           sims=sims or 100, horizon=horizon or 10,
+                           sims=sims or 100, horizon=horizon or 10, batch=batch or 1,
                            lanes=10 * len(firsts), threads=a.threads, device=device)
         t = time.time()
         recs = player.play([range(k, min(k + 10, a.games)) for k in firsts], a.seed)
@@ -208,7 +217,8 @@ def main():
             for r in recs:
                 f.write(json.dumps({"net": net, "config": "agent" if key == AGENT else "search",
                                     "model": None if key == AGENT else model, "sims": sims,
-                                    "horizon": horizon, "batch": (r["game"] - 1) // 10 * 10,
+                                    "horizon": horizon, "batch_size": batch,
+                                    "batch": (r["game"] - 1) // 10 * 10,
                                     "seed": r["seed"], "won": bool(not r["lost"] and not r["aborted"]),
                                     "searches": r["searches"], "changed": r["changed"]}) + "\n")
                 have.setdefault(key, set()).add(r["seed"])

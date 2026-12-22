@@ -1411,6 +1411,24 @@ Against the network alone: +6.2 points with 10 simulations (p = 0.0003), +8.2 wi
 +9.2 with 100. 25 simulations keep about nine tenths of the search's gain, 10 about two thirds. A
 search runs at about 200 of a game's 250 to 300 moves (when a ghost is near).
 
+Faster: the engine can run a search's simulations in waves (`batch`, as `pacman_mcts.MCTS`): the
+simulations of a wave descend together, kept apart by virtual losses, and their positions are
+evaluated in one call of the network, which on a CPU costs much less per position than one call
+each; LibTorch can also spread a call over several cores. `Tools/search_timing.py`, one game, the
+network on this container's CPU (first 120 moves, 90 searches):
+
+| Time per search | 1 core | 2 cores |
+|---|---|---|
+| 25 simulations, one at a time | 271 ms | 239 ms |
+| 25 simulations, waves of 5 | 172 ms | 129 ms |
+| 25 simulations, one wave of 25 | 128 ms | 77 ms |
+| 10 simulations, one at a time | 114 ms | |
+| 10 simulations, one wave of 10 | 59 ms | 38 to 43 ms |
+
+With 2 cores, the search of 25 simulations in one wave takes 77 ms, under a tenth of a second. But
+simulations that do not see each other's results make a different search; whether it wins as many
+games is the next measurement (`Tools/search_sims_kaggle.ipynb`).
+
 **Pincers.** How is Pacman caught? `Tools/trap_analysis.py` lets run 20 play 500 games alone (seeds
 70001 on) and classifies every position by the ghosts within 6 moves of Pacman: *chased* if at
 least one of his moves leads away from all of them, *pincer* if every move brings him nearer to a
@@ -1848,8 +1866,8 @@ model. Its error is mostly at crossings where a chasing ghost has two equally sh
 routes learnt from watched games remove three quarters of it (`ghost_model_v3.npz`). The fair
 search with them won 78.6% of 2000 games (+3.5 points, p = 0.007). A search of 25 simulations keeps
 about nine tenths of the gain (76.7% on 1300 games) at 0.25 s per search on one CPU core, 10
-simulations two thirds (74.6%) at 0.11 s. Next: make the small search fast enough for real time
-(the network's calls batched over several simulations, several cores), or a teaching round </li>
+simulations two thirds (74.6%) at 0.11 s. In waves (one network call for the simulations of a wave)
+on 2 cores, 25 simulations take 77 ms. Running: does the search in waves win as many games? </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target, lower it when well above) instead of the fixed linear decay (see the course,
 chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with
