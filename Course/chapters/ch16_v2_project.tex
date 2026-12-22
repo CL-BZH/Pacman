@@ -1357,6 +1357,17 @@ find a true difference of $3.1$ points only half the time
 (\cref{prop:app-power}). The direction was predicted before the run and
 the size fits the gap, which makes the result suggestive, not proven.
 
+The earlier run had played the search with the old model on all $2000$
+games, so the search with routes played the other $700$ ($1.7$ hours on
+the same GPU). On these $700$ games alone, a set that played no part in
+the decision to look further, the routes won $80.4\%$ against $75.4\%$:
+$137$ games won only with them, $102$ only without ($p = 0.028$), $+5.0$
+points ($95\%$ interval: $+0.7$ to $+9.3$). On all $2000$ games: $78.6\%$
+against $75.0\%$, $371$ against $300$ ($p = 0.007$), $+3.5$ points
+($+1.0$ to $+6.1$), and $+9.8$ points over the network alone. The routes
+are now a measured gain: the fair search with them is the best player of
+the project, and the natural teacher of a next round.
+
 \begin{remark}{Lesson: a GPU and a CPU play different games}%
   {lesson-device}
   Run~20 alone was evaluated twice on the same $2000$ seeds: on a CPU
@@ -1404,7 +1415,7 @@ and 20, their last three):
     agent with the MCTS, ghosts estimated (fair, $60$ games) & no gain \\
     agent with the MCTS, ghost model learnt (fair, $310$ to $2000$
       games) & $73$--$76\%$ \\
-    agent with the MCTS, ghost model learnt with routes (fair) & $78\%$ \\
+    agent with the MCTS, ghost model learnt with routes (fair) & $79\%$ \\
     \bottomrule
   \end{tabular}
 \end{center}
