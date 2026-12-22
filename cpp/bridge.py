@@ -33,8 +33,18 @@ def make_board(pc, env):
 
 def make_ghost_model(pc, model):
     '''The C++ copy of a learnt ghost model (ghost_model.GhostModel).'''
-    return pc.GhostModel(model.W.shape[0], model.W.shape[1], [float(x) for x in model.W.reshape(-1)],
-                         [float(x) for x in model.A.reshape(-1)])
+    m = pc.GhostModel(model.W.shape[0], model.W.shape[1], [float(x) for x in model.W.reshape(-1)],
+                      [float(x) for x in model.A.reshape(-1)])
+    if model.routes:
+        G = max(model.routes) + 1
+        modes, betas, rows = [0] * G, [0.] * G, []
+        for g, (mode, beta, table) in model.routes.items():
+            modes[g], betas[g] = mode, beta
+            for (pos, target), counts in table.items():
+                for c, n in counts.items():
+                    rows.append([g, *pos, *target, *c, n])
+        m.set_routes(modes, betas, rows)
+    return m
 
 
 def make_config(pc, env):

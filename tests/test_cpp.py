@@ -179,7 +179,44 @@ def test_ghost_model(pc):
         assert model.probs(X1, ctx).tobytes() == np.array(cmodel.probs(X1, ctx)).tobytes()
 
 
-def test_simulations_with_ghost_model(pc):
+def test_ghost_model_routes(pc):
+    '''The routes of a model that has some (ghost_model_v3.npz): the adjusted probabilities.'''
+    import ghost_model as gm
+    from pacman_training import GAMES
+    from pacman_env import PacmanEnvironment
+    from cpp import bridge
+    path = os.path.join(REPO, "Trainings/ghost_model_v3.npz")
+    if not os.path.exists(path):
+        pytest.skip("no model with routes")
+    env = PacmanEnvironment(GAMES["v2"])
+    model = gm.GhostModel.load(path)
+    assert model.routes
+    cmodel = bridge.make_ghost_model(pc, model)
+    board = bridge.make_board(pc, env)
+    rs = np.random.RandomState(1)
+    changed = 0
+    for g, (mode, beta, table) in model.routes.items():
+        keys = sorted(table)
+        for i in rs.choice(len(keys), size=min(500, len(keys)), replace=False):
+            pos, target = keys[i]
+            near = gm.neighbour_cells(env, target)
+            other = near[rs.randint(len(near))]
+            sit = (target, other, False, False) if mode == 1 else (other, target, False, False)
+            heading = [None, "E", "N", "W", "S"][rs.randint(5)]
+            cells, X = gm.features(env, pos, heading, sit)
+            p0 = model.probs(X, gm.context(g, sit))
+            p1 = model.adjust(env, g, pos, sit, cells, p0)
+            p2 = cmodel.adjust(board, g, pos, sit, cells, list(p0))
+            assert np.asarray(p1, dtype=np.float64).tobytes() == np.array(p2).tobytes()
+            changed += not np.array_equal(p0, p1)
+            # with power, the routes are not used
+            sp = (sit[0], sit[1], True, False)
+            assert cmodel.adjust(board, g, pos, sp, cells, list(p0)) == list(p0)
+    assert changed > 50
+
+
+@pytest.mark.parametrize("model_file", ["ghost_model_v2.npz", "ghost_model_v3.npz"])
+def test_simulations_with_ghost_model(pc, model_file):
     '''Copies of real games whose ghosts move by the learnt model (the fair search's simulations).'''
     import contextlib, io
     import pacman_play as pp, ghost_model as gm
@@ -192,7 +229,10 @@ def test_simulations_with_ghost_model(pc):
         agent = A2C_PacmanAgent([env], n_frames=2)
         agent.load(os.path.join(REPO, "Trainings/A2C/PPO_v2/pacman_a2c_teacher.pth"))
     on_cpu(agent)
-    model = gm.GhostModel.load(os.path.join(REPO, "Trainings/ghost_model_v2.npz"))
+    path = os.path.join(REPO, "Trainings", model_file)
+    if not os.path.exists(path):
+        pytest.skip(f"no {model_file}")
+    model = gm.GhostModel.load(path)
     cmodel = bridge.make_ghost_model(pc, model)
     moves = 0
     for seed in range(10):
@@ -265,8 +305,9 @@ def _agent(game, ckpt):
     return env, agent
 
 
-@pytest.mark.parametrize("kind", ["exact", "learned"])
-def test_search(pc, kind):
+@pytest.mark.parametrize("kind,model_file", [("exact", None), ("learned", "ghost_model_v2.npz"),
+                                              ("learned", "ghost_model_v3.npz")])
+def test_search(pc, kind, model_file):
     '''The search in C++ gives the statistics of MCTS.search (visits, Q, priors), bit for bit.'''
     import torch
     import pacman_play as pp
@@ -274,7 +315,9 @@ def test_search(pc, kind):
     from cpp import bridge
     env, agent = _agent("v2", "Trainings/A2C/PPO_v2/pacman_a2c_teacher.pth")
     cnet = pc.Network({k: v.detach() for k, v in agent.A2C.a2c_net.state_dict().items()}, "cpu")
-    mf = os.path.join(REPO, "Trainings/ghost_model_v2.npz")
+    mf = os.path.join(REPO, "Trainings", model_file) if model_file else None
+    if mf and not os.path.exists(mf):
+        pytest.skip(f"no {model_file}")
     mcts = MCTS(agent, n_simulations=30, ghost_model=kind, ghost_model_file=mf if kind == "learned" else None)
     cmodel = bridge.make_ghost_model(pc, mcts.learned) if kind == "learned" else None
     cfg = pc.SearchConfig()

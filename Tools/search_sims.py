@@ -1,9 +1,10 @@
 '''
 What limits the fair search? One network, the same games, several variants of the search (the
 C++ engine). A variant is MODEL:SIMS:HORIZON:
-    MODEL    learned (the ghost model learnt from watched games, --ghost-model: the fair search)
-             or exact (the ghosts' own rules: not a fair player, a measurement of what a perfect
-             ghost model would bring);
+    MODEL    learned (the ghost model learnt from watched games, --ghost-model: the fair search),
+             another learnt model's .npz file (named by its file name without .npz in the
+             results), or exact (the ghosts' own rules: not a fair player, a measurement of what
+             a perfect ghost model would bring);
     SIMS     the simulations per search;
     HORIZON  the moves of each rollout before the network's value ends it.
 Examples: learned:400:10 against learned:100:10 asks whether the search is limited by its budget;
@@ -38,9 +39,16 @@ from search_nets import sign_test, load
 AGENT = ("agent", 0, 0)
 
 
+MODEL_FILES = {}   # the model files of the variants other than "learned" and "exact", by name
+
+
 def parse(v):
-    model, sims, horizon = v.split(":")
-    assert model in ("learned", "exact"), f"unknown ghost model {model}"
+    model, sims, horizon = v.rsplit(":", 2)
+    if model.endswith(".npz"):
+        name_ = os.path.splitext(os.path.basename(model))[0]
+        MODEL_FILES[name_] = model
+        model = name_
+    assert model in ("learned", "exact") or model in MODEL_FILES, f"unknown ghost model {model}"
     return (model, int(sims), int(horizon))
 
 
@@ -185,8 +193,10 @@ def main():
 
     def play(key, firsts):
         model, sims, horizon = key
-        player = CppPlayer(agent, ghost_model=None if key == AGENT else model,
-                           ghost_model_file=a.ghost_model, sims=sims or 100, horizon=horizon or 10,
+        player = CppPlayer(agent, ghost_model=None if key == AGENT else
+                           ("exact" if model == "exact" else "learned"),
+                           ghost_model_file=MODEL_FILES.get(model, a.ghost_model),
+                           sims=sims or 100, horizon=horizon or 10,
                            lanes=10 * len(firsts), threads=a.threads, device=device)
         t = time.time()
         recs = player.play([range(k, min(k + 10, a.games)) for k in firsts], a.seed)

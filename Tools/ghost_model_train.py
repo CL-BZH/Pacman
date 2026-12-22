@@ -8,6 +8,13 @@ Learn a model of the ghosts from watched games (see ghost_model.py).
         log-likelihood of the observed moves per ghost, against a uniform choice.
     show MODEL.npz
         The mixture weights and the coefficients of each context.
+    routes CHECKPOINT MODEL.npz OUT.npz [--games N --seed S --workers W --frames F --valid 0.2
+            --data routes.pkl]
+        Learn the routes of the chasing ghosts (see ghost_model.py): the agent plays N games, every
+        ghost move is recorded (kept in --data, which a second run reuses); for each ghost, the
+        table keyed by Pacman's cell before his move, or after it, or none, and its pseudo-count,
+        are chosen by the log-likelihood of the held-out games; the tables are then counted on all
+        the games and saved with the model of MODEL.npz in OUT.npz.
 
 e.g. (from the repository's root):
     python3 Tools/ghost_model_train.py record Trainings/A2C/PPO_v2/pacman_a2c_100M.pth ghosts.npz --games 1000
@@ -105,6 +112,98 @@ def show(a):
             print(f"    {model.W[c, k]}")
 
 
+def play_moves(game):
+    env, agent = _ctx
+    return game, gm.record_moves(env, agent, game)
+
+
+def route_tables(records, mode, ghost_id, dist):
+    '''{(cell, Pacman's cell): {next cell: count}} of the ghost's moves among the shortening ones.'''
+    table = {}
+    for g, pos, heading, sit, moved in records:
+        if g != ghost_id or sit[2] or sit[3]:
+            continue
+        target = sit[0] if mode == 1 else sit[1]
+        d0 = dist[pos][target]
+        if dist[moved][target] >= d0 or moved == pos:
+            continue
+        counts = table.setdefault((pos, target), {})
+        counts[moved] = counts.get(moved, 0) + 1
+    return table
+
+
+def routes(a):
+    import pickle, math
+    from pacman_training import GAMES
+    from pacman_env import PacmanEnvironment
+    if a.data and os.path.exists(a.data):
+        games = pickle.load(open(a.data, "rb"))
+        print(f"{sum(len(r) for r in games.values())} ghost moves of {len(games)} games read from {a.data}")
+    else:
+        ctx = multiprocessing.get_context("spawn")
+        games = {}
+        with ctx.Pool(a.workers, initializer=init, initargs=(a.checkpoint, a.frames)) as pool:
+            for k, (game, recs) in enumerate(pool.imap(play_moves, range(a.seed, a.seed + a.games))):
+                games[game] = recs
+                if (k + 1) % 100 == 0:
+                    print(f"{k + 1} games, {sum(len(r) for r in games.values())} ghost moves", flush=True)
+        if a.data:
+            pickle.dump(games, open(a.data, "wb"))
+    order = sorted(games)
+    cut = int(len(order) * (1 - a.valid))
+    train = [r for g in order[:cut] for r in games[g]]
+    valid = [r for g in order[cut:] for r in games[g]]
+    env = PacmanEnvironment(GAMES["v2"])
+    dist = gm.distances(env)
+    base = gm.GhostModel.load(a.model)
+    n_ghosts = GAMES["v2"].n_ghosts
+    print(f"{len(train)} moves for counting, {len(valid)} held out")
+
+    def gain(model, ghost_id):
+        '''Held-out log-likelihood of the ghost's moves, with the model's routes minus without.'''
+        total, n = 0., 0
+        for g, pos, heading, sit, moved in valid:
+            if g != ghost_id:
+                continue
+            n += 1
+            if sit[2] or sit[3]:
+                continue
+            cells, X = gm.features(env, pos, heading, sit)
+            p0 = base.probs(X, gm.context(g, sit))
+            p1 = model.adjust(env, g, pos, sit, cells, p0)
+            k = cells.index(moved) if moved in cells else None
+            if k is not None and p1[k] != p0[k]:
+                total += math.log(p1[k]) - math.log(p0[k])
+        return total, n
+
+    chosen = {}
+    for ghost_id in range(n_ghosts):
+        best = (0., 0, 0.)
+        for mode in (1, 2):
+            table = route_tables(train, mode, ghost_id, dist)
+            for beta in (0.25, 0.5, 1., 2., 4., 8.):
+                model = gm.GhostModel(base.W, base.A, {ghost_id: (mode, beta, table)})
+                g, n = gain(model, ghost_id)
+                print(f"ghost {ghost_id}, Pacman's cell {'before' if mode == 1 else 'after'} his move, "
+                      f"beta {beta:4}: {len(table)} keys, held-out log-likelihood {g:+.1f} "
+                      f"({g / max(n, 1):+.4f} per move of the ghost)", flush=True)
+                if g > best[0]:
+                    best = (g, mode, beta)
+        if best[1]:
+            chosen[ghost_id] = best[1:]
+            print(f"ghost {ghost_id}: routes keyed by Pacman's cell "
+                  f"{'before' if best[1] == 1 else 'after'} his move, beta {best[2]}")
+        else:
+            print(f"ghost {ghost_id}: no routes (they do not help on the held-out games)")
+    everything = train + valid
+    model = gm.GhostModel(base.W, base.A,
+                          {g: (mode, beta, route_tables(everything, mode, g, dist))
+                           for g, (mode, beta) in chosen.items()})
+    model.save(a.out)
+    print(f"Model with routes for ghosts {sorted(chosen)} saved to {a.out} "
+          f"({sum(len(t) for _, _, t in model.routes.values())} keys)")
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -124,5 +223,15 @@ if __name__ == "__main__":
     f.add_argument("--seed", type=int, default=0)
     s = sub.add_parser("show")
     s.add_argument("model")
+    t = sub.add_parser("routes")
+    t.add_argument("checkpoint")
+    t.add_argument("model")
+    t.add_argument("out")
+    t.add_argument("--games", type=int, default=2000)
+    t.add_argument("--seed", type=int, default=50001, help="seed of the first game")
+    t.add_argument("--workers", type=int, default=os.cpu_count())
+    t.add_argument("--frames", type=int, default=2)
+    t.add_argument("--valid", type=float, default=0.2, help="fraction of the games held out")
+    t.add_argument("--data", default=None, help="file of the recorded moves (pickle), reused if present")
     a = p.parse_args()
-    {"record": record, "fit": fit, "show": show}[a.cmd](a)
+    {"record": record, "fit": fit, "show": show, "routes": routes}[a.cmd](a)

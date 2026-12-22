@@ -110,6 +110,13 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
             for (py::ssize_t n = 0; n < X.shape(0); ++n)
                 for (int f = 0; f < kFeatures; ++f) rows[n][f] = X.at(n, f);
             return gm.probs(rows, ctx);
+        })
+        .def("set_routes", &GhostModel::set_routes, py::arg("modes"), py::arg("betas"), py::arg("rows"))
+        .def("adjust", [](const GhostModel& gm, std::shared_ptr<Board> b, int ghost_id, py::tuple pos,
+                          py::tuple sit, py::list cells, std::vector<double> p) {
+            Situation s{to_cell(sit[0]), to_cell(sit[1]), sit[2].cast<bool>(), sit[3].cast<bool>()};
+            gm.adjust(*b, ghost_id, to_cell(pos), s, to_cells(cells), p);
+            return p;
         });
 
     py::class_<Network, std::shared_ptr<Network>>(m, "Network")

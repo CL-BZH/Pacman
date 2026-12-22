@@ -97,4 +97,50 @@ std::vector<double> GhostModel::probs(const std::vector<std::array<float, kFeatu
     return out;
 }
 
+void GhostModel::set_routes(const std::vector<int>& modes, const std::vector<double>& betas,
+                            const std::vector<std::array<std::int64_t, 8>>& rows) {
+    if (modes.size() != betas.size()) throw std::invalid_argument("set_routes: modes and betas differ in size");
+    routes_.assign(modes.size(), Routes{});
+    for (std::size_t g = 0; g < modes.size(); ++g) {
+        routes_[g].mode = modes[g];
+        routes_[g].beta = betas[g];
+    }
+    for (const auto& r : rows) {
+        if (r[0] < 0 || r[0] >= static_cast<std::int64_t>(routes_.size()) || !routes_[r[0]].mode) continue;
+        const Cell pos{static_cast<int>(r[1]), static_cast<int>(r[2])};
+        const Cell target{static_cast<int>(r[3]), static_cast<int>(r[4])};
+        routes_[r[0]].table[route_key(pos, target)].push_back(
+            {Cell{static_cast<int>(r[5]), static_cast<int>(r[6])}, r[7]});
+    }
+}
+
+void GhostModel::adjust(const Board& board, int ghost_id, Cell pos, const Situation& sit,
+                        const std::vector<Cell>& cells, std::vector<double>& p) const {
+    if (ghost_id < 0 || ghost_id >= static_cast<int>(routes_.size())) return;
+    const Routes& r = routes_[ghost_id];
+    if (!r.mode || sit.power_before || sit.power_after) return;
+    const Cell target = r.mode == 1 ? sit.before : sit.after;
+    const auto it = r.table.find(route_key(pos, target));
+    if (it == r.table.end()) return;
+    auto count = [&](Cell c) -> std::int64_t {
+        for (const auto& e : it->second)
+            if (e.first == c) return e.second;
+        return 0;
+    };
+    const int d0 = board.dist(pos.r, pos.c, target.r, target.c);
+    std::vector<std::size_t> shorter;
+    for (std::size_t k = 0; k < cells.size(); ++k)
+        if (board.dist(cells[k].r, cells[k].c, target.r, target.c) < d0) shorter.push_back(k);
+    if (shorter.size() < 2) return;
+    std::int64_t N = 0;
+    for (std::size_t k : shorter) N += count(cells[k]);
+    if (N == 0) return;
+    double M = 0.;
+    for (std::size_t k : shorter) M += p[k];
+    if (M <= 0.) return;
+    for (std::size_t k : shorter)
+        p[k] = M * (static_cast<double>(count(cells[k])) + r.beta * (p[k] / M)) /
+               (static_cast<double>(N) + r.beta);
+}
+
 }  // namespace pacman

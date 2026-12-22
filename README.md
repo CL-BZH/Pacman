@@ -1331,6 +1331,29 @@ against 257, p = 0.007. The learnt model already captures 97% of the predictable
 the ghosts' moves; the remaining 3% probably falls on the moments that decide games (not tested
 yet). Longer rollouts cost 1.8 times the time (10.7 s per game against 5.9) for nothing measurable.
 
+**Where the ghost model goes wrong.** `Tools/ghost_errors.py` lets run 20 play 200 games (seeds
+30001 on) and, at every ghost move, compares the learnt model's distribution of the ghost's next
+cell with the true one (the ghosts' rules written out exactly): the KL divergence, the
+log-likelihood the model loses on that move (reports in `Trainings/ghost_errors_v2.txt` and
+`_v3.txt`). The error is not where I guessed (near Pacman: within 3 cells the model captures 99.7%):
+83% of it comes from 3% of the moves, the crossings where a chasing ghost (0 or 1) has two moves
+that both shorten its maze distance to Pacman. The real ghost follows its A* path, so it always
+takes the same one for the same two cells; the model, whose features cannot tell the two apart,
+splits about evenly (47% of the predictable log-likelihood captured there, the right cell
+preferred 59% of the time).
+
+A watcher can learn these routes: `Tools/ghost_model_train.py routes` lets run 20 play 2000 games
+(seeds 50001 on) and counts, for each ghost, its cell and Pacman's cell, the moves it takes among
+the shortening ones; at such a crossing, the model's probability of the shortening moves is then
+shared as the counts say (smoothed towards the model). Which of Pacman's cells to key on (before or
+after his move), the smoothing, and which ghosts get routes are chosen on held-out games: the data
+chose Pacman's cell before his move for ghost 0 (which moves before him), after it for ghost 1, and
+no routes for ghost 2 (whose chase is random). The result, `Trainings/ghost_model_v3.npz`, captures
+99.1% of the predictable log-likelihood instead of 96.8% (mean KL 0.0030 nats per move instead of
+0.0114), 94% at the crossings, where it now prefers the right cell 98% of the time. The C++ engine
+uses the routes too (the same bits as the Python model, `tests/test_cpp.py`). Running: does the fair
+search win more with it, on the same 1300 games (`Tools/search_sims_kaggle.ipynb`)?
+
 **A GPU and a CPU play different games.** Run 20 alone had been evaluated on a CPU on the same
 seeds: it won 71.7% of these 2000 games there, 68.8% on the Kaggle GPU, and 804 of the 2000 games
 ended differently, about as many as two independent sets of games would (840 for an agent winning
@@ -1739,7 +1762,9 @@ search, or the search itself at play time. 400 simulations instead of 100 did no
 measurably stronger (+1.0 point on 1300 games, at most about 4): the limit is in the search itself
 (ghost model, open-loop tree or short rollouts), not in its budget; nor did rollouts of 20 moves.
 The ghosts' real rules in the search added 3.8 points (p = 0.026): the limit is the learnt ghost
-model. Next: find where its predictions go wrong, then improve it </li>
+model. Its error is mostly at crossings where a chasing ghost has two equally short moves; the
+routes learnt from watched games remove three quarters of it (`ghost_model_v3.npz`). Running: the
+fair search with this model on the same 1300 games </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target, lower it when well above) instead of the fixed linear decay (see the course,
 chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with

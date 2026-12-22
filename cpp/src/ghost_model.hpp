@@ -4,6 +4,9 @@
 #pragma once
 #include <array>
 #include <cmath>
+#include <cstdint>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "board.hpp"
@@ -36,13 +39,34 @@ public:
     // The probabilities of the rows of X in context ctx (ghost_model.GhostModel.probs).
     std::vector<double> probs(const std::vector<std::array<float, kFeatures>>& X, int ctx) const;
 
+    // The routes of the chasing ghosts (ghost_model.GhostModel.routes): for each ghost id, the mode
+    // (0: none, 1: keyed by Pacman's cell before his move, 2: after it) and the pseudo-count beta;
+    // rows (ghost, cell r, c, Pacman's cell r, c, next cell r, c, count), as the .npz.
+    void set_routes(const std::vector<int>& modes, const std::vector<double>& betas,
+                    const std::vector<std::array<std::int64_t, 8>>& rows);
+
+    // The probabilities p of the candidate cells with the ghost's routes
+    // (ghost_model.GhostModel.adjust): the same arithmetic in the same order.
+    void adjust(const Board& board, int ghost_id, Cell pos, const Situation& sit,
+                const std::vector<Cell>& cells, std::vector<double>& p) const;
+
     static int context(int ghost_id, const Situation& s) {
         return 4 * ghost_id + 2 * static_cast<int>(s.power_before) + static_cast<int>(s.power_after);
     }
 
 private:
+    struct Routes {
+        int mode = 0;
+        double beta = 0.;
+        std::unordered_map<std::uint32_t, std::vector<std::pair<Cell, std::int64_t>>> table;
+    };
+    static std::uint32_t route_key(Cell pos, Cell target) {
+        return ((static_cast<std::uint32_t>(pos.r) * 256u + static_cast<std::uint32_t>(pos.c)) * 256u +
+                static_cast<std::uint32_t>(target.r)) * 256u + static_cast<std::uint32_t>(target.c);
+    }
     int contexts_, k_;
     std::vector<double> W_, A_;
+    std::vector<Routes> routes_;   // by ghost id (empty: no routes)
 };
 
 }  // namespace pacman

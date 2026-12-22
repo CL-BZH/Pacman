@@ -188,7 +188,8 @@ void Game::model_move(Ghost& g) {
     std::vector<Cell> cells;
     std::vector<std::array<float, kFeatures>> X;
     model_->features(*board_, g.pos, g.heading, sit_, cells, X);
-    const std::vector<double> p = model_->probs(X, GhostModel::context(g.id, sit_));
+    std::vector<double> p = model_->probs(X, GhostModel::context(g.id, sit_));
+    model_->adjust(*board_, g.id, g.pos, sit_, cells, p);
     std::vector<double> cum(p.size());
     double total = 0.;
     for (std::size_t k = 0; k < p.size(); ++k) cum[k] = (total += p[k]);

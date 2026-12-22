@@ -38,6 +38,16 @@ model is told none of the weights, nor which feature matters for which ghost.
 Not modelled (left to the game's code in the simulations, as for the "estimated" model): when a
 ghost leaves the house and where an eaten ghost comes back.
 
+Routes (optional, learnt by Tools/ghost_model_train.py routes): a chasing ghost at a crossing often
+has two moves that both shorten its maze distance to Pacman, and the features above cannot tell
+which it takes; but a ghost that always takes the same route between two cells shows it to whoever
+watches. For the ghosts given routes, a table counts, for each (ghost, its cell, Pacman's cell
+before or after his move, whichever the data showed to matter), the moves watched among the
+shortening ones; when Pacman has no power, the model's probability of the shortening moves is then
+shared among them as the counts say, smoothed towards the model:
+    p'(c) = M (n_c + beta p(c) / M) / (N + beta),   M = sum of p over the shortening moves,
+N the number of watched moves at that key, beta a pseudo-count chosen on held-out games.
+
 The parameters are saved in a .npz file; predicting uses numpy only (fast enough for the search,
 with a cache of the distributions); fitting uses torch.
 
@@ -108,8 +118,11 @@ def features(env, pos, heading, sit):
 class GhostModel:
     '''The fitted model: weights W (contexts, K, features) and mixture logits A (contexts, K).'''
 
-    def __init__(self, W, A):
+    def __init__(self, W, A, routes=None):
         self.W, self.A = np.asarray(W, dtype=np.float64), np.asarray(A, dtype=np.float64)
+        # routes: {ghost id: (mode, beta, {(cell, Pacman's cell): {next cell: count}})}, mode 1:
+        # Pacman's cell before his move, 2: after it (see the module's docstring)
+        self.routes = routes or {}
         self._cache = {}
 
     @classmethod
@@ -117,10 +130,63 @@ class GhostModel:
         data = np.load(filename)
         if tuple(data["features"]) != FEATURES:
             raise ValueError(f"{filename}: the model was fitted with other features")
-        return cls(data["W"], data["A"])
+        routes = {}
+        if "route_modes" in data:
+            for gid, (mode, beta) in enumerate(zip(data["route_modes"], data["route_betas"])):
+                if mode:
+                    routes[gid] = (int(mode), float(beta), {})
+            for g, pr, pc, tr, tc, cr, cc, n in data["route_rows"].tolist():
+                if g in routes:
+                    routes[g][2].setdefault(((pr, pc), (tr, tc)), {})[(cr, cc)] = n
+        return cls(data["W"], data["A"], routes)
 
     def save(self, filename):
-        np.savez(filename, W=self.W, A=self.A, features=np.array(FEATURES))
+        extra = {}
+        if self.routes:
+            G = max(self.routes) + 1
+            modes, betas = np.zeros(G, dtype=np.int64), np.zeros(G)
+            rows = []
+            for g, (mode, beta, table) in sorted(self.routes.items()):
+                modes[g], betas[g] = mode, beta
+                for (pos, target), counts in sorted(table.items()):
+                    for c, n in sorted(counts.items()):
+                        rows.append((g, *pos, *target, *c, n))
+            extra = dict(route_modes=modes, route_betas=betas,
+                         route_rows=np.array(rows, dtype=np.int64).reshape(-1, 8))
+        np.savez(filename, W=self.W, A=self.A, features=np.array(FEATURES), **extra)
+
+    def adjust(self, env, ghost_id, pos, sit, cells, p):
+        '''
+        The probabilities p of the candidate cells, with the ghost's routes if it has some (see
+        the module's docstring). Plain floats in a fixed order, as probs (and the C++ engine).
+        '''
+        r = self.routes.get(ghost_id)
+        if r is None or sit[2] or sit[3]:
+            return p
+        mode, beta, table = r
+        target = sit[0] if mode == 1 else sit[1]
+        counts = table.get((pos, target))
+        if counts is None:
+            return p
+        dist = distances(env)
+        d0 = dist[pos][target]
+        short = [k for k, c in enumerate(cells) if dist[c][target] < d0]
+        if len(short) < 2:
+            return p
+        N = 0
+        for k in short:
+            N += counts.get(cells[k], 0)
+        if N == 0:
+            return p
+        p = [float(v) for v in p]
+        M = 0.
+        for k in short:
+            M += p[k]
+        if M <= 0.:
+            return np.array(p)
+        for k in short:
+            p[k] = M * (counts.get(cells[k], 0) + beta * (p[k] / M)) / (N + beta)
+        return np.array(p)
 
     def probs(self, X, ctx):
         '''
@@ -171,7 +237,8 @@ class GhostModel:
         out = self._cache.get(key)
         if out is None:
             cells, X = features(env, pos, heading, sit)
-            out = (cells, np.cumsum(self.probs(X, context(ghost_id, sit))))
+            p = self.adjust(env, ghost_id, pos, sit, cells, self.probs(X, context(ghost_id, sit)))
+            out = (cells, np.cumsum(p))
             if len(self._cache) > 500_000:
                 self._cache.clear()
             self._cache[key] = out
@@ -231,6 +298,31 @@ def record_game(env, agent, seed, max_moves=1000):
             obs = tuple(int(c) for c in g.pos)
             if obs in cells:
                 records.append((context(g.id, sit), X, cells.index(obs)))
+    return records
+
+
+def record_moves(env, agent, seed, max_moves=1000):
+    '''
+    As record_game, but the raw observations, for learning routes: list of (ghost id, its cell,
+    its heading, the situation (ghost_model.situation), the cell it moved to).
+    '''
+    import pacman_play as pp
+    state = pp.new_game(agent, seed)
+    records = []
+    n = 0
+    while not env.end and n < max_moves and env.n_ghosts_in_game > 0:
+        n += 1
+        _, action = agent.select_action(state, stockastic=False)
+        sit = situation(env, action)
+        before = {g.id: (tuple(int(c) for c in g.pos), g.heading) for g in env.ghosts}
+        env.step(action)
+        if env.end:
+            break
+        state = agent.observe(0)
+        for g in env.ghosts:
+            if g.id in before:
+                records.append((int(g.id), before[g.id][0], before[g.id][1], sit,
+                                tuple(int(c) for c in g.pos)))
     return records
 
 
