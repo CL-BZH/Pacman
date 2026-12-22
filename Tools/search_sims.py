@@ -165,6 +165,10 @@ def main():
     p.add_argument("--frames", type=int, default=2)
     p.add_argument("--ghost-model", default=os.path.join(ROOT, "Trainings/ghost_model_v2.npz"))
     p.add_argument("--reference", nargs="*", default=[])
+    p.add_argument("--check", choices=["search", "agent"], default="search",
+                   help="what is replayed to check the references: the agent alone and the first "
+                        "variant on the first group (search), or the agent alone only (agent: "
+                        "cheaper, the network's outputs on the device, not the search's code)")
     p.add_argument("--group", type=int, default=26, help="batches of 10 games played at once")
     p.add_argument("--threads", type=int, default=2)
     p.add_argument("--device", default="auto")
@@ -247,7 +251,7 @@ def main():
     groups = [sb[i:i + a.group] for i in range(0, len(sb), a.group)]
     run(AGENT, batches)                  # the agent alone, all the games at once
     if a.reference:
-        if not run(variants[0], groups[0]):
+        if a.check == "search" and not run(variants[0], groups[0]):
             return summary(net, a.out, a.reference, variants)
         ref = records(net, a.reference)
         same, n = check(records(net, [a.out]), ref, variants[0])
