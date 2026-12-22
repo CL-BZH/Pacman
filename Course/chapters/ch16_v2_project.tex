@@ -1269,6 +1269,94 @@ moments that decide a game (a likely reason, not tested yet). The fair
 search's limit is thus in its ghost model, and the measurement to make
 next is where the model's predictions go wrong.
 
+\paragraph{Where the ghost model goes wrong.} The script
+\code{Tools/ghost\_errors.py} lets run~20 play $200$ games alone and, at
+every ghost move, computes two distributions of the ghost's next cell at
+that very moment: the true one $p$, from the ghosts' rules written out
+exactly, and the model's $q$. The log-likelihood that the model loses on
+that move, on average over the true moves, is the Kullback--Leibler
+divergence $\mathrm{KL}(p \,\|\, q) = \sum_c p(c) \ln(p(c) / q(c))$
+(\cref{app:code}); summing it by kind of situation shows where the error
+is. It is not near Pacman, where the model captures $99.7\%$ of the
+predictable log-likelihood within $3$ cells. $83\%$ of the error comes
+from $3\%$ of the moves: the crossings where a chasing ghost (0 or 1) has
+two moves that both shorten its maze distance to Pacman, for example when
+it can go round a block by the top or by the bottom, the two ways being
+equally long. The model's features say only ``this move shortens the
+distance'', true of both moves, so it splits evenly; but the real ghost
+follows the path of an A* search (\cref{ch:pacman}), and A* always takes
+the same way for the same two cells. On these moves the model prefers
+the right cell $59\%$ of the time.
+
+\paragraph{Routes, learnt by watching.} A ghost that always takes the
+same way between two cells shows it to whoever watches. Run~20 played
+$2000$ more games (none of the evaluation games), and for each ghost,
+each of its cells and each cell of Pacman, the moves it took among the
+shortening ones were counted. In the model, at such a crossing, the
+probability $M$ that the model gives to the $m \geq 2$ shortening moves
+is then shared as the counts say, smoothed towards the model:
+\[
+  q'(c) = M \, \frac{n_c + \beta\, q(c) / M}{N + \beta},
+\]
+where $n_c$ is the number of times the move to $c$ was watched there, $N$
+the sum of the $n_c$, and $\beta > 0$ a pseudo-count. With $N = 0$ this
+is $q(c)$; as $N$ grows it tends to the watched frequency $n_c / N$, and
+the $q'(c)$ of the shortening moves still sum to $M$. Three choices were
+made on held-out games, by their log-likelihood: $\beta$, which of
+Pacman's cells to key on (before or after his move), and which ghosts get
+routes. The data chose Pacman's cell before his move for ghost~0, which
+moves before him, after it for ghost~1, and no routes for ghost~2, whose
+chase is random. The new model captures $99.1\%$ of the predictable
+log-likelihood instead of $96.8\%$, and at the crossings it prefers the
+right cell $98\%$ of the time. The C++ engine uses the routes too, with
+the same bits as the Python model.
+
+\paragraph{Pincers.} Why would this matter? The script
+\code{Tools/trap\_analysis.py} classifies each position of $500$ games
+of run~20 alone by the ghosts within $6$ moves of Pacman: in a
+\emph{pincer}, every way out brings Pacman nearer to a ghost, and two
+different ghosts do the blocking (one in front and one behind, in a
+corridor). Pincers are $3.4\%$ of the positions, but $88\%$ of the lost
+games end in one, closed $3$ to $5$ moves before Pacman is caught. The
+way back is mostly blocked by ghost~0, which aims at the cell Pacman is
+leaving and so follows his trail ($92$ of the $134$ games lost in a
+pincer); the way ahead mostly by ghost~2 ($63$) or ghost~1 ($46$).
+Whether the second ghost closes the corridor often depends on which way
+it goes round a block, exactly what the old model left at $50/50$: in
+its simulations, half the ghosts that close the trap went the other way,
+and a trap looked half open (a likely link, not measured directly).
+
+\begin{pacman}{The search with the learnt routes}{search-routes}
+  \begin{center}
+    \begin{tabular}{@{}lc@{}}
+      \toprule
+      Run~20, same $1300$ games, $100$ simulations & won \\
+      \midrule
+      alone & $68.5\%$ \\
+      search, learnt model & $74.8\%$ \\
+      search, learnt model with routes & $77.6\%$ \\
+      search, the ghosts' real rules (not fair) & $78.6\%$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  With routes against without: $234$ games won only by the first, $198$
+  only by the second ($p = 0.092$), $+2.8$ points ($95\%$ interval:
+  $-0.4$ to $+5.9$). The real rules against the routes: $229$ against
+  $216$ ($p = 0.57$), $+1.0$ point ($-2.2$ to $+4.2$). The same time per
+  game ($5.9$ seconds), and the earlier games were again reproduced
+  exactly.
+\end{pacman}
+
+Sixth answer: the routes closed about three quarters of the gap between
+the learnt model and the real rules ($2.8$ of $3.8$ points), and the
+search with routes is now within $1$ point of the search with the real
+rules, the best fair player so far ($+9.2$ points over the network
+alone). But the gain over the old model is not significant by itself
+($p = 0.09$): with $33\%$ of the games ending differently, $1300$ games
+find a true difference of $3.1$ points only half the time
+(\cref{prop:app-power}). The direction was predicted before the run and
+the size fits the gap, which makes the result suggestive, not proven.
+
 \begin{remark}{Lesson: a GPU and a CPU play different games}%
   {lesson-device}
   Run~20 alone was evaluated twice on the same $2000$ seeds: on a CPU
@@ -1316,6 +1404,7 @@ and 20, their last three):
     agent with the MCTS, ghosts estimated (fair, $60$ games) & no gain \\
     agent with the MCTS, ghost model learnt (fair, $310$ to $2000$
       games) & $73$--$76\%$ \\
+    agent with the MCTS, ghost model learnt with routes (fair) & $78\%$ \\
     \bottomrule
   \end{tabular}
 \end{center}

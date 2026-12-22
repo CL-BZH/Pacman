@@ -23,6 +23,7 @@ for the exact numbers and the tests):
 | the agent taught by the search: expert iteration, or PPO pulled towards the fair search's choices (runs 17 and 20) | 67% to 70% |
 | the agent with a search that knows the ghosts' rules (MCTS) | 78% to 82% |
 | the agent with a fair search: a ghost model learned from watched games (100 or 400 simulations) | 73% to 76% |
+| the agent with a fair search, the ghost model with the routes learned from watched games | 78% |
 
 ![plateau](./Media/v2_plateau.png)
 
@@ -52,6 +53,11 @@ What came out of it:
   search is limited by what it models, not by its budget ("Four times more simulations"). Longer
   rollouts did not help either; the ghosts' real rules added about 4 points: the limit is the learnt
   ghost model ("What limits the search").
+* **The ghost model was wrong where it mattered.** 83% of its error was at crossings where a chasing
+  ghost has two equally short ways round a block; the real ghost always takes the same one. Learning
+  these routes by watching raised the fair search from 74.8% to 77.6% (p = 0.09), within 1 point of
+  the real rules. Nearly every loss ends in a pincer, two ghosts closing a corridor from both ends
+  ("Where the ghost model goes wrong", "Pincers").
 * **Measuring is most of the work.** Thousands of games per agent, paired comparisons with exact
   sign tests, several checkpoints per run (two identical runs differ by up to 4 points), and no
   explanation of a difference that the test does not establish. The lessons are listed in
@@ -1351,8 +1357,26 @@ chose Pacman's cell before his move for ghost 0 (which moves before him), after 
 no routes for ghost 2 (whose chase is random). The result, `Trainings/ghost_model_v3.npz`, captures
 99.1% of the predictable log-likelihood instead of 96.8% (mean KL 0.0030 nats per move instead of
 0.0114), 94% at the crossings, where it now prefers the right cell 98% of the time. The C++ engine
-uses the routes too (the same bits as the Python model, `tests/test_cpp.py`). Running: does the fair
-search win more with it, on the same 1300 games (`Tools/search_sims_kaggle.ipynb`)?
+uses the routes too (the same bits as the Python model, `tests/test_cpp.py`).
+
+**The search with the learnt routes.** The same 1300 games, the same Kaggle T4 (2.6 hours, the
+earlier games again reproduced exactly; per-game results in
+`Trainings/A2C/PPO_v2/search_v3_1300.jsonl`):
+
+| Run 20, same 1300 games, 100 simulations | Won |
+|---|---|
+| alone | 68.5% |
+| search, learnt model (`ghost_model_v2`) | 74.8% |
+| search, learnt model with routes (`ghost_model_v3`) | 77.6% |
+| search, the ghosts' real rules (not fair) | 78.6% |
+
+With routes against without: 234 games won only by the first, 198 only by the second, p = 0.092,
++2.8 points (95%: -0.4 to +5.9). The real rules against the routes: 229 against 216, p = 0.57, +1.0
+point (-2.2 to +4.2). The routes closed about three quarters of the gap to the real rules, and the
+search with routes is the best fair player so far (+9.2 points over the network alone), for the same
+time per game. But its gain over the old model is not significant by itself: 1300 games find a true
+difference of 3.1 points only half the time. Suggestive (the direction was predicted, the size fits
+the gap), not proven.
 
 **Pincers.** How is Pacman caught? `Tools/trap_analysis.py` lets run 20 play 500 games alone (seeds
 70001 on) and classifies every position by the ghosts within 6 moves of Pacman: *chased* if at
@@ -1788,8 +1812,9 @@ measurably stronger (+1.0 point on 1300 games, at most about 4): the limit is in
 (ghost model, open-loop tree or short rollouts), not in its budget; nor did rollouts of 20 moves.
 The ghosts' real rules in the search added 3.8 points (p = 0.026): the limit is the learnt ghost
 model. Its error is mostly at crossings where a chasing ghost has two equally short moves; the
-routes learnt from watched games remove three quarters of it (`ghost_model_v3.npz`). Running: the
-fair search with this model on the same 1300 games </li>
+routes learnt from watched games remove three quarters of it (`ghost_model_v3.npz`). The fair
+search with them won 77.6% of the 1300 games (+2.8 points, p = 0.09; the real rules 78.6%). Next:
+confirm on the other 700 games of the reference set, then teach the network with this search </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target, lower it when well above) instead of the fixed linear decay (see the course,
 chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with
