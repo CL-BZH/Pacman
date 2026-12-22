@@ -1427,7 +1427,9 @@ network on this container's CPU (first 120 moves, 90 searches):
 
 With 2 cores, the search of 25 simulations in one wave takes 77 ms, under a tenth of a second. But
 simulations that do not see each other's results make a different search; whether it wins as many
-games is the next measurement (`Tools/search_sims_kaggle.ipynb`).
+games is the next measurement (`Tools/search_sims_kaggle.ipynb` on a GPU, comparing with the GPU
+games above, or `Tools/search_sims_kaggle_cpu.ipynb` on Kaggle's CPU, outside the GPU quota, which
+plays the reference search again since a CPU plays other games than a GPU).
 
 **Pincers.** How is Pacman caught? `Tools/trap_analysis.py` lets run 20 play 500 games alone (seeds
 70001 on) and classifies every position by the ghosts within 6 moves of Pacman: *chased* if at
