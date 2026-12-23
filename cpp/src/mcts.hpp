@@ -33,6 +33,11 @@ struct SearchConfig {
     // all run in one wave, the visits are chosen before any result is known (by the priors and
     // the virtual losses), so only the values carry what the simulations found.
     bool choose_by_value = false;
+    // Each simulation adds one visit to each node of its path (true, the correct count). false
+    // (as pacman_mcts.py's default, to reproduce the earlier results): a node below the root
+    // also gets a visit each time a simulation goes on to one of its children, so that its N is
+    // about twice the simulations through it, and its Q = W / N about half the true one.
+    bool count_once = false;
 };
 
 // The image the agent sees (agent.observation_of): feature_image, (planes, rows-2, columns-2).

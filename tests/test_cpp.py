@@ -305,10 +305,13 @@ def _agent(game, ckpt):
     return env, agent
 
 
-@pytest.mark.parametrize("kind,model_file", [("exact", None), ("learned", "ghost_model_v2.npz"),
-                                              ("learned", "ghost_model_v3.npz")])
-def test_search(pc, kind, model_file):
-    '''The search in C++ gives the statistics of MCTS.search (visits, Q, priors), bit for bit.'''
+@pytest.mark.parametrize("kind,model_file,count_once",
+                         [("exact", None, False), ("learned", "ghost_model_v2.npz", False),
+                          ("learned", "ghost_model_v3.npz", False),
+                          ("learned", "ghost_model_v3.npz", True)])
+def test_search(pc, kind, model_file, count_once):
+    '''The search in C++ gives the statistics of MCTS.search (visits, Q, priors), bit for bit;
+    with count_once, the root's moves get exactly the search's simulations.'''
     import torch
     import pacman_play as pp
     from pacman_mcts import MCTS
@@ -318,10 +321,11 @@ def test_search(pc, kind, model_file):
     mf = os.path.join(REPO, "Trainings", model_file) if model_file else None
     if mf and not os.path.exists(mf):
         pytest.skip(f"no {model_file}")
-    mcts = MCTS(agent, n_simulations=30, ghost_model=kind, ghost_model_file=mf if kind == "learned" else None)
+    mcts = MCTS(agent, n_simulations=30, ghost_model=kind,
+                ghost_model_file=mf if kind == "learned" else None, count_once=count_once)
     cmodel = bridge.make_ghost_model(pc, mcts.learned) if kind == "learned" else None
     cfg = pc.SearchConfig()
-    cfg.n_simulations, cfg.gamma = 30, agent.A2C.gamma
+    cfg.n_simulations, cfg.gamma, cfg.count_once = 30, agent.A2C.gamma, count_once
     n = 0
     state = pp.new_game(agent, 7)
     while not env.end and n < 6:
@@ -331,6 +335,8 @@ def test_search(pc, kind, model_file):
             a = mcts.search(env, agent.frame_stacks[0])
             b = pc.search(cnet, game, frames, cfg, cmodel, agent.A2C.reward_scale, 0)
             assert {m: (v[0], float(v[1]), float(v[2])) for m, v in a.items()} == b
+            if count_once:
+                assert sum(v[0] for v in a.values()) == 30
             n += 1
         env.step(agent.actions[agent.select_action(state)[0]])
         state = agent.observe(0)

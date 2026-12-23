@@ -84,7 +84,7 @@ class Node:
 class MCTS:
     def __init__(self, agent, n_simulations=100, horizon=10, radius=6, c_puct=1.5,
                  value_scale=35., batch=1, virtual_loss=10., ghost_model="exact",
-                 ghost_model_file=None):
+                 ghost_model_file=None, count_once=False):
         '''
         agent: the A2C agent (policy for the priors and the rollouts, value at the leaves).
         n_simulations: simulations per search.
@@ -98,6 +98,12 @@ class MCTS:
             through it, so that the other simulations of the wave try other moves.
         ghost_model: "exact", "estimated" or "learned" (see the module description).
         ghost_model_file: the learned model's file (.npz), for ghost_model="learned".
+        count_once: each simulation adds one visit to each node of its path (True, the correct
+            count). False (the default, kept to reproduce the earlier results): a node below
+            the root also gets a visit each time a simulation goes on from it to one of its
+            children, so that its N counts about twice the simulations through it while its W
+            gets one return per simulation: its mean value Q = W / N is about half the true
+            one, and its children's exploration term is computed with a doubled N.
         '''
         if ghost_model not in ("exact", "estimated", "learned"):
             raise ValueError(f"Unknown ghost model '{ghost_model}'")
@@ -114,6 +120,7 @@ class MCTS:
         self.n_simulations, self.horizon, self.radius = n_simulations, horizon, radius
         self.c_puct, self.value_scale = c_puct, value_scale
         self.batch, self.virtual_loss = batch, virtual_loss
+        self.count_once = count_once
         self.gamma = agent.A2C.gamma
         self.reward_scale = agent.A2C.reward_scale
         self.n_searches = 0
@@ -212,9 +219,10 @@ class MCTS:
                         if s > best_score:
                             best, best_score = m, s
                     child = node.children[best]
-                    child.N += 1                      # virtual loss, removed at the backup
-                    child.W -= self.virtual_loss
-                    node.N += 1
+                    child.N += 1                      # its visit (and the virtual loss's)
+                    child.W -= self.virtual_loss      # virtual loss, removed at the backup
+                    if node is root or not self.count_once:
+                        node.N += 1                   # (the root's own visit)
                     rewards.append(sim.step(self.agent.actions[best]))
                     if not sim.end:
                         fr.append(self.agent.observation_of(sim))

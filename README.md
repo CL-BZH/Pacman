@@ -1906,7 +1906,15 @@ simulations two thirds (74.6%) at 0.11 s. In waves (one network call for the sim
 on 2 cores, 25 simulations take 77 ms, but in one wave the search gains nothing (68.0%): the
 most visited move ignores the results; choosing by mean value instead is far worse (6.0%, the
 winner's curse). The real-time candidate is the search of 10 simulations one at a time (74.6%,
-0.11 s per search on one core) </li>
+0.11 s per search on one core). **Bug found:** every search measured so far counted about two
+visits per simulation for the nodes below the root (one as the move chosen, one more each time a
+simulation went on from them) but added only one return, so their mean values were about half the
+true ones and their children's exploration used doubled visits (the searches in one wave, whose
+simulations all stop at the root's moves, were not affected). The corrected count is
+`count_once=True` (`pacman_mcts.MCTS`, the C++ `SearchConfig`, variants `...:1:f` of
+`Tools/search_sims.py`; the default keeps the old count, to reproduce the earlier results). Next:
+the corrected search with 100, 25 and 10 simulations on the same games
+(`Tools/search_sims_kaggle.ipynb`, or `Tools/search_sims_kaggle_cpu.ipynb` for 25 and 10) </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target, lower it when well above) instead of the fixed linear decay (see the course,
 chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with

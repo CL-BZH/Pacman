@@ -128,7 +128,7 @@ Steps<std::vector<MoveStats>> Search::search(Game real, Frames frames) {
                 }
                 tree[best].N += 1;
                 tree[best].W = tree[best].W - F::py(c.virtual_loss);
-                tree[node].N += 1;
+                if (node == 0 || !c.count_once) tree[node].N += 1;   // (the root's own visit)
                 s.rewards.push_back(s.game.step(tree[best].move));
                 if (!s.game.end) s.frames.push(observation(s.game));
                 node = best;
