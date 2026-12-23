@@ -1422,6 +1422,8 @@ $77$ milliseconds instead of $239$. But do they win as many games?
       $25$ simulations one at a time & $77.4\%$ & $3.9\%$ \\
       $25$ simulations in one wave & $68.0\%$ & $0.6\%$ \\
       $10$ simulations in one wave & $68.5\%$ & $1.3\%$ \\
+      $25$ in one wave, highest mean value & $6.0\%$ & $28.4\%$ \\
+      $10$ in one wave, highest mean value & $50.9\%$ & $22.9\%$ \\
       \bottomrule
     \end{tabular}
   \end{center}
@@ -1429,7 +1431,9 @@ $77$ milliseconds instead of $239$. But do they win as many games?
   search one simulation at a time was played again: $77.4\%$, as on the
   GPU). One wave of $25$ against one simulation at a time: $88$ games
   won only by the first, $149$ only by the second ($p = 9 \times
-  10^{-5}$), $-9.4$ points; against the network alone, $-0.6$ point.
+  10^{-5}$), $-9.4$ points; against the network alone, $-0.6$ point. The
+  last two rows play the move of highest mean value instead of the most
+  visited (a later run on the same games).
 \end{pacman}
 
 In one wave the search gains nothing, and the reason is in the rule that
@@ -1438,11 +1442,22 @@ its path before any result is known, so the visits follow only the
 network's priors, spread by the virtual losses; the most visited move is
 then almost always the network's own move, and the search changes $0.6\%$
 of the moves instead of $3.9\%$. What the simulations found is in the
-moves' mean values $Q$ only. Choosing the move of highest $Q$ would use
-it, at the price of noisier estimates (each move gets only a few
-simulations); that variant is the next measurement. The lesson is
-general: visit counts are a good decision rule only when the visits have
-followed the results.
+moves' mean values $Q$ only. Choosing the move of highest $Q$ uses it,
+at the price of noisier estimates. On the same $650$ games, this rule
+won $6.0\%$ of them with $25$ simulations in one wave and $50.9\%$ with
+$10$: far worse than the network alone. On a position of these games,
+the wave gave $23$ simulations to the network's move (prior $0.94$, mean
+return $48.9$) and one each to two other moves (priors $0.04$ and
+$0.02$, means $49.2$ and $46.3$). From a bad move the rollout, made of
+the network's own moves, recovers within a few moves, so the means of
+good and bad moves differ by less than the noise of one rollout. The
+largest of several noisy estimates is biased upwards (the
+\emph{winner's curse}): the highest mean is mostly that of a move tried
+once and lucky, and the search changed a quarter of the moves, for the
+worse. With $25$ simulations more moves get a single try than with $10$,
+hence the worse result. Two lessons: visit counts are a good decision
+rule only when the visits have followed the results; and a mean of very
+few samples must not be compared with a mean of many.
 
 \begin{remark}{Lesson: a GPU and a CPU play different games}%
   {lesson-device}

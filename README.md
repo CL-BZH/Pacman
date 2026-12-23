@@ -1444,7 +1444,24 @@ visited one. In one wave every simulation chooses its path before any result is 
 follow only the network's priors (spread by the virtual losses), and the most visited move is
 almost always the network's own: the search changes 0.6% of the moves instead of 3.9%. What the
 simulations found is only in the moves' mean values. The engine can now choose the move of highest
-mean value instead (`choose="value"`, variants `...:BATCH:q`); untested yet. On the CPU in parallel
+mean value instead (`choose="value"`, variants `...:BATCH:q`). On the same 650 CPU games (5.7 hours;
+per-game results in `Trainings/A2C/PPO_v2/search_value_cpu_650.jsonl`) this was much worse:
+
+| Run 20, same 650 games (CPU) | Won | Moves changed by the search |
+|---|---|---|
+| alone | 68.6% | |
+| 25 simulations one at a time, most visited | 77.4% | 3.9% |
+| 25 simulations in one wave, highest mean value | 6.0% | 28.4% |
+| 10 simulations in one wave, highest mean value | 50.9% | 22.9% |
+
+The mean values of the moves are too close to tell them apart: from a bad move, the rollout (the
+network's own moves for 10 moves, then its value) recovers, so a move the network gives 0.5% gets
+about the same mean value as the one it gives 99%. On a position from the games, with 25
+simulations in one wave: 23 simulations for the network's move, mean 48.9; 1 each for two other
+moves, means 49.2 and 46.3. The highest mean is then mostly that of a move tried once and lucky (the
+largest of several noisy estimates is biased upwards), and the search changes a quarter of the
+moves for the worse; with 25 simulations, more moves get a single try than with 10, hence the worse
+result. The visits, which the network's priors steer, are what keeps the sequential search sound. On the CPU in parallel
 games, the waves were also slower, not faster (4000 s against 2900 s per group): one wave per game
 makes network calls of thousands of positions.
 
@@ -1887,7 +1904,9 @@ search with them won 78.6% of 2000 games (+3.5 points, p = 0.007). A search of 2
 about nine tenths of the gain (76.7% on 1300 games) at 0.25 s per search on one CPU core, 10
 simulations two thirds (74.6%) at 0.11 s. In waves (one network call for the simulations of a wave)
 on 2 cores, 25 simulations take 77 ms, but in one wave the search gains nothing (68.0%): the
-most visited move ignores the results. Next: one wave choosing by mean value, and waves of 5 </li>
+most visited move ignores the results; choosing by mean value instead is far worse (6.0%, the
+winner's curse). The real-time candidate is the search of 10 simulations one at a time (74.6%,
+0.11 s per search on one core) </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target, lower it when well above) instead of the fixed linear decay (see the course,
 chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with
