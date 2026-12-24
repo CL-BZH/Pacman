@@ -38,6 +38,9 @@ struct SearchConfig {
     // also gets a visit each time a simulation goes on to one of its children, so that its N is
     // about twice the simulations through it, and its Q = W / N about half the true one.
     bool count_once = false;
+    // The value of a move not yet tried: 0 (false, as pacman_mcts.py's default), or the mean return
+    // of the simulations already gone on from the node (true: untried="parent", first-play urgency).
+    bool untried_parent = false;
 };
 
 // The image the agent sees (agent.observation_of): feature_image, (planes, rows-2, columns-2).

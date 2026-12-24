@@ -115,11 +115,22 @@ Steps<std::vector<MoveStats>> Search::search(Game real, Frames frames) {
             int node = 0;
             while (!s.game.end && tree[node].count > 0) {
                 const double sq = std::sqrt(static_cast<double>(tree[node].N + 1));
+                F q0 = F::py(0.);   // the value of a move not yet tried
+                if (c.untried_parent) {
+                    F w = F::py(0.);
+                    int visits = 0;
+                    for (int i = tree[node].first; i < tree[node].first + tree[node].count; ++i)
+                        if (tree[i].N) {
+                            w = w + tree[i].W;
+                            visits += tree[i].N;
+                        }
+                    if (visits) q0 = w / F::py(visits) / F::py(c.value_scale);
+                }
                 int best = -1;
                 F best_score = F::py(-std::numeric_limits<double>::infinity());
                 for (int i = tree[node].first; i < tree[node].first + tree[node].count; ++i) {
                     const Node& ch = tree[i];
-                    const F q = ch.N ? ch.W / F::py(ch.N) / F::py(c.value_scale) : F::py(0.);
+                    const F q = ch.N ? ch.W / F::py(ch.N) / F::py(c.value_scale) : q0;
                     const F sc = q + F::py(c.c_puct) * ch.P * F::py(sq) / F::py(1 + ch.N);
                     if (sc > best_score) {
                         best = i;

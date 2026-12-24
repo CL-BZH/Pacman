@@ -1,12 +1,14 @@
 270 positions of 40 games; moves possible: 3.34 on average
 
-sims  count      moves tried  only one tried  not the network's move  same move, other random numbers
-  10  earlier           1.66             53%                    4.8%                            93.3%
-  10  corrected         1.46             64%                    5.2%                            95.2%
-      the two counts choose the same move: 96.1%
-  25  earlier           2.03             36%                    3.7%                            95.9%
-  25  corrected         1.77             48%                    3.1%                            96.7%
-      the two counts choose the same move: 98.0%
- 100  earlier           2.37             25%                    4.1%                            94.8%
- 100  corrected         2.24             31%                    4.6%                            95.6%
-      the two counts choose the same move: 95.4%
+variant     moves tried  only one tried  not the network's  same move, other       same move as
+                                                      move     random numbers  the first variant
+10:1               1.66             53%               4.8%              93.3%                    
+10:1:f             1.46             64%               5.2%              95.2%               96.1%
+10:1:fp            1.61             55%               3.7%              95.9%               96.5%
+25:1               2.03             36%               3.7%              95.9%                    
+25:1:f             1.77             48%               3.1%              96.7%               98.0%
+25:1:fp            1.96             39%               3.5%              95.9%               96.9%
+100:1              2.37             25%               4.1%              94.8%                    
+100:1:f            2.24             31%               4.6%              95.6%               95.4%
+100:1:fp           2.33             23%               4.3%              95.6%               96.1%
+25:5:fp            1.96             39%               2.0%              98.9%               97.8%

@@ -305,11 +305,14 @@ def _agent(game, ckpt):
     return env, agent
 
 
-@pytest.mark.parametrize("kind,model_file,count_once",
-                         [("exact", None, False), ("learned", "ghost_model_v2.npz", False),
-                          ("learned", "ghost_model_v3.npz", False),
-                          ("learned", "ghost_model_v3.npz", True)])
-def test_search(pc, kind, model_file, count_once):
+@pytest.mark.parametrize("kind,model_file,count_once,untried,batch",
+                         [("exact", None, False, "zero", 1),
+                          ("learned", "ghost_model_v2.npz", False, "zero", 1),
+                          ("learned", "ghost_model_v3.npz", False, "zero", 1),
+                          ("learned", "ghost_model_v3.npz", True, "zero", 1),
+                          ("learned", "ghost_model_v3.npz", True, "parent", 1),
+                          ("learned", "ghost_model_v3.npz", True, "parent", 5)])
+def test_search(pc, kind, model_file, count_once, untried, batch):
     '''The search in C++ gives the statistics of MCTS.search (visits, Q, priors), bit for bit;
     with count_once, the root's moves get exactly the search's simulations.'''
     import torch
@@ -322,10 +325,12 @@ def test_search(pc, kind, model_file, count_once):
     if mf and not os.path.exists(mf):
         pytest.skip(f"no {model_file}")
     mcts = MCTS(agent, n_simulations=30, ghost_model=kind,
-                ghost_model_file=mf if kind == "learned" else None, count_once=count_once)
+                ghost_model_file=mf if kind == "learned" else None, count_once=count_once,
+                untried=untried, batch=batch)
     cmodel = bridge.make_ghost_model(pc, mcts.learned) if kind == "learned" else None
     cfg = pc.SearchConfig()
     cfg.n_simulations, cfg.gamma, cfg.count_once = 30, agent.A2C.gamma, count_once
+    cfg.untried_parent, cfg.batch = untried == "parent", batch
     n = 0
     state = pp.new_game(agent, 7)
     while not env.end and n < 6:

@@ -21,15 +21,17 @@ class CppPlayer:
     def __init__(self, agent, ghost_model=None, ghost_model_file=None, sims=100, horizon=10,
                  batch=1, lanes=32, chunk=None, device="cpu", stochastic=True, max_moves=800,
                  threads=1, label=False, max_seconds=0, progress_seconds=0, choose="visits",
-                 count_once=False):
+                 count_once=False, untried="zero"):
         '''
         agent: the A2C agent (its network and its environment).
         ghost_model: None (the agent alone), "exact" or "learned" (ghost_model_file: its .npz).
         sims, horizon, batch: as pacman_mcts.MCTS. choose: the move played after a search, the
         most visited ("visits", as pacman_mcts) or the one of highest mean value ("value", for
         searches in one wave, whose visits ignore the results). count_once: as pacman_mcts.MCTS
-        (one visit per simulation for each node of its path; False: the earlier count). lanes: games at once. chunk: positions per
-        network call (padded; None: one call per batch of requests). device: of the network.
+        (one visit per simulation for each node of its path; False: the earlier count). untried:
+        as pacman_mcts.MCTS (the value of a move not yet tried, "zero" or "parent"). lanes: games
+        at once. chunk: positions per network call (padded; None: one call per batch of
+        requests). device: of the network.
         threads: CPU threads; each plays its share of the games with lanes / threads lanes and
         makes its own network calls (with a chunk, the games do not depend on it).
         label: the agent plays its own moves and the search labels the positions where it would
@@ -57,6 +59,9 @@ class CppPlayer:
                 raise ValueError(f"choose: 'visits' or 'value', not {choose!r}")
             s.choose_by_value = choose == "value"
             s.count_once = count_once
+            if untried not in ("zero", "parent"):
+                raise ValueError(f"untried: 'zero' or 'parent', not {untried!r}")
+            s.untried_parent = untried == "parent"
             s.gamma = float(agent.A2C.gamma)
             self.search = s
         c = self.pc.PlayConfig()

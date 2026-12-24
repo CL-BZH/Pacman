@@ -207,6 +207,7 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         .def_readwrite("batch", &SearchConfig::batch)
         .def_readwrite("choose_by_value", &SearchConfig::choose_by_value)
         .def_readwrite("count_once", &SearchConfig::count_once)
+        .def_readwrite("untried_parent", &SearchConfig::untried_parent)
         .def_readwrite("c_puct", &SearchConfig::c_puct)
         .def_readwrite("value_scale", &SearchConfig::value_scale)
         .def_readwrite("virtual_loss", &SearchConfig::virtual_loss)

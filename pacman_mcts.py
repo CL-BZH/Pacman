@@ -84,7 +84,7 @@ class Node:
 class MCTS:
     def __init__(self, agent, n_simulations=100, horizon=10, radius=6, c_puct=1.5,
                  value_scale=35., batch=1, virtual_loss=10., ghost_model="exact",
-                 ghost_model_file=None, count_once=False):
+                 ghost_model_file=None, count_once=False, untried="zero"):
         '''
         agent: the A2C agent (policy for the priors and the rollouts, value at the leaves).
         n_simulations: simulations per search.
@@ -104,7 +104,13 @@ class MCTS:
             children, so that its N counts about twice the simulations through it while its W
             gets one return per simulation: its mean value Q = W / N is about half the true
             one, and its children's exploration term is computed with a doubled N.
+        untried: the value Q given to a move not yet tried: "zero" (the default, as in the earlier
+            results; the returns being mostly positive, 0 means worse than the moves tried), or
+            "parent", the mean return of the simulations already gone on from the node (the
+            first-play urgency: until it is tried, a move is worth what its parent is worth).
         '''
+        if untried not in ("zero", "parent"):
+            raise ValueError(f"untried: 'zero' or 'parent', not {untried!r}")
         if ghost_model not in ("exact", "estimated", "learned"):
             raise ValueError(f"Unknown ghost model '{ghost_model}'")
         self.ghost_model = ghost_model
@@ -120,7 +126,7 @@ class MCTS:
         self.n_simulations, self.horizon, self.radius = n_simulations, horizon, radius
         self.c_puct, self.value_scale = c_puct, value_scale
         self.batch, self.virtual_loss = batch, virtual_loss
-        self.count_once = count_once
+        self.count_once, self.untried = count_once, untried
         self.gamma = agent.A2C.gamma
         self.reward_scale = agent.A2C.reward_scale
         self.n_searches = 0
@@ -212,9 +218,17 @@ class MCTS:
                 node, path, rewards = root, [root], []
                 while not sim.end and node.children is not None:
                     sq = math.sqrt(node.N + 1)
+                    q0 = 0.                           # the value of a move not yet tried
+                    if self.untried == "parent":
+                        w, n = 0., 0
+                        for ch in node.children.values():
+                            if ch.N:
+                                w, n = w + ch.W, n + ch.N
+                        if n:
+                            q0 = w / n / self.value_scale
                     best, best_score = None, -float("inf")
                     for m, ch in node.children.items():
-                        q = ch.W / ch.N / self.value_scale if ch.N else 0.
+                        q = ch.W / ch.N / self.value_scale if ch.N else q0
                         s = q + self.c_puct * ch.P * sq / (1 + ch.N)
                         if s > best_score:
                             best, best_score = m, s

@@ -14,10 +14,11 @@ C++ engine). A variant is MODEL:SIMS:HORIZON[:BATCH[:FLAGS]]:
              (in one wave, the visits are chosen before any result is known); f, each
              simulation adds one visit to each node of its path (the corrected count; without
              f, the earlier count, which gives the nodes below the root about twice the visits
-             of the simulations through them: see pacman_mcts.MCTS, count_once).
+             of the simulations through them: see pacman_mcts.MCTS, count_once); p, a move not
+             yet tried gets the mean value of its parent instead of 0 (MCTS, untried).
 Examples: learned:400:10 against learned:100:10 asks whether the search is limited by its budget;
 exact:100:10 whether by its ghost model; learned:100:20 whether by its short rollouts;
-learned:100:10:1:f whether by the visit count.
+learned:100:10:1:f whether by the visit count; learned:25:10:1:fp by the value of untried moves.
 
 The games are the batches of 10 games of Tools/mcts_eval.py (seeds SEED + i), played by groups of
 --group batches, as Tools/search_nets.py plays them; the variants take turns, group by group, so
@@ -56,8 +57,8 @@ def parse(v):
     parts = v.split(":")
     if len(parts) == 5:
         model, sims, horizon, batch, choose = parts
-        assert set(choose) <= {"q", "f"}, f"{v}: the fifth field holds only the letters q and f"
-        choose = ("f" if "f" in choose else "") + ("q" if "q" in choose else "")
+        assert set(choose) <= set("fpq"), f"{v}: the fifth field holds only the letters f, p and q"
+        choose = "".join(c for c in "fpq" if c in choose)
     elif len(parts) == 4:
         model, sims, horizon, batch = parts
     else:
@@ -75,7 +76,8 @@ def name(key):
         return "agent alone"
     model, sims, horizon, batch, choose = key
     return (f"{model} {sims} sims h{horizon}" + (f" b{batch}" if batch > 1 else "")
-            + (" counted once" if "f" in choose else "") + (" by value" if "q" in choose else ""))
+            + (" counted once" if "f" in choose else "")
+            + (" untried=parent" if "p" in choose else "") + (" by value" if "q" in choose else ""))
 
 
 def key_of(r):
@@ -85,7 +87,8 @@ def key_of(r):
         return AGENT
     return (r.get("model") or "learned", r.get("sims") or 100, r.get("horizon") or 10,
             r.get("batch_size") or 1,
-            ("f" if r.get("count_once") else "") + ("q" if r.get("choose") == "value" else ""))
+            ("f" if r.get("count_once") else "") + ("p" if r.get("untried") == "parent" else "")
+            + ("q" if r.get("choose") == "value" else ""))
 
 
 def records(net, paths):
@@ -224,6 +227,7 @@ def main():
                            sims=sims or 100, horizon=horizon or 10, batch=batch or 1,
                            choose="value" if "q" in choose else "visits",
                            count_once="f" in choose,
+                           untried="parent" if "p" in choose else "zero",
                            lanes=10 * len(firsts), threads=a.threads, device=device)
         t = time.time()
         recs = player.play([range(k, min(k + 10, a.games)) for k in firsts], a.seed)
@@ -234,6 +238,7 @@ def main():
                                     "horizon": horizon, "batch_size": batch,
                                     "choose": "value" if "q" in choose else "visits",
                                     "count_once": "f" in choose,
+                                    "untried": "parent" if "p" in choose else "zero",
                                     "batch": (r["game"] - 1) // 10 * 10,
                                     "seed": r["seed"], "won": bool(not r["lost"] and not r["aborted"]),
                                     "searches": r["searches"], "changed": r["changed"]}) + "\n")
