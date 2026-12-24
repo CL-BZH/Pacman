@@ -45,6 +45,9 @@ The parts:
   the targets of the search as teacher; the same positions and targets as the Python code); with
   `max_seconds` the games stop cleanly at a deadline, keeping what they did.
 
+* `live.py`: the search at play time (`pacman_play.py --realtime`): it measures the time per
+  simulation on the computer and chooses the number of simulations that fits between two moves.
+
 Not ported: the estimated ghost model of the search (`--mcts-ghosts estimated`) and the DQN agent's
 RGB images.
 

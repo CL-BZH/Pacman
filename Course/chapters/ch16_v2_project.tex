@@ -63,7 +63,7 @@ points between agents need thousands of games.
   \begin{center}
     \begin{tabular}{@{}lcc@{}}
       \toprule
-      & $1000$ games (\code{--seed 1}) & $3000$ new games \\
+      & $1000$ games (\code{-{}-seed 1}) & $3000$ new games \\
       \midrule
       run 1 & $56.3\%$ & $50.1\%$ \\
       run 2 & $52.8\%$ & $50.9\%$ \\
@@ -1578,11 +1578,67 @@ returns are mostly positive (the mean return of the most visited move is
 positive in $89\%$ of the corrected searches of $25$ simulations), and
 $0$ says that the untried move is worse than those tried. The usual
 remedy is to give an untried move the mean value of its parent, possibly
-a little less (the \emph{first-play
-urgency}); it has not been tested here. The error weakened this
+a little less (the \emph{first-play urgency}). The error weakened this
 pessimism by halving the values of the tried moves, a possible reason,
 not tested, why its correction gained nothing. The lesson: a correct
 formula can carry a wrong assumption, and an error may partly hide it.
+
+\paragraph{A move not yet tried is worth its parent.} We test the remedy
+in its simplest form: at a node where the moves $b$ already tried have
+$N_b$ visits and total returns $W_b$, an untried move gets the value
+$\sum_b W_b / \sum_b N_b$, the mean return of the simulations that went
+on from this node. In the example above ($25$ simulations through the
+network's move, of mean return $12$), an untried move gets
+$25 \times 12 / 25 = 12$ instead of $0$. The value term $12/35 = 0.343$
+is then on both sides of the comparison and cancels out: a move of prior
+$p$ is tried if $7.65\, p > 0.256$, that is $p > 0.033$, instead of
+$0.078$.
+
+\begin{pacman}{A better value for the untried moves}{untried-parent}
+  \begin{center}
+    \begin{tabular}{@{}lcc@{}}
+      \toprule
+      Run~20, same $650$ games (CPU) & $10$ simulations
+        & $25$ simulations \\
+      \midrule
+      earlier count & $72.5\%$ & $77.4\%$ \\
+      visits counted once, untried moves worth $0$ & $72.6\%$
+        & $73.2\%$ \\
+      visits counted once, untried moves worth their parent & $74.8\%$
+        & $76.2\%$ \\
+      the same, in waves of $5$ & & $74.8\%$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  The network alone wins $68.6\%$ of these games. The three searches of
+  the last two rows beat it: $+6.2$ points with $10$ simulations
+  ($p = 0.012$), $+7.5$ with $25$ ($p = 0.002$), $+6.2$ in waves of $5$
+  ($p = 0.010$).
+\end{pacman}
+
+Against the value $0$, the new value brings $+2.5$ points on average over
+$10$ and $25$ simulations ($95\%$ interval $-0.6$ to $+5.7$, $p = 0.12$):
+the gain is not shown. Against the earlier search it changes nothing
+measurable ($+0.5$, $-2.7$ to $+3.8$). We keep it because it rests on a
+sounder assumption and costs nothing. The $25$ simulations in waves of
+$5$ win as many games as $10$ one at a time, which take less time on one
+core and on two.
+
+\paragraph{A search that fits between two moves.} The number of
+simulations can now be chosen for the computer on which the game is
+played. Let $T$ be the time allowed for a move and $t$ the time of one
+simulation, measured on this computer at the start: the search gets
+$n = \lfloor 0.8\, T / t \rfloor$ simulations, where $\lfloor x \rfloor$
+is the largest integer not above $x$ and the factor $0.8$ is a margin,
+because the searches are about $20\%$ slower between two drawings of the
+board. For example, the display leaves $T = 120$~ms between two drawings;
+with $t = 11$~ms (the machine of this course, two cores),
+$0.8 \times 120 / 11 = 8.7$, so $n = 8$. A computer twice as fast,
+$t = 5.5$~ms, gets $n = \lfloor 17.5 \rfloor = 17$. The time per
+simulation is measured rather than deduced from the number of cores:
+one at a time, each simulation waits for the result of the one before,
+and a second core shortened the searches of $25$ simulations by only
+$18\%$. The command is \code{pacman\_play.py -g v2 -{}-realtime}.
 
 \begin{remark}{Lesson: a GPU and a CPU play different games}%
   {lesson-device}
@@ -1603,11 +1659,10 @@ formula can carry a wrong assumption, and an error may partly hide it.
 
 \section{The methods}
 
-The agents of this chapter, each evaluated on $3000$ games that played no
-part in its choice (the agents with the search on fewer games, as noted;
-for runs 9 to 15, the mean of the last four checkpoints; for runs 17, 19
-and 20, their last three):
-\begin{center}
+\Cref{tab:v2-methods} lists the agents of this chapter with the share of
+games they won.
+\begin{table}[!tp]
+  \centering
   \begin{tabular}{@{}lc@{}}
     \toprule
     Agent & Won \\
@@ -1635,7 +1690,12 @@ and 20, their last three):
     the same, $25$ or $10$ simulations (fair, near real time) & $77$, $75\%$ \\
     \bottomrule
   \end{tabular}
-\end{center}
+  \caption{The agents of this chapter, each evaluated on $3000$ games that
+    played no part in its choice (the agents with the search on fewer
+    games, as noted; for runs 9 to 15, the mean of the last four
+    checkpoints; for runs 17, 19 and 20, their last three).}
+  \label{tab:v2-methods}
+\end{table}
 
 From $50\%$ to $65\%$, the progress came from understanding the problem
 and from training longer. Run 2's $35$ million extra steps brought
@@ -1651,7 +1711,7 @@ added to the PPO training rather than replacing it
 (\cref{sec:v2-teacher-ppo}); a second round of it added nothing, and a
 stronger teacher carried over better without a clearly larger gain.
 
-\begin{figure}[ht]
+\begin{figure}[!tp]
   \centering
   \includegraphics[width=0.9\textwidth]{../Media/v2_plateau.png}
   \caption{Runs 9 to 15 on the same $3000$ games: each dot is one of the last

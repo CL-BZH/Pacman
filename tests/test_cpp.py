@@ -382,3 +382,38 @@ def test_games_with_search(pc):
     '''Whole games with the search (exact ghosts, 4 simulations), in two threads.'''
     c = _games("v2", "Trainings/A2C/PPO_v2/pacman_a2c_teacher.pth", "exact", 2, 4, 2, 4, threads=2)
     assert sum(r["searches"] for r in c) > 50
+
+
+def test_live_search(pc):
+    '''The search of pacman_play.py --realtime plays the moves of MCTS, and its calibration leaves
+    the game's random numbers and the agent's start weights as they were.'''
+    import torch
+    import pacman_play as pp
+    from pacman_mcts import MCTS
+    from cpp.live import LiveSearch
+    env, agent = _agent("v2", "Trainings/A2C/PPO_v2/pacman_a2c_teacher_r3.pth")
+    model = os.path.join(REPO, "Trainings/ghost_model_v3.npz")
+    live = LiveSearch(agent, model, budget=0.12)
+    weights, rng, threads = agent.weights.copy(), np.random.get_state(), torch.get_num_threads()
+    cores, ms, n = live.calibrate(positions=2)
+    torch.set_num_threads(threads)
+    assert cores >= 1 and ms > 0 and 0 <= n <= live.MAX_SIMULATIONS
+    assert (agent.weights == weights).all() and (np.random.get_state()[1] == rng[1]).all()
+    live.n_simulations = 10
+    mcts = MCTS(agent, n_simulations=10, ghost_model="learned", ghost_model_file=model,
+                count_once=True, untried="parent")
+    state = pp.new_game(agent, 5)
+    searches = 0
+    while not env.end and searches < 8:
+        a = agent.select_action(state)[0]
+        n0 = mcts.n_searches
+        b = mcts.select_action(env, agent.frame_stacks[0], a)
+        assert live.select_action(env, agent.frame_stacks[0], a) == b
+        if mcts.n_searches > n0:
+            assert {m: (v[0], float(v[1]), float(v[2])) for m, v in mcts.last.items()} == live.last
+            searches += 1
+        env.step(agent.actions[b])
+        state = agent.observe(0)
+    assert searches == 8
+    live.n_simulations = 0                  # too slow a computer: the agent alone
+    assert live.select_action(env, agent.frame_stacks[0], a) == a

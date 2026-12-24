@@ -1511,12 +1511,27 @@ gone on from the same position. On the same 270 positions, 25 simulations:
 | the same, in waves of 5 | 1.96 | 39% | 2.0% |
 
 The new value brings the search back to about the earlier count's number of moves, not beyond: the
-network is often simply sure of its move. Waves of 5 change the network's move less often. Whether any of
-this changes the games won is the next measurement (`Tools/search_sims_kaggle_cpu.ipynb`).
+network is often simply sure of its move. Waves of 5 change the network's move less often. The games won
+(650 CPU games, `Tools/search_sims_kaggle_cpu.ipynb`, 11 hours, the 1300 games of the network alone again
+reproduced; per-game results in `Trainings/A2C/PPO_v2/search_untried_cpu_650.jsonl`):
 
-**How many simulations for real time?** The game shows a move every 0.12 s (`--speed`). The time per
-search, one game at a time, on this repository's container (`Tools/search_timing.py`; another day's
-measurements, above, were up to 40% slower):
+| Run 20 with routes, same 650 games (CPU) | 10 simulations | 25 simulations | 25 in waves of 5 |
+|---|---|---|---|
+| earlier count | 72.5% | 77.4% | |
+| visits counted once | 72.6% | 73.2% | |
+| counted once, untried moves worth their parent | 74.8% | 76.2% | 74.8% |
+
+(The network alone: 68.6%.) With the new value, the three searches beat the network alone: +6.2 (10
+simulations, p = 0.012), +7.5 (25, p = 0.002) and +6.2 points (waves of 5, p = 0.010). Against 0 for the
+untried moves, the new value brings +2.5 points on average over 10 and 25 simulations (95% -0.6 to +5.7,
+p = 0.12): not shown, but it is the sounder rule, and it does not do worse than the earlier search (+0.5
+point, -2.7 to +3.8). Waves of 5 win exactly as many games as 10 simulations one at a time, which take less
+time on one core and on two: they are not used.
+
+**How many simulations for real time?** A displayed game pauses 0.12 s between two drawings of the board
+(`--speed`): that is the time a search may take without slowing the game down. The time per search, one
+game at a time, on this repository's container (`Tools/search_timing.py`; another day's measurements,
+above, were up to 40% slower):
 
 | Time per search | 1 core | 2 cores |
 |---|---|---|
@@ -1525,8 +1540,20 @@ measurements, above, were up to 40% slower):
 | 25 simulations, waves of 5 | 157 ms | 97 ms |
 
 A second core helps little when the simulations run one at a time, since each waits for the result of the
-one before; it helps in waves. The number of cores does not say how fast they are, so a real-time player
-should measure its time per simulation when it starts, and take the largest search that fits.
+one before. The number of cores does not say how fast they are either, so the real-time player measures:
+
+```bash
+python pacman_play.py -g v2 --realtime               # run 20 and its search, shown while it plays
+python pacman_play.py -g v2 --realtime --speed 0.25  # more time per move, more simulations
+python pacman_play.py -g v2 --realtime -n 100        # statistics, without display
+```
+
+At the start, `--realtime` (`cpp/live.py`, the C++ engine) times searches of 10 simulations on 12 positions
+with the network on 1, 2, 4... cores, keeps the fastest number of cores, and takes the time per simulation t
+that 9 searches out of 10 do not exceed. The searches then get 0.8 x 0.12 / t simulations (the margin is for
+the display: between two drawings, the searches are about 20% slower), at most 100; under 5, the network
+plays alone. On this container, t = 11 ms: 8 simulations, 99 ms per search in a displayed game, 13% of them
+over 0.12 s. Searches of fewer than 10 simulations were not evaluated on many games.
 
 With the CPU games, the small searches have now been played on 1950 games each (1300 on the GPU, 650
 on the CPU, earlier count): 73.9% with 10 simulations (+5.4 points against the network alone, 95%
@@ -1998,10 +2025,10 @@ most visited move ignores the results; choosing by mean value instead is far wor
 winner's curse). The real-time candidate is the search of 10 simulations one at a time (74.6%,
 0.11 s per search on one core). An error in the search's visit count was found and corrected
 (`count_once=True`); the corrected search does not win more ("The visits counted once"), so the
-earlier results stand. Next: give a move not yet tried the mean value of its parent instead of 0
-(`untried="parent"`, done, to be measured), and 25 simulations in waves of 5, which fit in a move's
-0.12 s on 2 cores; then a player that measures the computer's speed at its start and chooses its
-number of simulations </li>
+earlier results stand. A move not yet tried now gets the mean value of its parent instead of 0
+(`untried="parent"`): 74.8% with 10 simulations and 76.2% with 25, against 68.6% for the network alone on
+the same games. `pacman_play.py --realtime` plays with this search, with as many simulations as the
+computer can do between two moves </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target, lower it when well above) instead of the fixed linear decay (see the course,
 chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with

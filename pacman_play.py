@@ -28,6 +28,7 @@ from matplotlib import pyplot as plt
 import numpy as np
 import torch
 import random
+import subprocess
 import argparse
 import contextlib
 import io
@@ -48,6 +49,8 @@ DEFAULT_CHECKPOINTS = {
     ("v2", "a2c"): os.path.join("Trainings", "A2C", "PPO_v2", "pacman_a2c_final.pth"),
     ("v2", "dqn"): os.path.join("Trainings", "DQN", "v2", "pacman_dqn_final.pth"),
 }
+# The strongest network on the game v2 (run 20), for --realtime
+REALTIME_CHECKPOINT = os.path.join("Trainings", "A2C", "PPO_v2", "pacman_a2c_teacher_r3.pth")
 
 
 # Causes of the lost games (see loss_cause())
@@ -81,7 +84,8 @@ def loss_cause(power_before, died_on_pacman_move):
     return "other"
 
 
-def play_game(env, agent, stockastic=False, display=False, wait=15, speed=0.12, max_moves=800, search=None):
+def play_game(env, agent, stockastic=False, display=False, wait=15, speed=0.12, max_moves=800, search=None,
+              live=False):
     '''
     Play one game.
         stockastic: if True, the action is sampled from the policy once all ghosts are eaten
@@ -92,16 +96,22 @@ def play_game(env, agent, stockastic=False, display=False, wait=15, speed=0.12, 
         speed: pause between two moves in seconds (display only).
         max_moves: the game is aborted after this number of moves.
         search: optional LookaheadSearch (see pacman_search.py) used when a ghost is close.
+        live: with display, show each move as soon as it is played instead of computing the game first.
     Returns (lost, aborted, number of ghosts left, number of power cookies eaten,
              cause of the loss (see loss_cause(), None if the game was not lost)).
     '''
 
     # Copies of the game after each move, to show it once it is over
     frames = [] if display else None
-    if display and search is not None:
-        print("Computing the game...", flush=True)
+    show = None
+    if display and live:
+        show = LiveDisplay(env, wait, speed)
+    elif display:
+        show = lambda: frames.append(env.clone())
+        if search is not None:
+            print("Computing the game...", flush=True)
     steps = play_game_steps(env, agent, stockastic, max_moves, search,
-                            on_move=(lambda: frames.append(env.clone())) if display else None)
+                            on_move=show)
     try:
         request = next(steps)
         while True:
@@ -112,7 +122,10 @@ def play_game(env, agent, stockastic=False, display=False, wait=15, speed=0.12, 
             request = steps.send(answer)
     except StopIteration as end:
         result = end.value
-    if display:
+    if display and live:
+        plt.ioff()
+        plt.show()
+    elif display:
         animate_game(frames, wait, speed)
     return result
 
@@ -178,6 +191,37 @@ def play_game_steps(env, agent, stockastic=False, max_moves=800, search=None, on
     return env.dead == True, aborted, env.n_ghosts_in_game, env.n_eaten_power_cookies, cause
 
 
+class LiveDisplay:
+    '''
+    Shows a game while it is played: called after each move, it draws the board and waits for what is
+    left of 'speed' seconds once the time taken to choose the move is deducted.
+    '''
+    def __init__(self, env, wait, speed):
+        self.env, self.wait, self.speed, self.fig, self.last = env, wait, speed, None, None
+
+    def __call__(self):
+        if self.fig is None:                    # the start of the game
+            self.width, self.height, self.fig, self.ax = open_board(self.env)
+            pause = max(self.wait, 0.01)
+        else:
+            self.ax.cla()
+            pause = max(self.speed - (time.perf_counter() - self.last), 0.001)
+        self.env.colormap(self.width, self.height, self.fig, self.ax, pause)
+        self.last = time.perf_counter()
+
+
+def open_board(env):
+    '''A window for the board of 'env'. Returns (width, height, figure, axes).'''
+    rows, columns = env.state[0].shape[:2]
+    m = max(rows, columns)
+    width, height = 5 * float(columns)/m, 5 * float(rows)/m
+    plt.ion()
+    fig, ax = plt.subplots(1,1)
+    fig.set_size_inches(width, height)
+    ax.set_axis_off()
+    return width, height, fig, ax
+
+
 def animate_game(frames, wait, speed):
     '''
     Show a game from the copies of the environment taken after each move.
@@ -185,15 +229,7 @@ def animate_game(frames, wait, speed):
         speed: pause between two moves in seconds.
     '''
     env = frames[0]
-    rows = env.state[0].shape[0]
-    columns = env.state[0].shape[1]
-    m = max(rows, columns)
-    width = 5 * float(columns)/m
-    height = 5 * float(rows)/m
-    plt.ion()
-    fig, ax = plt.subplots(1,1)
-    fig.set_size_inches(width, height)
-    ax.set_axis_off()
+    width, height, fig, ax = open_board(env)
     env.colormap(width, height, fig, ax, speed)
     plt.tick_params(left = False, right = False , labelleft = False , 
                     labelbottom = False, bottom = False) 
@@ -260,6 +296,11 @@ def parse_args():
                              "model learnt from watched games (learned, with --mcts-model)")
     parser.add_argument("--mcts-model", default=None,
                         help="with --mcts-ghosts learned: the model's file (Tools/ghost_model_train.py)")
+    parser.add_argument("--realtime", action="store_true",
+                        help="search while playing (game v2, A2C agent): the time per simulation is "
+                             "measured at the start, the search gets as many simulations as fit in "
+                             "--speed, and a displayed game is shown while it is played. Needs a C++ "
+                             "compiler (see cpp/README.md)")
     parser.add_argument("-w", "--workers", type=int, default=1,
                         help="number of games played in parallel (CPU processes); useful with --search")
     parser.add_argument("--seed", type=int, default=None,
@@ -339,7 +380,21 @@ def make_player(args, checkpoint, quiet=False):
         sys.exit(f"{checkpoint} does not fit the game {args.game} (it was trained on another game"
                  f" or with another number of frames): try --game {' or --game '.join(other)}")
     search = None
-    if args.mcts > 0:
+    if args.realtime:
+        if args.agent != "a2c" or args.game != "v2":
+            sys.exit("--realtime is for the A2C agent on the game v2 (add -g v2)")
+        try:
+            from cpp.live import LiveSearch
+            search = LiveSearch(agent, args.mcts_model or os.path.join(REPO_DIR, "Trainings/ghost_model_v3.npz"),
+                                args.speed, horizon=args.mcts_horizon, radius=args.mcts_radius)
+        except (ImportError, OSError, RuntimeError, subprocess.CalledProcessError) as e:
+            sys.exit(f"--realtime needs the C++ engine, which could not be built (see cpp/README.md): {e}")
+        cores, ms, n = search.calibrate()
+        print(f"This computer: {ms:.1f} ms per simulation, network on {cores} core(s). "
+              + (f"Search of {n} simulations within the {1000 * args.speed:.0f} ms of a move" if n else
+                 f"Too slow to search within the {1000 * args.speed:.0f} ms of a move: the agent plays "
+                 "alone (a larger --speed leaves more time)"))
+    elif args.mcts > 0:
         if args.agent != "a2c":
             raise ValueError("--mcts needs the A2C agent (policy and value)")
         search = MCTS(agent, n_simulations=args.mcts, horizon=args.mcts_horizon, radius=args.mcts_radius,
@@ -367,7 +422,7 @@ def play_games(player, games, base_seed, args, display=False, progress=True):
         set_seed(base_seed + i)
         has_lost_game, aborted, n_ghost, n_eaten_power_cookies, cause = play_game(
             env, agent, stockastic, display, wait=args.wait, speed=args.speed, max_moves=args.max_moves,
-            search=search)
+            search=search, live=args.realtime)
         records.append({"game": i + 1, "seed": base_seed + i, "lost": has_lost_game, "aborted": aborted,
                         "ghosts": n_ghost, "power_cookies": n_eaten_power_cookies, "cause": cause,
                         "moves": env.n_steps, "weights": weights if has_lost_game else None})
@@ -400,7 +455,8 @@ def main():
     # Each game gets its own seed so that any game can be replayed identically
     base_seed = args.seed if args.seed is not None else random.SystemRandom().randrange(10**6)
 
-    checkpoint = args.checkpoint or os.path.join(REPO_DIR, DEFAULT_CHECKPOINTS[(args.game, args.agent)])
+    default = REALTIME_CHECKPOINT if args.realtime else DEFAULT_CHECKPOINTS[(args.game, args.agent)]
+    checkpoint = args.checkpoint or os.path.join(REPO_DIR, default)
     if not os.path.isfile(checkpoint):
         sys.exit(f"Checkpoint not found: {checkpoint}\n"
                  f"Use -c to give the checkpoint to load (a training saves its checkpoints "
@@ -409,7 +465,9 @@ def main():
     player = make_player(args, checkpoint)
     env, agent, stockastic, search = player
     print(f"Loaded {checkpoint}")
-    if isinstance(search, MCTS):
+    if args.realtime:
+        pass                                    # (make_player printed the settings)
+    elif isinstance(search, MCTS):
         print(f"Monte Carlo tree search: {args.mcts} simulations per move, horizon {args.mcts_horizon}, "
               f"radius {args.mcts_radius}, {args.mcts_ghosts} ghosts")
     elif search is not None:
@@ -417,7 +475,7 @@ def main():
               f"simulations per move, horizon {args.horizon}, radius {args.radius}")
 
     display = (args.display or args.games == 1) and not args.show_losses
-    workers = 1 if display else max(1, min(args.workers, args.games))
+    workers = 1 if display or args.realtime else max(1, min(args.workers, args.games))
 
     if workers == 1:
         records, (n_searches, n_changed) = play_games(player, range(args.games), base_seed, args, display)
@@ -464,8 +522,11 @@ def main():
     if n_searches:
         print(f"Search used for {n_searches} moves ({n_searches/args.games:.1f} per game); "
               f"it changed the agent's move {n_changed} times ({100*n_changed/n_searches:.1f}%)")
+    if args.realtime:
+        print(search.report())
     workers_str = f" --workers {workers}" if workers > 1 else ""
-    print(f"Seed: {base_seed} (use --seed {base_seed}{workers_str} to play the same games again)")
+    same = " with the same number of simulations" if args.realtime else ""
+    print(f"Seed: {base_seed} (use --seed {base_seed}{workers_str} to play the same games again{same})")
 
     if args.show_losses:
         replay_lost_games(env, agent, stockastic, lost_games[:args.show_losses], len(lost_games), args, search)
