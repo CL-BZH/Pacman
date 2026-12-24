@@ -1633,8 +1633,31 @@ not fix a game, since the ghosts' random draws follow different courses as soon 
 differently, and the losses come from situations that arise during the game.
 
 So the agents, however they were trained, learnt the same strategy and differ in how reliably they
-carry it out; the strategy leaves for the end the cells where the end game is most dangerous. No
-change of training tried so far changed the strategy itself.
+carry it out. No change of training tried so far changed the strategy itself.
+
+#### Would another order of the cookies be better?
+
+If the cells left for the end are the dangerous ones, a bonus for eating their cookies early could make
+Pacman win more. Before training for it, `Tools/leftover_test.py` tests the idea without training. Run 20
+plays 1400 games alone (seeds 17001 on); in the 1205 that reach 25 cookies left, the game is copied and
+its end is played from the same position with three placements of the normal cookies left, 3 times each:
+where the agent left them; moved onto the 23 cells usually left for the end; moved onto none of these
+cells. The moved placements keep the sizes of the groups of cookies and about the same length of the
+walk that eats them all. (Per-game results: `Trainings/A2C/PPO_v2/leftover_test_1400.jsonl`.)
+
+| Cookies left (25) | On the 23 cells | Walk to eat them | Won from there |
+|---|---|---|---|
+| where the agent left them | 8.9 | 61 moves | 81.6% |
+| moved onto the usual last cells | 14.1 | 62 moves | 79.1% |
+| moved elsewhere | 0 | 62 moves | 81.4% |
+
+These cells are slightly worse to have left at the end: elsewhere against there, +2.2 points (95% +0.4 to
++4.0). But against the agent's own leftovers, having none of them there gains nothing: -0.2 point (-2.0
+to +1.5). The network knows its own leftovers better than cookies moved by hand, which may hide a small
+gain; the first comparison, between two placements made by hand, suggests about 2.2 x 8.9 / 14.1 = 1.4
+points at the end of the game (if the effect is proportional to the number of cookies there), before
+counting the risk of going there earlier. That is too little to justify a training: showing it would
+take some 15,000 paired games. The end of the game is dangerous mostly wherever the last cookies are.
 
 #### Making the search faster
 
