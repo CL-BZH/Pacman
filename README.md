@@ -1465,6 +1465,44 @@ result. The visits, which the network's priors steer, are what keeps the sequent
 games, the waves were also slower, not faster (4000 s against 2900 s per group): one wave per game
 makes network calls of thousands of positions.
 
+**The visits counted once.** The search's code had an error, present in every search measured above:
+a node below the root got one visit as the move chosen and one more each time a simulation went on
+from it, but only one return. After n simulations through a move, the search used 2n - 1 visits, so
+a mean value about half the true one. (The searches in one wave stop at the root's moves and were not
+affected.) `count_once=True` (`pacman_mcts.MCTS`, the C++ `SearchConfig`, variants `...:1:f` of
+`Tools/search_sims.py`) counts each simulation once; the default keeps the earlier count, to
+reproduce the earlier results. On the same 650 CPU games (`Tools/search_sims_kaggle_cpu.ipynb`, 8
+hours, the 1300 games of the network alone again reproduced; per-game results in
+`Trainings/A2C/PPO_v2/search_count_once_cpu_650.jsonl`):
+
+| Run 20 with routes, same 650 games (CPU) | Earlier count | Corrected | Difference (95%) |
+|---|---|---|---|
+| 25 simulations | 77.4% | 73.2% | -4.2 (-8.5 to +0.2), p = 0.073 |
+| 10 simulations | 72.5% | 72.6% | +0.2 (-4.4 to +4.7), p = 1 |
+
+(The network alone: 68.6%.) The correction does not make the search better. It may make the search of
+25 simulations worse, but the difference is not significant, and the two counts play almost the same
+moves. `Tools/search_count_check.py` runs both on 270 positions of 40 games
+(`Trainings/search_count_check.txt`):
+
+| | 10 simulations | 25 | 100 |
+|---|---|---|---|
+| moves tried, earlier / corrected count | 1.7 / 1.5 | 2.0 / 1.8 | 2.4 / 2.2 |
+| only the network's move tried | 53% / 64% | 36% / 48% | 25% / 31% |
+| the two counts choose the same move | 96% | 98% | 95% |
+| one search repeated with other random numbers chooses the same move | 93% / 95% | 96% / 97% | 95% / 96% |
+
+So the earlier results stand, as measurements of the search as it was coded; the corrected search of
+100 simulations was compared on positions only, not on games. The table shows another weakness: when a
+search tries only the network's move, it cannot change it. A move not yet tried is given the value 0,
+while the returns are mostly positive (in 89% of the searches), so 0 means "worse than what was
+tried". The error halved the values of the tried moves and so weakened this pessimism. The usual
+remedy, giving an untried move the mean value of its parent (first-play urgency), is not tested yet.
+
+With the CPU games, the small searches have now been played on 1950 games each (1300 on the GPU, 650
+on the CPU, earlier count): 73.9% with 10 simulations (+5.4 points against the network alone, 95%
++2.7 to +8.1, p = 0.0001) and 76.9% with 25 (+8.4, +5.7 to +11.1).
+
 **Pincers.** How is Pacman caught? `Tools/trap_analysis.py` lets run 20 play 500 games alone (seeds
 70001 on) and classifies every position by the ghosts within 6 moves of Pacman: *chased* if at
 least one of his moves leads away from all of them, *pincer* if every move brings him nearer to a
@@ -1906,15 +1944,10 @@ simulations two thirds (74.6%) at 0.11 s. In waves (one network call for the sim
 on 2 cores, 25 simulations take 77 ms, but in one wave the search gains nothing (68.0%): the
 most visited move ignores the results; choosing by mean value instead is far worse (6.0%, the
 winner's curse). The real-time candidate is the search of 10 simulations one at a time (74.6%,
-0.11 s per search on one core). **Bug found:** every search measured so far counted about two
-visits per simulation for the nodes below the root (one as the move chosen, one more each time a
-simulation went on from them) but added only one return, so their mean values were about half the
-true ones and their children's exploration used doubled visits (the searches in one wave, whose
-simulations all stop at the root's moves, were not affected). The corrected count is
-`count_once=True` (`pacman_mcts.MCTS`, the C++ `SearchConfig`, variants `...:1:f` of
-`Tools/search_sims.py`; the default keeps the old count, to reproduce the earlier results). Next:
-the corrected search with 100, 25 and 10 simulations on the same games
-(`Tools/search_sims_kaggle.ipynb`, or `Tools/search_sims_kaggle_cpu.ipynb` for 25 and 10) </li>
+0.11 s per search on one core). An error in the search's visit count was found and corrected
+(`count_once=True`); the corrected search does not win more ("The visits counted once"), so the
+earlier results stand. Next (not done): give a move not yet tried the mean value of its parent
+instead of 0 (first-play urgency): half of the searches of 25 simulations try only the network's move </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target, lower it when well above) instead of the fixed linear decay (see the course,
 chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with

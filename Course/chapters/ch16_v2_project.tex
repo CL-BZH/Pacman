@@ -1459,6 +1459,131 @@ hence the worse result. Two lessons: visit counts are a good decision
 rule only when the visits have followed the results; and a mean of very
 few samples must not be compared with a mean of many.
 
+\paragraph{An error in the count of the visits.} Looking at these numbers
+revealed an error in the code of the search, present in every search
+measured so far. A simulation that goes through a node must add one visit
+to that node, and one return. In the code, choosing the move $a$ added a
+visit to the node of $a$; then, if the simulation went on below this
+node, the node got a second visit, as the parent of the next move. The
+return was added once (\cref{fig:visit-count}). The first simulation
+through $a$ stops there (the node of $a$ is new) and counts for one
+visit; each of the following ones counts for two. After $n$ simulations
+through $a$, with total return $W_a$, the search thus used
+\begin{equation*}
+  N_a' = 1 + 2 (n - 1) = 2n - 1
+  \quad\text{and}\quad
+  \hat q'(a) = \frac{W_a}{2n - 1}
+  \qquad\text{instead of}\qquad
+  N_a = n
+  \quad\text{and}\quad
+  \hat q(a) = \frac{W_a}{n}.
+\end{equation*}
+
+\begin{figure}[H]
+  \begin{tikzpicture}[
+      nd/.style={draw, circle, minimum size=0.5cm, inner sep=0pt,
+        fill=white, font=\scriptsize},
+      path/.style={very thick, thmred, ->},
+      cnt/.style={font=\scriptsize, anchor=west},
+      ttl/.style={font=\scriptsize\bfseries}]
+    \foreach \dx/\ttl/\va/\col in {0/earlier count/{+2}/thmred,
+        9.6/corrected count/{+1}/pacgreen!60!black} {
+      \begin{scope}[xshift=\dx cm]
+        \node[ttl] at (0.6, 0.65) {\ttl};
+        \node[nd] (r) at (0, 0) {$s$};
+        \node[nd] (o) at (-1.1, -1.2) {};
+        \node[nd] (a) at (1.1, -1.2) {$a$};
+        \node[nd, fill=pacgreen!40] (b) at (1.1, -2.4) {$b$};
+        \draw (r) -- (o);
+        \draw[path] (r) -- (a);
+        \draw[path] (a) -- (b);
+        \node[cnt] at (0.35, 0) {visits $+1$};
+        \node[cnt] at (1.45, -1.2)
+          {visits \textcolor{\col}{$\va$}, returns $+1$};
+        \node[cnt] at (1.45, -2.4) {visits $+1$, returns $+1$};
+      \end{scope}
+    }
+  \end{tikzpicture}
+  \caption{What one simulation (red path) adds to the nodes: from the
+    root $s$ it plays the move $a$, goes on from the node of $a$ with the
+    move $b$, whose node is new (green), and stops there. Left, the
+    earlier count: the node of $a$ gets two visits, one as the move
+    chosen and one as the parent of $b$, for a single return. Right, the
+    corrected count: one visit and one return per node.}
+  \label{fig:visit-count}
+\end{figure}
+
+What does the error change? The search still plays the most visited move:
+$2n - 1$ increases with $n$, so the order of the moves by visits is the
+right one. But the visits themselves are guided by the score
+$\hat q(a) / 35 + 1.5\, p_a \sqrt{N + 1} / (1 + N_a)$ of
+\cref{ch:model-based}. For a move already tried, both terms were about
+halved: $\hat q'(a) \approx \hat q(a) / 2$, and $1 + N_a' = 2n$ replaces
+$1 + n$. For a move not yet tried ($\hat q = 0$, $N_a = 0$), nothing
+changed. Compared with the others, an untried move was thus about twice
+as attractive. For example, take $N = 25$ simulations, all through the
+network's move, of prior $0.87$ and mean return $12$ (typical values of
+these searches). The next simulation tries another move of prior $p$ if
+$1.5\, p \sqrt{26} = 7.65\, p$ exceeds the score of the network's move:
+\begin{align*}
+  \text{corrected:}\quad & \frac{12}{35}
+    + \frac{1.5 \times 0.87 \times \sqrt{26}}{26}
+    = 0.343 + 0.256 = 0.599, & p & > \frac{0.599}{7.65} = 0.078; \\
+  \text{earlier:}\quad & \frac{25 \times 12}{49 \times 35}
+    + \frac{1.5 \times 0.87 \times \sqrt{26}}{50}
+    = 0.175 + 0.133 = 0.308, & p & > \frac{0.308}{7.65} = 0.040.
+\end{align*}
+A second move of prior $5\%$ is tried with the earlier count, not with
+the corrected one.
+
+\begin{pacman}{The search with its visits counted once}{count-once}
+  \begin{center}
+    \begin{tabular}{@{}lccc@{}}
+      \toprule
+      Run~20, same $650$ games (CPU) & earlier & corrected
+        & difference ($95\%$ interval) \\
+      \midrule
+      $25$ simulations & $77.4\%$ & $73.2\%$
+        & $-4.2$ ($-8.5$ to $+0.2$), $p = 0.07$ \\
+      $10$ simulations & $72.5\%$ & $72.6\%$
+        & $+0.2$ ($-4.4$ to $+4.7$), $p = 1$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  The network alone wins $68.6\%$ of these games. On $270$ positions of
+  $40$ games, with $25$ simulations, the search tries $2.0$ moves on
+  average with the earlier count and $1.8$ with the corrected one, and
+  only one move, the network's, in $36\%$ and $48\%$ of the searches.
+  From the same random numbers, the two counts choose the same move in
+  $98\%$ of the positions; one search repeated with other random numbers
+  agrees with itself in $96\%$
+  (\code{Tools/search\_count\_check.py}).
+\end{pacman}
+
+The corrected search does not win more. With $25$ simulations it won
+fewer games, but the difference is not significant, and with $10$ there
+is none; the two counts choose the same move about as often as one search
+repeated. The earlier results therefore stand, as measurements of the
+search as it was coded, and nothing suggests that the correction would
+have changed their conclusions; the searches of $100$ simulations were
+compared on the positions only ($95\%$ the same move), not on games.
+
+The numbers point to something else. When a search tries only the
+network's move, it cannot change it: its simulations are wasted. This
+happens in about half of the corrected searches of $25$ simulations. The
+network is often sure of its move, but the value $0$ given to an untried
+move contributes to it. In AlphaZero's games
+the values lie between $-1$ and $1$ and $0$ is a neutral guess; here the
+returns are mostly positive (the mean return of the most visited move is
+positive in $89\%$ of the corrected searches of $25$ simulations), and
+$0$ says that the untried move is worse than those tried. The usual
+remedy is to give an untried move the mean value of its parent, possibly
+a little less (the \emph{first-play
+urgency}); it has not been tested here. The error weakened this
+pessimism by halving the values of the tried moves, a possible reason,
+not tested, why its correction gained nothing. The lesson: a correct
+formula can carry a wrong assumption, and an error may partly hide it.
+
 \begin{remark}{Lesson: a GPU and a CPU play different games}%
   {lesson-device}
   Run~20 alone was evaluated twice on the same $2000$ seeds: on a CPU

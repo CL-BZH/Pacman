@@ -1,0 +1,12 @@
+270 positions of 40 games; moves possible: 3.34 on average
+
+sims  count      moves tried  only one tried  not the network's move  same move, other random numbers
+  10  earlier           1.66             53%                    4.8%                            93.3%
+  10  corrected         1.46             64%                    5.2%                            95.2%
+      the two counts choose the same move: 96.1%
+  25  earlier           2.03             36%                    3.7%                            95.9%
+  25  corrected         1.77             48%                    3.1%                            96.7%
+      the two counts choose the same move: 98.0%
+ 100  earlier           2.37             25%                    4.1%                            94.8%
+ 100  corrected         2.24             31%                    4.6%                            95.6%
+      the two counts choose the same move: 95.4%

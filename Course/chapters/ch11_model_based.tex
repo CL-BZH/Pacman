@@ -888,7 +888,9 @@ where $N$ is the number of simulations through the node, $N_a$ those
 through the move $a$, and $p_a$ the agent's probability of $a$ ($\hat q =
 0$ for an unvisited move; the scale $35$, the penalty for being caught,
 brings the returns to the order of the prior term, without which PUCT
-would almost ignore the prior), and short rollouts: after a new node the
+would almost ignore the prior; the searches measured in this course
+counted some visits twice, an error found late and studied in
+\cref{pac:count-once}), and short rollouts: after a new node the
 agent plays greedily for $H = 10$ moves, then its value estimates the rest of
 the game. The simulations copy the real game
 (\code{env.clone()}) and move the ghosts with the game's own code, with
