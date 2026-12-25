@@ -89,7 +89,7 @@ def summary(files):
     n = len(games)
     print(f"{n} games (won {100 * np.mean([r['won'] for r in games]):.0f}%)")
     rng = np.random.default_rng(0)
-    for title, test in (("all", lambda k: True), ("one ghost close", lambda k: k == 1),
+    for title, test in (("all", lambda k: True), ("exactly one", lambda k: k == 1),
                         ("two or three", lambda k: k >= 2)):
         S = [r for r in changes if test(r["near"])]
         s = sum(v for r in games for k, v in r["cnt"].items() if test(int(k)))

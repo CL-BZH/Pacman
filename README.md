@@ -1573,7 +1573,7 @@ caught within 30 moves (data: `Trainings/A2C/PPO_v2/search_value_124.jsonl`):
 
 | Ghosts within 6 cells | Searches per game | Moves changed | Caught after the network's move / the search's | Saved per change (95%) | Per 100 games |
 |---|---|---|---|---|---|
-| one | 88 | 3.2 | 6.4% / 5.4% | 1.0 point (0.4 to 1.6) | 3.1 |
+| exactly one | 88 | 3.2 | 6.4% / 5.4% | 1.0 point (0.4 to 1.6) | 3.1 |
 | two or three | 102 | 4.3 | 9.9% / 8.4% | 1.5 points (0.7 to 2.3) | 6.5 |
 | all | 191 | 7.6 | 8.4% / 7.2% | 1.3 points (0.8 to 1.8) | 9.6 |
 
