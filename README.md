@@ -1585,6 +1585,20 @@ the same games, 40 out of 40 compared, and wins 71.5% of the 130 games of these 
 where the network alone wins 67.7%: a hard draw, not a weaker player. The table does not use the results of
 the games.)
 
+The 6 cells ignore the walls. The same games, replayed with the distance through the maze (in moves) and
+Pacman's power noted at each search:
+
+| Searches | Share | Moves changed | Captures avoided per 100 games (95%) |
+|---|---|---|---|
+| nearest ghost at most 6 moves away through the maze | 88% | 4.2% | 9.4 |
+| nearest ghost farther than 6 moves (behind a wall) | 12% | 2.6% | 0.2 (-0.7 to +1.2) |
+| Pacman without power | 91% | 4.2% | 9.0 (5.2 to 13.0) |
+| Pacman with power | 9% | 1.7% | 0.6 (0.1 to 1.0) |
+
+The searches for a ghost behind a wall could be skipped, for 12% less computation and no visible loss. Those
+with power change few moves, but these are useful: the power lasts 10 moves at most, and the ghosts close when
+it ends are dangerous again.
+
 With the CPU games, the small searches have now been played on 1950 games each (1300 on the GPU, 650
 on the CPU, earlier count): 73.9% with 10 simulations (+5.4 points against the network alone, 95%
 +2.7 to +8.1, p = 0.0001) and 76.9% with 25 (+8.4, +5.7 to +11.1).
