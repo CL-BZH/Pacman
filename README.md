@@ -1557,6 +1557,11 @@ start, it times searches on 12 positions with the network on 1, 2, 4... cores, k
 cores, and takes the largest number of simulations with which 9 searches out of 10 fit in the pauses of a
 move (at most 100; under 5, the network plays alone). On this container: 41 to 62 simulations, a move every
 0.58 s on the screen (0.22 s to draw its images), searches of 0.17 to 0.21 s on average, 0.44 s at most.
+On a Mac laptop: 53 simulations (6.3 to 7 ms each), a move every 0.66 s, 0.24 to 0.29 s per search; 71 of 100
+games won (95% 61 to 80), too few to tell this search from the network alone (about 69%) or from the 76.2%
+of 25 simulations. The player itself was checked: with the same number of simulations, it plays the same
+games, move for move, as the program of the evaluations. Its strength with 53 simulations is the next
+measurement (`Tools/search_realtime_kaggle_cpu.ipynb`, with the fast network: `--sparse`).
 
 With the CPU games, the small searches have now been played on 1950 games each (1300 on the GPU, 650
 on the CPU, earlier count): 73.9% with 10 simulations (+5.4 points against the network alone, 95%

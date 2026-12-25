@@ -196,6 +196,10 @@ def main():
     p.add_argument("--group", type=int, default=26, help="batches of 10 games played at once")
     p.add_argument("--threads", type=int, default=2)
     p.add_argument("--device", default="auto")
+    p.add_argument("--sparse", action="store_true",
+                   help="on the CPU, the fast evaluation of the network (cpp/src/sparse_net.cpp), the "
+                        "one of pacman_play.py --realtime, for all the players. The games differ from "
+                        "those played with LibTorch: use it without --reference")
     p.add_argument("--max-hours", type=float, default=0)
     p.add_argument("--out", default="search_sims.jsonl")
     p.add_argument("--summary", action="store_true")
@@ -217,6 +221,8 @@ def main():
     with contextlib.redirect_stdout(io.StringIO()):
         agent = A2C_PacmanAgent([env], n_frames=a.frames)
         agent.load(a.checkpoint)
+    if a.sparse and (device != "cpu" or a.reference):
+        sys.exit("--sparse is for the CPU (--device cpu), without --reference")
     have = {k: set(v) for k, v in records(net, [a.out]).items()}   # a run started again skips them
 
     def play(key, firsts):
@@ -228,7 +234,8 @@ def main():
                            choose="value" if "q" in choose else "visits",
                            count_once="f" in choose,
                            untried="parent" if "p" in choose else "zero",
-                           lanes=10 * len(firsts), threads=a.threads, device=device)
+                           lanes=a.threads if a.sparse else 10 * len(firsts), threads=a.threads,
+                           device=device, sparse=a.sparse)
         t = time.time()
         recs = player.play([range(k, min(k + 10, a.games)) for k in firsts], a.seed)
         with open(a.out, "a") as f:
@@ -239,6 +246,7 @@ def main():
                                     "choose": "value" if "q" in choose else "visits",
                                     "count_once": "f" in choose,
                                     "untried": "parent" if "p" in choose else "zero",
+                                    "sparse": a.sparse,
                                     "batch": (r["game"] - 1) // 10 * 10,
                                     "seed": r["seed"], "won": bool(not r["lost"] and not r["aborted"]),
                                     "searches": r["searches"], "changed": r["changed"]}) + "\n")

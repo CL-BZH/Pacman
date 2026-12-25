@@ -188,9 +188,10 @@ def play_game_steps(env, agent, stockastic=False, max_moves=800, search=None, on
             on_move()
 
         if len(rewards) == 600:
-            print(f"\nNon finished. Number of ghost: {env.n_ghosts_in_game}.")
+            print("\nNot finished after 600 moves"
+                  + ("." if env.ghosts_come_back else f". Number of ghosts: {env.n_ghosts_in_game}."))
         if len(rewards) > max_moves:
-            print(f"\nAbort.Number of ghost: {env.n_ghosts_in_game}.") #"\nRewards:\n{rewards}")
+            print("\nAborted" + ("." if env.ghosts_come_back else f". Number of ghosts: {env.n_ghosts_in_game}."))
             aborted = True
             break
 
@@ -335,7 +336,9 @@ def print_loss_causes(n_games, cause_count):
               f"{100*v/n_lost:5.1f}% of the lost games  ({description})")
 
 
-def print_statistics(n_games, lost, abort_count, ghost_count, eaten_power_cookies_count):
+def print_statistics(n_games, lost, abort_count, ghost_count, eaten_power_cookies_count, ghosts_eaten=None):
+    '''ghosts_eaten: ghosts eaten in all the games, if they come back (game v2: the number of ghosts left
+    is then always the same, and is not printed); None if they do not.'''
     if lost:
         winnings = (1. - np.sum(lost)/len(lost))*100.0
         print(f"Pacman won {winnings:.2f}% of the games")
@@ -343,14 +346,18 @@ def print_statistics(n_games, lost, abort_count, ghost_count, eaten_power_cookie
         print("All the games were aborted")
     total_ghosts = 0.
     total_eaten_cookies = 0.
-    print("Number of game aborted:") 
-    for k, v in dict(sorted(abort_count.items())).items():
-        print(f"\twith {k} ghost: {v}")
-    print("Percentage of games with")
-    for k, v in dict(sorted(ghost_count.items())).items():
-        print(f"\t{k} ghost: {(v *100) / n_games}")
-        total_ghosts += k * v
-    print(f"Average number of ghost per game: {total_ghosts/float(n_games)}")
+    if ghosts_eaten is not None:
+        print(f"Number of games aborted: {sum(abort_count.values())}")
+        print(f"Average number of ghosts eaten per game: {ghosts_eaten/float(n_games):.2f}")
+    else:
+        print("Number of games aborted:")
+        for k, v in dict(sorted(abort_count.items())).items():
+            print(f"\twith {k} ghost: {v}")
+        print("Percentage of games with")
+        for k, v in dict(sorted(ghost_count.items())).items():
+            print(f"\t{k} ghost: {(v *100) / n_games}")
+            total_ghosts += k * v
+        print(f"Average number of ghost per game: {total_ghosts/float(n_games)}")
     print("Percentage of power cookies eaten per game:")
     for k, v in dict(sorted(eaten_power_cookies_count.items())).items():
         print(f"\t{k} power cookies: {(v *100) / float(n_games)}")
@@ -436,7 +443,7 @@ def play_games(player, games, base_seed, args, display=False, progress=True):
             search=search, live=args.realtime)
         records.append({"game": i + 1, "seed": base_seed + i, "lost": has_lost_game, "aborted": aborted,
                         "ghosts": n_ghost, "power_cookies": n_eaten_power_cookies, "cause": cause,
-                        "moves": env.n_steps, "weights": weights if has_lost_game else None})
+                        "ghosts_eaten": env.n_ghosts_eaten, "moves": env.n_steps, "weights": weights if has_lost_game else None})
     counters = ((search.n_searches - start_counters[0], search.n_changed - start_counters[1])
                 if search is not None else (0, 0))
     return records, counters
@@ -524,12 +531,15 @@ def main():
     print("",end='\n')
 
     if args.games > 1:
-        print_statistics(args.games, lost, abort_count, ghost_count, eaten_power_cookies_count)
+        print_statistics(args.games, lost, abort_count, ghost_count, eaten_power_cookies_count,
+                         sum(r["ghosts_eaten"] for r in records) if env.ghosts_come_back else None)
         print_loss_causes(args.games, cause_count)
     else:
         r = records[0]
         result = "aborted" if r["aborted"] else (f"lost ({r['cause']})" if r["lost"] else "won")
-        print(f"Game {result}. Ghosts left: {r['ghosts']}. Power cookies eaten: {r['power_cookies']}.")
+        ghosts = (f"Ghosts eaten: {r['ghosts_eaten']}" if env.ghosts_come_back else
+                  f"Ghosts left: {r['ghosts']}")
+        print(f"Game {result}. {ghosts}. Power cookies eaten: {r['power_cookies']}.")
     if n_searches:
         print(f"Search used for {n_searches} moves ({n_searches/args.games:.1f} per game); "
               f"it changed the agent's move {n_changed} times ({100*n_changed/n_searches:.1f}%)")
