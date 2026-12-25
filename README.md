@@ -1689,6 +1689,27 @@ points at the end of the game (if the effect is proportional to the number of co
 counting the risk of going there earlier. That is too little to justify a training: showing it would
 take some 15,000 paired games. The end of the game is dangerous mostly wherever the last cookies are.
 
+#### The cookies left alone
+
+Watching the games, Pacman often passes next to a single cookie, leaves it, and comes back for it much
+later. `Tools/lone_cookies.py` counts these cookies (he was next to it, no other cookie was next to it, and
+he went elsewhere) and tests, without training, what eating them at once would bring. Run 20 alone, 1200
+games (seeds 19001 on), the same seeds for three players (per-game results in
+`Trainings/A2C/PPO_v2/lone_cookies_1200.jsonl`):
+
+| | Won | Moves per game won | Cookies left alone per game |
+|---|---|---|---|
+| the agent | 71.5% | 304 | 5.5 |
+| with a rule: eat it now if every ghost is more than 6 moves from it, or with power left | 68.8% | 301 | 3.3 |
+| the cookies left alone disappear, at no cost (the most a cure could bring) | 73.7% | 276 | 5.5 |
+
+They are expensive: in the games won, 7.4 moves without eating before each of them, against 0.6 for the
+other cookies, 44 of the 142 moves without eating of a game. But they cost few games. Even if they vanished
+for free, the agent would win +2.2 points (95% -1.1 to +5.4, p = 0.21), and the rule does not help: -2.8
+(-6.1 to +0.6, p = 0.12). Pacman often has a reason to go: a ghost is within 6 moves of the cookie in two
+cases out of three. (Both changed players put the network in situations that it did not see in training,
+which may lower their results a little.)
+
 #### Making the search faster
 
 A search (100 simulations, horizon 10) takes about 2 seconds on one CPU core, and a game of game v2
