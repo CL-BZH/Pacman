@@ -1555,13 +1555,30 @@ python pacman_play.py -g v2 --realtime -n 100        # statistics, without displ
 The number of cores does not say how fast a computer is, so `--realtime` (`cpp/live.py`) measures: at the
 start, it times searches on 12 positions with the network on 1, 2, 4... cores, keeps the fastest number of
 cores, and takes the largest number of simulations with which 9 searches out of 10 fit in the pauses of a
-move (at most 100; under 5, the network plays alone). On this container: 41 to 62 simulations, a move every
-0.58 s on the screen (0.22 s to draw its images), searches of 0.17 to 0.21 s on average, 0.44 s at most.
-On a Mac laptop: 53 simulations (6.3 to 7 ms each), a move every 0.66 s, 0.24 to 0.29 s per search; 71 of 100
-games won (95% 61 to 80), too few to tell this search from the network alone (about 69%) or from the 76.2%
-of 25 simulations. The player itself was checked: with the same number of simulations, it plays the same
-games, move for move, as the program of the evaluations. Its strength with 50 simulations is the next
-measurement (`Tools/search_realtime_kaggle_cpu.ipynb`, with the fast network: `--sparse`).
+move, at most 25 (`--mcts 50` allows 50); under 5, the network plays alone. Without this limit, it chose 41 to
+62 simulations on this container and 53 on a Mac laptop (6.3 to 7 ms each, a move every 0.66 s on the screen,
+0.24 to 0.29 s per search). The player itself was checked: with the same number of simulations, it plays the
+same games, move for move, as the program of the evaluations.
+
+**Do more simulations win more games?** Run 20 on 1300 new games (seeds 21001 on), Kaggle's CPU, with the fast
+network (`Tools/search_realtime_kaggle_cpu.ipynb`, 10.5 hours; per-game results in
+`Trainings/A2C/PPO_v2/search_realtime_cpu_1300.jsonl`):
+
+| Run 20, 1300 new games (CPU) | Won | Moves changed by the search | Against the network alone (95%) |
+|---|---|---|---|
+| alone | 68.5% | | |
+| 25 simulations | 77.0% | 4.0% | +8.5 (+5.2 to +11.7), p = 4e-7 |
+| 50 simulations | 74.7% | 4.9% | +6.2 (+2.8 to +9.5), p = 0.0003 |
+
+Both searches are clearly stronger than the network alone. 50 simulations won fewer games than 25, but the
+difference may be chance: -2.3 (-5.4 to +0.8), p = 0.16. A second test compares their moves directly:
+in 97 games played with 25 simulations, each time a search of 50 would have chosen another move (6.1 times per
+game), both moves were played 40 times from this position (`Tools/search_value.py --against 50`; data:
+`Trainings/A2C/PPO_v2/search_value_25_against_50.jsonl`). It leans the other way: Pacman is caught within 30
+moves after 7.3% of the moves of 25 simulations and 6.8% of those of 50, 3.2 more captures per 100 games with
+25 (0.4 to 6.1). Two tests that disagree on a small difference establish none. The player keeps 25, which take
+half the time. In all, 25 simulations have now won 76.4% of 2080 games (650 + 1300 + 130), and the network
+alone 68.5% of the same games.
 
 **When to search?** The search is used when a ghost is at most 6 cells away (rows + columns), 70% of the
 moves. Farther, it would change little: with 25 simulations, on 7000 positions of 120 games, it changes 3.9%
@@ -2092,8 +2109,9 @@ winner's curse). The real-time candidate is the search of 10 simulations one at 
 (`count_once=True`); the corrected search does not win more ("The visits counted once"), so the
 earlier results stand. A move not yet tried now gets the mean value of its parent instead of 0
 (`untried="parent"`): 74.8% with 10 simulations and 76.2% with 25, against 68.6% for the network alone on
-the same games. `pacman_play.py --realtime` plays with this search, with as many simulations as the
-computer can do between two moves </li>
+the same games. On 1300 new games: 77.0% with 25, 74.7%
+with 50, 68.5% alone. `pacman_play.py --realtime` plays with this search, up to 25 simulations if the computer
+can do them between two moves </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target, lower it when well above) instead of the fixed linear decay (see the course,
 chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with

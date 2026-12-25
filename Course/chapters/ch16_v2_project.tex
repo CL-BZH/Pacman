@@ -1668,18 +1668,41 @@ processor multiplies long rows of numbers more efficiently than scattered
 ones: counting multiplications does not predict a time, only a
 measurement does.
 
+\paragraph{Do more simulations win more games?} A faster engine allows
+more simulations. On $1300$ new games, run~20 won $68.5\%$ alone,
+$77.0\%$ with $25$ simulations and $74.7\%$ with $50$. Both searches beat
+the network alone ($+8.5$ points, $95\%$ interval $+5.2$ to $+11.7$, and
+$+6.2$, $+2.8$ to $+9.5$), but the $50$ simulations did not do better than
+the $25$: $-2.3$ points ($-5.4$ to $+0.8$, $p = 0.16$).
+
+A more direct test compares the moves themselves. In $97$ games played
+with $25$ simulations, each time a search of $50$ would have chosen
+another move ($6.1$ times per game), both moves were played $40$ times
+from this very position, the network alone going on. Pacman was caught
+within $30$ moves after $7.3\%$ of the moves of $25$ simulations and
+$6.8\%$ of those of $50$: here the $50$ simulations look better, by $3.2$
+captures per $100$ games ($0.4$ to $6.1$). The two tests do not measure
+quite the same thing (a game won, a capture avoided soon), and they lean
+in opposite directions: no difference between $25$ and $50$ simulations is
+established, and the cheaper search is kept. More simulations estimate
+more precisely what the search can see, ten moves ahead with a learnt
+model of the ghosts; they do not make it see more.
+
 \paragraph{A search that fits between two moves.} The number of
 simulations can now be chosen for the computer on which the game is
 played. Let $T$ be the time allowed for a search and $t$ the time of one
 simulation, measured on this computer at the start: the search gets
-$n = \lfloor T / t \rfloor$ simulations, where $\lfloor x \rfloor$ is the
-largest integer not above $x$. As the times vary from one position to
-another, $t$ is taken so that $9$ searches out of $10$ last at most
-$n\,t$. The display draws each move as $3$ images, each followed by a
-pause of $120$~ms, and the search of the next move runs during this
-animation: $T = 3 \times 120 = 360$~ms. For example, $t = 7$~ms gives
-$360 / 7 = 51.4$, so $n = 51$; a computer twice as slow, $t = 14$~ms,
-gets $n = \lfloor 25.7 \rfloor = 25$. The time per simulation is measured
+\begin{equation*}
+  n = \min\bigl(25, \lfloor T / t \rfloor\bigr)
+\end{equation*}
+simulations, where $\lfloor x \rfloor$ is the largest integer not above
+$x$. As the times vary from one position to another, $t$ is taken so that
+$9$ searches out of $10$ last at most $n\,t$. The display draws each move
+as $3$ images, each followed by a pause of $120$~ms, and the search of the
+next move runs during this animation: $T = 3 \times 120 = 360$~ms. For
+example, $t = 7$~ms gives $360 / 7 = 51.4$, more than $25$, so $n = 25$; a
+computer three times as slow, $t = 21$~ms, gets
+$n = \lfloor 17.1 \rfloor = 17$. The time per simulation is measured
 rather than deduced from the number of cores: one at a time, each
 simulation waits for the result of the one before, and a second core
 shortened the searches of $25$ simulations by only $18\%$. The command is

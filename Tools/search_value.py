@@ -4,6 +4,8 @@ Where does the search earn its points? In games played with the search of pacman
 position, --repeats times each with the same random seeds, the network alone going on: how often is
 Pacman caught within the next --horizon moves? The changes are then sorted by the number of ghosts
 close to Pacman (at most 6 cells away, rows + columns: the condition of the search).
+With --against N, the search is compared with a search of N simulations instead of the network: each
+time the two choose different moves, both are played as above (the games go on with --sims).
 
 Usage (from the repository's root; a game takes about 35 s on one core):
     python3 Tools/search_value.py CHECKPOINT --games 124 --part 0/2 --out A.jsonl
@@ -61,6 +63,10 @@ def play(a):
                 if near:
                     searches[near] = searches.get(near, 0) + 1
                     chosen = search.select_action(env, stack, move)
+                    if a.against:               # 'move' becomes that of the other search
+                        search.n_simulations = a.against
+                        move = search.select_action(env, stack, move)
+                        search.n_simulations = a.sims
                     if chosen != move:
                         rng, weights = np.random.get_state(), agent.weights.copy()
                         frames = [f.copy() for f in stack]
@@ -72,7 +78,7 @@ def play(a):
                         out.write(json.dumps({"g": g, "n": n, "D": ghosts, "near": near,
                                               "power": int(env.power_credit), "net": lost[0],
                                               "search": lost[1], "repeats": a.repeats}) + "\n")
-                        move = chosen
+                    move = chosen
                 env.step(agent.actions[move])
                 state = agent.observe(0)
                 n += 1
@@ -113,6 +119,8 @@ def main():
     p.add_argument("--games", type=int, default=124)
     p.add_argument("--part", default="0/1", help="i/n: this process plays the games i, i + n, ...")
     p.add_argument("--sims", type=int, default=25)
+    p.add_argument("--against", type=int, default=0, help="compare with a search of N simulations "
+                                                          "(in the summary: the 'network' is this search)")
     p.add_argument("--repeats", type=int, default=40)
     p.add_argument("--horizon", type=int, default=30)
     p.add_argument("--model", default=os.path.join(ROOT, "Trainings/ghost_model_v3.npz"))

@@ -311,7 +311,7 @@ def parse_args():
     parser.add_argument("--realtime", action="store_true",
                         help="search while playing (game v2, A2C agent): the time per simulation is "
                              "measured at the start, the search gets as many simulations as fit in the "
-                             "pauses of a move (3 x --speed), and a displayed game is shown while it is "
+                             "pauses of a move (3 x --speed), at most 25 (or --mcts N), and a displayed game is shown while it is "
                              "played. Needs a C++ compiler (see cpp/README.md)")
     parser.add_argument("-w", "--workers", type=int, default=1,
                         help="number of games played in parallel (CPU processes); useful with --search")
@@ -404,7 +404,8 @@ def make_player(args, checkpoint, quiet=False):
         try:
             from cpp.live import LiveSearch
             search = LiveSearch(agent, args.mcts_model or os.path.join(REPO_DIR, "Trainings/ghost_model_v3.npz"),
-                                DRAWINGS * args.speed, horizon=args.mcts_horizon, radius=args.mcts_radius)
+                                DRAWINGS * args.speed, horizon=args.mcts_horizon, radius=args.mcts_radius,
+                                max_simulations=args.mcts)
         except (ImportError, OSError, RuntimeError, subprocess.CalledProcessError) as e:
             sys.exit(f"--realtime needs the C++ engine, which could not be built (see cpp/README.md): {e}")
         cores, ms, n = search.calibrate()

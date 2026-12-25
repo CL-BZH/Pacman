@@ -24,19 +24,21 @@ from cpp.build import load
 
 class LiveSearch(MCTS):
     MIN_SIMULATIONS = 5     # below, the agent plays alone (fewer than 10 were never evaluated)
-    MAX_SIMULATIONS = 100   # above, the search gained little (400 against 100: +1 point, p = 0.57)
+    MAX_SIMULATIONS = 25    # (default of max_simulations) 50 won no more games: 74.7% against 77.0%
 
-    def __init__(self, agent, ghost_model_file, budget, n_simulations=10, horizon=10, radius=6):
+    def __init__(self, agent, ghost_model_file, budget, n_simulations=10, horizon=10, radius=6,
+                 max_simulations=None):
         '''
         agent: an A2C_PacmanAgent. ghost_model_file: the learnt model of the ghosts (.npz).
         budget: seconds between two moves. n_simulations: per search, until calibrate() sets it.
-        horizon, radius: as MCTS. The visits are counted once and a move not yet tried is worth the
+        max_simulations: calibrate() sets no more. horizon, radius: as MCTS. The visits are counted once and a move not yet tried is worth the
         mean value of its parent (count_once=True, untried="parent").
         '''
         super().__init__(agent, n_simulations=n_simulations, horizon=horizon, radius=radius,
                          ghost_model="learned", ghost_model_file=ghost_model_file,
                          count_once=True, untried="parent")
         self.budget = budget
+        self.max_simulations = max_simulations or self.MAX_SIMULATIONS
         self.pc = load()
         state = {k: v.detach().cpu() for k, v in agent.A2C.a2c_net.state_dict().items()}
         self.net = self.pc.Network(state, "cpu", sparse=True)
@@ -147,13 +149,13 @@ class LiveSearch(MCTS):
         self.worker.submit(torch.set_num_threads, best[0]).result()     # (a setting of each thread)
         n, t = 0, best[1]
         for _ in range(3):                              # (a longer search takes less per simulation)
-            n = min(int(self.budget / t), self.MAX_SIMULATIONS)
+            n = min(int(self.budget / t), self.max_simulations)
             if n < self.MIN_SIMULATIONS:
                 n = 0
                 break
             self.n_simulations = n
             t = self._time_per_simulation(games)
-            if n * t <= self.budget < (n + 1) * t:
+            if n * t <= self.budget and (n == self.max_simulations or self.budget < (n + 1) * t):
                 break
         self.n_simulations = n
         self.times, self.n_searches, self.n_changed = [], 0, 0
