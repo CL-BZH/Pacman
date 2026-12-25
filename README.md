@@ -1563,6 +1563,24 @@ of 25 simulations. The player itself was checked: with the same number of simula
 games, move for move, as the program of the evaluations. Its strength with 50 simulations is the next
 measurement (`Tools/search_realtime_kaggle_cpu.ipynb`, with the fast network: `--sparse`).
 
+**When to search?** The search is used when a ghost is at most 6 cells away (rows + columns), 70% of the
+moves. Farther, it would change little: with 25 simulations, on 7000 positions of 120 games, it changes 3.9%
+of the network's moves with a ghost within 6 cells, 1.9% at 7 or 8, 1.2% at 9 or 10, 0.8% beyond: about 1
+more move per game, for 8 today. Conversely, would it be enough to search when two ghosts are
+close? `Tools/search_value.py` plays 124 games with the search and, each time it changes the network's move,
+plays both moves from this position, 40 times each, the network alone going on, and counts how often Pacman is
+caught within 30 moves (data: `Trainings/A2C/PPO_v2/search_value_124.jsonl`):
+
+| Ghosts within 6 cells | Searches per game | Moves changed | Caught after the network's move / the search's | Saved per change (95%) | Per 100 games |
+|---|---|---|---|---|---|
+| one | 88 | 3.2 | 6.4% / 5.4% | 1.0 point (0.4 to 1.6) | 3.1 |
+| two or three | 102 | 4.3 | 9.9% / 8.4% | 1.5 points (0.7 to 2.3) | 6.5 |
+| all | 191 | 7.6 | 8.4% / 7.2% | 1.3 points (0.8 to 1.8) | 9.6 |
+
+The total, about 10 captures avoided per 100 games, agrees with the points that the search wins over the
+network alone. A third of them come from positions with a single ghost close: searching only with two would
+lose them, to save half of the computation. The condition stays as it is.
+
 With the CPU games, the small searches have now been played on 1950 games each (1300 on the GPU, 650
 on the CPU, earlier count): 73.9% with 10 simulations (+5.4 points against the network alone, 95%
 +2.7 to +8.1, p = 0.0001) and 76.9% with 25 (+8.4, +5.7 to +11.1).
