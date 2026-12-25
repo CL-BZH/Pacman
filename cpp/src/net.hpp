@@ -12,13 +12,16 @@
 
 #include <torch/torch.h>
 
+#include "sparse_net.hpp"
+
 namespace pacman {
 
 class Network {
 public:
-    // state_dict: the checkpoint's tensors by name ("features.0.weight", ..., "action_mirror").
+    // sparse: on the CPU, evaluate the network with SparseNet (several times faster for one position
+    // at a time, the same outputs up to rounding). state_dict: the checkpoint's tensors by name ("features.0.weight", ..., "action_mirror").
     explicit Network(const std::map<std::string, torch::Tensor>& state_dict,
-                     torch::Device device = torch::kCPU);
+                     torch::Device device = torch::kCPU, bool sparse = false);
 
     // (logits [B, actions], values [B]) for states [B, planes, rows, columns].
     std::pair<torch::Tensor, torch::Tensor> forward(const torch::Tensor& states) const;
@@ -29,10 +32,13 @@ public:
 
 private:
     std::pair<torch::Tensor, torch::Tensor> trunk(const torch::Tensor& x) const;
+    std::pair<torch::Tensor, torch::Tensor> forward_sparse(const torch::Tensor& states) const;
 
     torch::Device device_;
     std::vector<std::pair<torch::Tensor, torch::Tensor>> convs_;   // (weight, bias)
     torch::Tensor fc_w_, fc_b_, policy_w_, policy_b_, value_w_, value_b_;
+    bool sparse_;
+    SparseNet sparse_net_;
     torch::Tensor mirror_;                                         // empty if not symmetric
 };
 

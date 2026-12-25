@@ -4,7 +4,8 @@
 
 namespace pacman {
 
-Network::Network(const std::map<std::string, torch::Tensor>& sd, torch::Device device) : device_(device) {
+Network::Network(const std::map<std::string, torch::Tensor>& sd, torch::Device device, bool sparse)
+    : device_(device), sparse_(sparse) {
     auto get = [&](const std::string& name) {
         auto it = sd.find(name);
         if (it == sd.end()) throw std::invalid_argument("Network: no tensor " + name + " in the state_dict");
@@ -22,6 +23,35 @@ Network::Network(const std::map<std::string, torch::Tensor>& sd, torch::Device d
     value_w_ = get("value.weight");
     value_b_ = get("value.bias");
     if (sd.count("action_mirror")) mirror_ = get("action_mirror").to(torch::kLong);
+    if (sparse_) {
+        if (!device_.is_cpu()) throw std::invalid_argument("Network: sparse=true is for the CPU");
+        sparse_net_ = SparseNet(convs_, fc_w_, fc_b_, policy_w_, policy_b_, value_w_, value_b_);
+    }
+}
+
+// forward() with SparseNet: the boards one by one, shared between the threads of LibTorch.
+std::pair<torch::Tensor, torch::Tensor> Network::forward_sparse(const torch::Tensor& states) const {
+    const torch::Tensor s = states.contiguous();
+    const int64_t b = s.size(0), size = s.numel() / b;
+    const int rows = static_cast<int>(s.size(2)), columns = static_cast<int>(s.size(3)), n = n_actions();
+    const float* x = s.data_ptr<float>();
+    // The boards, then (with the mirror) their images: as many separate jobs for the threads
+    const int64_t jobs = mirror_.defined() ? 2 * b : b;
+    torch::Tensor l = torch::empty({jobs, n}), v = torch::empty({jobs});
+    float *lp = l.data_ptr<float>(), *vp = v.data_ptr<float>();
+    at::parallel_for(0, jobs, 1, [&](int64_t from, int64_t to) {
+        for (int64_t k = from; k < to; ++k)
+            sparse_net_.forward(x + k % b * size, rows, columns, k >= b, lp + k * n, vp + k);
+    });
+    if (!mirror_.defined()) return {l, v};
+    torch::Tensor logits = torch::empty({b, n}), values = torch::empty({b});
+    float *out = logits.data_ptr<float>(), *out_v = values.data_ptr<float>();
+    const int64_t* mirror = mirror_.data_ptr<int64_t>();
+    for (int64_t k = 0; k < b; ++k) {
+        for (int a = 0; a < n; ++a) out[k * n + a] = (lp[k * n + a] + lp[(b + k) * n + mirror[a]]) / 2;
+        out_v[k] = (vp[k] + vp[b + k]) / 2;
+    }
+    return {logits, values};
 }
 
 // ActorCriticCNN._forward: the trunk and the two heads.
@@ -40,6 +70,7 @@ std::pair<torch::Tensor, torch::Tensor> Network::trunk(const torch::Tensor& x0) 
 std::pair<torch::Tensor, torch::Tensor> Network::forward(const torch::Tensor& states) const {
     torch::NoGradGuard no_grad;
     const torch::Tensor s = states.to(device_, torch::kFloat32);
+    if (sparse_) return forward_sparse(s);
     if (!mirror_.defined()) return trunk(s);
     auto [logits, values] = trunk(torch::cat({s, torch::flip(s, {-1})}));
     const int64_t b = s.size(0);

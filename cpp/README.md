@@ -23,6 +23,10 @@ The parts:
   `bridge.make_ghost_model`; `Game.set_ghost_model` makes the ghosts of a game move by it);
 * `src/net.hpp`, `net.cpp`: the actor-critic network with LibTorch (`Network(state_dict, device)`,
   `forward`), PyTorch's outputs bit for bit for the same batch;
+* `src/sparse_net.hpp`, `sparse_net.cpp`: the same network without LibTorch, for the CPU
+  (`Network(state_dict, "cpu", sparse=True)`): it skips the zeros (90% of the numbers) and the cells
+  that did not change since the last board; the same outputs up to rounding, about twice as fast
+  for one position at a time;
 * `src/steps.hpp`: `Steps<T>`, a C++20 coroutine that stops at each request for the network (the
   Python generators of `pacman_mcts.py` and `pacman_play.py`);
 * `src/pyfloat.hpp`: `PyFloat`, a number with numpy's type (Python float or float32), so that the

@@ -84,6 +84,10 @@ def loss_cause(power_before, died_on_pacman_move):
     return "other"
 
 
+# Images drawn for each move of a displayed game (PacmanEnvironment.colormap)
+DRAWINGS = 3
+
+
 def play_game(env, agent, stockastic=False, display=False, wait=15, speed=0.12, max_moves=800, search=None,
               live=False):
     '''
@@ -93,7 +97,7 @@ def play_game(env, agent, stockastic=False, display=False, wait=15, speed=0.12, 
         display: show the game in a window. The game is computed first, then shown at a
                  constant speed (moves that use the search take longer to compute).
         wait: seconds to wait before the game starts (display only).
-        speed: pause between two moves in seconds (display only).
+        speed: pause after each of the 3 images of a move, in seconds (display only).
         max_moves: the game is aborted after this number of moves.
         search: optional LookaheadSearch (see pacman_search.py) used when a ghost is close.
         live: with display, show each move as soon as it is played instead of computing the game first.
@@ -105,7 +109,7 @@ def play_game(env, agent, stockastic=False, display=False, wait=15, speed=0.12, 
     frames = [] if display else None
     show = None
     if display and live:
-        show = LiveDisplay(env, wait, speed)
+        show = LiveDisplay(env, agent, search, wait, speed)
     elif display:
         show = lambda: frames.append(env.clone())
         if search is not None:
@@ -123,6 +127,9 @@ def play_game(env, agent, stockastic=False, display=False, wait=15, speed=0.12, 
     except StopIteration as end:
         result = end.value
     if display and live:
+        if show.times:
+            print(f"A move on the screen: {np.mean(show.times):.2f} s, of which {DRAWINGS * speed:.2f} s of "
+                  "pauses, the rest to draw the images")
         plt.ioff()
         plt.show()
     elif display:
@@ -193,21 +200,24 @@ def play_game_steps(env, agent, stockastic=False, max_moves=800, search=None, on
 
 class LiveDisplay:
     '''
-    Shows a game while it is played: called after each move, it draws the board and waits for what is
-    left of 'speed' seconds once the time taken to choose the move is deducted.
+    Shows a game while it is played: called after each move, it draws the move (an animation of
+    DRAWINGS images, each followed by a pause of 'speed' seconds) while the search of the next move
+    runs in another thread (LiveSearch.prepare).
     '''
-    def __init__(self, env, wait, speed):
-        self.env, self.wait, self.speed, self.fig, self.last = env, wait, speed, None, None
+    def __init__(self, env, agent, search, wait, speed):
+        self.env, self.agent, self.search, self.wait, self.speed = env, agent, search, wait, speed
+        self.fig, self.times = None, []         # (seconds of each move on the screen)
 
     def __call__(self):
+        self.search.prepare(self.env, self.agent.frame_stacks[0])
+        start = time.perf_counter()
         if self.fig is None:                    # the start of the game
             self.width, self.height, self.fig, self.ax = open_board(self.env)
-            pause = max(self.wait, 0.01)
+            self.env.colormap(self.width, self.height, self.fig, self.ax, max(self.wait, 0.01))
         else:
             self.ax.cla()
-            pause = max(self.speed - (time.perf_counter() - self.last), 0.001)
-        self.env.colormap(self.width, self.height, self.fig, self.ax, pause)
-        self.last = time.perf_counter()
+            self.env.colormap(self.width, self.height, self.fig, self.ax, self.speed)
+            self.times.append(time.perf_counter() - start)
 
 
 def open_board(env):
@@ -226,7 +236,7 @@ def animate_game(frames, wait, speed):
     '''
     Show a game from the copies of the environment taken after each move.
         wait: seconds to wait before the first move.
-        speed: pause between two moves in seconds.
+        speed: pause after each of the 3 images of a move, in seconds.
     '''
     env = frames[0]
     width, height, fig, ax = open_board(env)
@@ -266,7 +276,8 @@ def parse_args():
     parser.add_argument("--wait", type=float, default=3.,
                         help="seconds to wait before a displayed game starts")
     parser.add_argument("--speed", type=float, default=0.12,
-                        help="pause between two moves of a displayed game (seconds)")
+                        help="pause after each image of a displayed game (seconds); a move is an animation "
+                             "of 3 images")
     parser.add_argument("--max-moves", type=int, default=800,
                         help="games longer than this are aborted")
     parser.add_argument("--search", type=int, default=0, metavar="N",
@@ -298,9 +309,9 @@ def parse_args():
                         help="with --mcts-ghosts learned: the model's file (Tools/ghost_model_train.py)")
     parser.add_argument("--realtime", action="store_true",
                         help="search while playing (game v2, A2C agent): the time per simulation is "
-                             "measured at the start, the search gets as many simulations as fit in "
-                             "--speed, and a displayed game is shown while it is played. Needs a C++ "
-                             "compiler (see cpp/README.md)")
+                             "measured at the start, the search gets as many simulations as fit in the "
+                             "pauses of a move (3 x --speed), and a displayed game is shown while it is "
+                             "played. Needs a C++ compiler (see cpp/README.md)")
     parser.add_argument("-w", "--workers", type=int, default=1,
                         help="number of games played in parallel (CPU processes); useful with --search")
     parser.add_argument("--seed", type=int, default=None,
@@ -386,13 +397,13 @@ def make_player(args, checkpoint, quiet=False):
         try:
             from cpp.live import LiveSearch
             search = LiveSearch(agent, args.mcts_model or os.path.join(REPO_DIR, "Trainings/ghost_model_v3.npz"),
-                                args.speed, horizon=args.mcts_horizon, radius=args.mcts_radius)
+                                DRAWINGS * args.speed, horizon=args.mcts_horizon, radius=args.mcts_radius)
         except (ImportError, OSError, RuntimeError, subprocess.CalledProcessError) as e:
             sys.exit(f"--realtime needs the C++ engine, which could not be built (see cpp/README.md): {e}")
         cores, ms, n = search.calibrate()
         print(f"This computer: {ms:.1f} ms per simulation, network on {cores} core(s). "
-              + (f"Search of {n} simulations within the {1000 * args.speed:.0f} ms of a move" if n else
-                 f"Too slow to search within the {1000 * args.speed:.0f} ms of a move: the agent plays "
+              + (f"Search of {n} simulations within the {1000 * search.budget:.0f} ms of a move" if n else
+                 f"Too slow to search within the {1000 * search.budget:.0f} ms of a move: the agent plays "
                  "alone (a larger --speed leaves more time)"))
     elif args.mcts > 0:
         if args.agent != "a2c":

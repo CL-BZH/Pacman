@@ -120,9 +120,10 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         });
 
     py::class_<Network, std::shared_ptr<Network>>(m, "Network")
-        .def(py::init([](const std::map<std::string, torch::Tensor>& sd, const std::string& device) {
-                 return std::make_shared<Network>(sd, torch::Device(device));
-             }), py::arg("state_dict"), py::arg("device") = "cpu")
+        .def(py::init([](const std::map<std::string, torch::Tensor>& sd, const std::string& device,
+                         bool sparse) {
+                 return std::make_shared<Network>(sd, torch::Device(device), sparse);
+             }), py::arg("state_dict"), py::arg("device") = "cpu", py::arg("sparse") = false)
         .def("forward", [](const Network& n, const torch::Tensor& x) {
             auto [l, v] = n.forward(x);
             return py::make_tuple(l, v);

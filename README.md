@@ -1528,10 +1528,11 @@ p = 0.12): not shown, but it is the sounder rule, and it does not do worse than 
 point, -2.7 to +3.8). Waves of 5 win exactly as many games as 10 simulations one at a time, which take less
 time on one core and on two: they are not used.
 
-**How many simulations for real time?** A displayed game pauses 0.12 s between two drawings of the board
-(`--speed`): that is the time a search may take without slowing the game down. The time per search, one
-game at a time, on this repository's container (`Tools/search_timing.py`; another day's measurements,
-above, were up to 40% slower):
+**How many simulations for real time?** A displayed game draws each move as an animation of 3 images, each
+followed by a pause of 0.12 s (`--speed`): 0.36 s, plus the time to draw. A search that runs in another
+thread during this animation does not slow the game down. The time per search with LibTorch, one game at a
+time, on this repository's container (`Tools/search_timing.py`; another day's measurements, above, were up
+to 40% slower):
 
 | Time per search | 1 core | 2 cores |
 |---|---|---|
@@ -1539,21 +1540,23 @@ above, were up to 40% slower):
 | 25 simulations, one at a time | 211 ms | 172 ms |
 | 25 simulations, waves of 5 | 157 ms | 97 ms |
 
-A second core helps little when the simulations run one at a time, since each waits for the result of the
-one before. The number of cores does not say how fast they are either, so the real-time player measures:
+About 95% of this time is spent in the network, evaluated 11 times per simulation. But 90% of the numbers
+that enter its layers are zeros, and from one move to the next only a third to a half of the cells change
+in each layer. `cpp/src/sparse_net.cpp` skips both: the same outputs up to rounding, 2.3 times faster in a
+search (5.6 to 7 ms per simulation against 13.5 to 15 on one core, measured in turn). The real-time player
+uses it:
 
 ```bash
 python pacman_play.py -g v2 --realtime               # run 20 and its search, shown while it plays
-python pacman_play.py -g v2 --realtime --speed 0.25  # more time per move, more simulations
+python pacman_play.py -g v2 --realtime --speed 0.05  # a faster game, fewer simulations
 python pacman_play.py -g v2 --realtime -n 100        # statistics, without display
 ```
 
-At the start, `--realtime` (`cpp/live.py`, the C++ engine) times searches of 10 simulations on 12 positions
-with the network on 1, 2, 4... cores, keeps the fastest number of cores, and takes the time per simulation t
-that 9 searches out of 10 do not exceed. The searches then get 0.8 x 0.12 / t simulations (the margin is for
-the display: between two drawings, the searches are about 20% slower), at most 100; under 5, the network
-plays alone. On this container, t = 11 ms: 8 simulations, 99 ms per search in a displayed game, 13% of them
-over 0.12 s. Searches of fewer than 10 simulations were not evaluated on many games.
+The number of cores does not say how fast a computer is, so `--realtime` (`cpp/live.py`) measures: at the
+start, it times searches on 12 positions with the network on 1, 2, 4... cores, keeps the fastest number of
+cores, and takes the largest number of simulations with which 9 searches out of 10 fit in the pauses of a
+move (at most 100; under 5, the network plays alone). On this container: 41 to 62 simulations, a move every
+0.58 s on the screen (0.22 s to draw its images), searches of 0.17 to 0.21 s on average, 0.44 s at most.
 
 With the CPU games, the small searches have now been played on 1950 games each (1300 on the GPU, 650
 on the CPU, earlier count): 73.9% with 10 simulations (+5.4 points against the network alone, 95%

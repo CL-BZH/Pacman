@@ -384,6 +384,35 @@ def test_games_with_search(pc):
     assert sum(r["searches"] for r in c) > 50
 
 
+def test_sparse_network(pc):
+    '''The network evaluated by SparseNet gives LibTorch's outputs up to rounding, whatever the boards
+    evaluated before, on 1 or 2 threads.'''
+    import torch
+    import pacman_play as pp
+    env, agent = _agent("v2", "Trainings/A2C/PPO_v2/pacman_a2c_teacher_r3.pth")
+    state = {k: v.detach() for k, v in agent.A2C.a2c_net.state_dict().items()}
+    slow, fast = pc.Network(state, "cpu"), pc.Network(state, "cpu", sparse=True)
+    x, s = [], pp.new_game(agent, 7)
+    while not env.end and len(x) < 60:
+        x.append(torch.as_tensor(np.asarray(s)).float().reshape(1, 16, 15, 17))
+        env.step(agent.actions[agent.select_action(s)[0]])
+        s = agent.observe(0)
+    order = list(range(len(x))) + list(np.random.RandomState(0).permutation(len(x)))
+    first, threads = {}, torch.get_num_threads()
+    try:
+        for t in (1, 2):
+            torch.set_num_threads(t)
+            for k in order:
+                a, b = slow.forward(x[k]), fast.forward(x[k])
+                assert (a[0] - b[0]).abs().max() < 1e-4 and (a[1] - b[1]).abs().max() < 1e-4
+                f = first.setdefault(k, b)          # the same bits each time
+                assert torch.equal(f[0], b[0]) and torch.equal(f[1], b[1])
+        batch = fast.forward(torch.cat(x))
+        assert all(torch.equal(batch[0][k], first[k][0][0]) for k in range(len(x)))
+    finally:
+        torch.set_num_threads(threads)
+
+
 def test_live_search(pc):
     '''The search of pacman_play.py --realtime plays the moves of MCTS, and its calibration leaves
     the game's random numbers and the agent's start weights as they were.'''
@@ -400,6 +429,7 @@ def test_live_search(pc):
     assert cores >= 1 and ms > 0 and 0 <= n <= live.MAX_SIMULATIONS
     assert (agent.weights == weights).all() and (np.random.get_state()[1] == rng[1]).all()
     live.n_simulations = 10
+    live.net = live.torch_net               # (the outputs of MCTS, bit for bit)
     mcts = MCTS(agent, n_simulations=10, ghost_model="learned", ghost_model_file=model,
                 count_once=True, untried="parent")
     state = pp.new_game(agent, 5)
@@ -408,6 +438,8 @@ def test_live_search(pc):
         a = agent.select_action(state)[0]
         n0 = mcts.n_searches
         b = mcts.select_action(env, agent.frame_stacks[0], a)
+        if searches % 2:                    # (the same move when the search runs in another thread)
+            live.prepare(env, agent.frame_stacks[0])
         assert live.select_action(env, agent.frame_stacks[0], a) == b
         if mcts.n_searches > n0:
             assert {m: (v[0], float(v[1]), float(v[2])) for m, v in mcts.last.items()} == live.last

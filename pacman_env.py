@@ -625,7 +625,8 @@ class PacmanEnvironment:
 
     def colormap(self, width, height, fig, ax, speed=0.12):
         '''
-        Draw the board. 'speed' is the duration (in seconds) of the pause after drawing.
+        Draw the last move: an animation of 3 images. 'speed' is the duration (in seconds) of the
+        pause after each image.
         '''
         
         # Get all ghosts positions and headings
