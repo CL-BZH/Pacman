@@ -1580,6 +1580,10 @@ caught within 30 moves (data: `Trainings/A2C/PPO_v2/search_value_124.jsonl`):
 The total, about 10 captures avoided per 100 games, agrees with the points that the search wins over the
 network alone. A third of them come from positions with a single ghost close: searching only with two would
 lose them, to save half of the computation. The condition stays as it is.
+(Only 66% of these 124 games were won. This was checked: from the same starts, the evaluation program plays
+the same games, 40 out of 40 compared, and wins 71.5% of the 130 games of these seeds with its own starts,
+where the network alone wins 67.7%: a hard draw, not a weaker player. The table does not use the results of
+the games.)
 
 With the CPU games, the small searches have now been played on 1950 games each (1300 on the GPU, 650
 on the CPU, earlier count): 73.9% with 10 simulations (+5.4 points against the network alone, 95%
