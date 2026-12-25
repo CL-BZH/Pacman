@@ -2,7 +2,7 @@
 Quick checks of the game, the agents and the tools (about a minute on a CPU):
     python3 -m pytest tests -q          (from the repository's root)
 '''
-import os, sys
+import os, random, sys
 import numpy as np
 import pytest
 import torch
@@ -175,3 +175,42 @@ def test_many_games_at_once(v2):
     assert run(1, None, [pb.games_job(games, base, max_moves=moves)]) == [key(ref)]
     jobs = [pb.games_job([k], base, max_moves=moves) for k in range(4)]
     assert run(1, 4, jobs) == run(3, 4, jobs)
+
+
+def test_display_draws_only_what_moves():
+    '''Each image of a displayed game, made by drawing only what moves over the maze kept in memory, is
+    the same as a complete drawing, and the axes are not shown.'''
+    import matplotlib
+    backend = matplotlib.get_backend()
+    matplotlib.use("Agg")
+    from matplotlib import pyplot as plt
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    import pacman_play as pp
+    from pacman_display import BoardView
+    from pacman_env import PacmanEnvironment
+    from pacman_training import GAMES
+    pp.set_seed(1)
+    env = PacmanEnvironment(GAMES["v2"])
+    env.reset()
+    width, height, fig, ax = pp.open_board(env)
+    view = BoardView.of(fig, ax)
+    show, images = view.show, []
+
+    def checked(seconds):
+        show(0)
+        image = np.asarray(fig.canvas.buffer_rgba()).copy()
+        kept, view.own_drawing = view.own_drawing, True         # (keep the pictures in memory)
+        FigureCanvasAgg.draw(fig.canvas)
+        view.own_drawing = kept
+        assert (image == np.asarray(fig.canvas.buffer_rgba())).all()
+        images.append(image)
+    view.show = checked
+    for k in range(12):
+        env.colormap(width, height, fig, ax, 0)
+        assert BoardView.of(fig, ax) is view and not ax.axison
+        if env.end:
+            break
+        env.step(random.choice(list(env.actions)))
+    assert len(images) >= 6 and any((a != images[0]).any() for a in images)
+    plt.close(fig)
+    matplotlib.use(backend)

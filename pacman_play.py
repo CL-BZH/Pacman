@@ -22,6 +22,7 @@ Examples:
 
 from pacman_training import GAMES  # same game configurations as for the training
 from pacman_env import PacmanEnvironment
+from pacman_display import BoardView
 from pacman_agents import DQN_PacmanAgent
 from pacman_agents import A2C_PacmanAgent
 from matplotlib import pyplot as plt
@@ -216,7 +217,6 @@ class LiveDisplay:
             self.width, self.height, self.fig, self.ax = open_board(self.env)
             self.env.colormap(self.width, self.height, self.fig, self.ax, max(self.wait, 0.01))
         else:
-            self.ax.cla()
             self.env.colormap(self.width, self.height, self.fig, self.ax, self.speed)
             self.times.append(time.perf_counter() - start)
 
@@ -242,11 +242,8 @@ def animate_game(frames, wait, speed):
     env = frames[0]
     width, height, fig, ax = open_board(env)
     env.colormap(width, height, fig, ax, speed)
-    plt.tick_params(left = False, right = False , labelleft = False , 
-                    labelbottom = False, bottom = False) 
     plt.pause(max(wait, 0.01))
-    for k, env in enumerate(frames[1:]):
-        ax.cla()
+    for env in frames[1:]:
         env.colormap(width, height, fig, ax, speed)
     plt.ioff()
     plt.show()
@@ -313,6 +310,9 @@ def parse_args():
                              "measured at the start, the search gets as many simulations as fit in the "
                              "pauses of a move (3 x --speed), at most 25 (or --mcts N), and a displayed game is shown while it is "
                              "played. Needs a C++ compiler (see cpp/README.md)")
+    parser.add_argument("--redraw", action="store_true",
+                        help="draw the whole window at each image of a displayed game, not only what moves "
+                             "(slower; if the window does not show the game correctly)")
     parser.add_argument("-w", "--workers", type=int, default=1,
                         help="number of games played in parallel (CPU processes); useful with --search")
     parser.add_argument("--seed", type=int, default=None,
@@ -471,6 +471,7 @@ def _worker_play(task):
 
 def main():
     args = parse_args()
+    BoardView.redraw = args.redraw
     # Each game gets its own seed so that any game can be replayed identically
     base_seed = args.seed if args.seed is not None else random.SystemRandom().randrange(10**6)
 

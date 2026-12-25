@@ -9,16 +9,14 @@ Created on Sat Apr 27 21:04:33 2024
 from pacman_conf import PacmanConf, Pos
 from ghost_agents import PacmanGhost, EdibleGhostBehaviors
 from pacman_maps import board_cache, board_key
+from pacman_display import BoardView
 import random
 import numpy as np
 import copy
 #import time
-from IPython.display import display, clear_output
 import numpy.matlib
 from scipy.spatial.distance import cdist
-from matplotlib.colors import ListedColormap
 import matplotlib.patches as mpatches
-from matplotlib import pyplot as plt
 from typing import Optional, List
 
 
@@ -626,7 +624,7 @@ class PacmanEnvironment:
     def colormap(self, width, height, fig, ax, speed=0.12):
         '''
         Draw the last move: an animation of 3 images. 'speed' is the duration (in seconds) of the
-        pause after each image.
+        pause after each image. Only what moves is drawn again (see pacman_display.BoardView).
         '''
         
         # Get all ghosts positions and headings
@@ -673,6 +671,7 @@ class PacmanEnvironment:
         
         rows = self.map.rows
         columns = self.map.columns
+        cookie_cells, power_cookie_cells = set(self.cookies), set(self.power_cookies)
 
         power_cookies = []
         cookies = []
@@ -687,16 +686,10 @@ class PacmanEnvironment:
                     Z[i, j] = cells["house"][0]
                 else:
                     Z[i, j] = cells["wall"][0]
-                if (self.cookies != [] and 
-                    (i,j) in self.cookies):
-                    x = j + 0.5
-                    y = rows - i - 0.5
-                    cookies.append((x,y))
-                if (self.power_cookies != [] and 
-                    (i,j) in self.power_cookies):
-                    x = j + 0.5
-                    y = rows - i - 0.5
-                    power_cookies.append((x,y))
+                if (i,j) in cookie_cells:
+                    cookies.append((j + 0.5, rows - i - 0.5, 0.17, cookie_color))
+                if (i,j) in power_cookie_cells:
+                    power_cookies.append((j + 0.5, rows - i - 0.5, 0.22, power_cookie_color))
                 if (ghosts_pos != [] and 
                     (i,j) in ghosts_pos):
                     ghosts_idx = [k for k, pos in enumerate(ghosts_pos) if pos == (i,j)]
@@ -745,11 +738,12 @@ class PacmanEnvironment:
             case 'N':
                 pacman_open = pacmans_open['N']
 
+        view = BoardView.of(fig, ax)
+        view.start_move(Z, [c for (_,c) in cells.values()], cookies, power_cookies)
         n_frames = 3
         for f in range(n_frames):
-            # Clear the output once the new one is ready
-            clear_output(wait=True)
-        
+            view.clear()
+
             if self.power_credit != 0:
                 pacman_color = power_cookie_color
                 pacman_ec = "black"
@@ -762,20 +756,6 @@ class PacmanEnvironment:
                 pacman_color = "red"
                 pacman_alpha = 0.4
 
-            colors = [c for (_,c) in cells.values()]
-            cmap = ListedColormap(colors)
-            ax.pcolormesh(Z[::-1], cmap=cmap, edgecolors='k', alpha=0.8)
-            
-            # Add the power cookie(s)
-            for (x,y) in power_cookies:
-                power_cookie = mpatches.Circle((x,y), 0.22, color=power_cookie_color, ec="none")
-                ax.add_artist(power_cookie)
-
-            # Add the normal cookie(s)
-            for (x,y) in cookies:
-                cookie = mpatches.Circle((x,y), 0.17, color=cookie_color, ec="none")
-                ax.add_artist(cookie)
-
             # Add the cookie that Pacman just ate
             if self.n_steps > 0 and self.last_eaten_cookie['steps'] == self.n_steps:
                 alpha = 1.
@@ -787,11 +767,11 @@ class PacmanEnvironment:
                 if self.last_eaten_cookie['power'] == True:
                     power_cookie = mpatches.Circle((x,y), 0.22, color=power_cookie_color,
                                                    ec="none", alpha=alpha)
-                    ax.add_artist(power_cookie)
+                    view.add(power_cookie)
                 else:
                     cookie = mpatches.Circle((x,y), 0.17, color=cookie_color,
                                              ec="none", alpha=alpha)
-                    ax.add_artist(cookie)
+                    view.add(cookie)
                     
                 
             # Add Pacman
@@ -851,7 +831,7 @@ class PacmanEnvironment:
 
             if self.dead == False or f < 2:
                 for pacman in pacmans:
-                    ax.add_artist(pacman)
+                    view.add(pacman)
 
             # Add the just eaten ghosts (if any)
             if eaten_ghosts != [] :
@@ -865,14 +845,14 @@ class PacmanEnvironment:
                                                     boxstyle=mpatches.BoxStyle("Roundtooth", pad=0.3))
                     ghost_eye_left = mpatches.Circle((x-0.05,y+0.15), 0.07, ec="none", color="white")
                     ghost_eye_right = mpatches.Circle((x+0.2,y+0.15), 0.07, ec="none", color="white")
-                    ax.add_artist(ghost)
-                    ax.add_artist(ghost_eye_left)
-                    ax.add_artist(ghost_eye_right)
-                    ax.add_artist(w)
+                    view.add(ghost)
+                    view.add(ghost_eye_left)
+                    view.add(ghost_eye_right)
+                    view.add(w)
                 else:
                     ghost = mpatches.FancyBboxPatch((x,y), 0.2, 0.2, ec="black", color=color, alpha=0.6,
                                                     boxstyle=mpatches.BoxStyle("Roundtooth", pad=0.3))
-                    ax.add_artist(ghost)
+                    view.add(ghost)
             
                  
             # Add the ghosts
@@ -916,11 +896,11 @@ class PacmanEnvironment:
                 ghost_eye_left = mpatches.Circle((x-0.05,y+0.15), 0.07, ec="none", color=eyes_color)
                 ghost_eye_right = mpatches.Circle((x+0.2,y+0.15), 0.07, ec="none", color=eyes_color)
                 
-                ax.add_artist(ghost)
-                ax.add_artist(ghost_eye_left)
-                ax.add_artist(ghost_eye_right)
+                view.add(ghost)
+                view.add(ghost_eye_left)
+                view.add(ghost_eye_right)
                 if w != None:
-                    ax.add_artist(w)
+                    view.add(w)
 
             if f == 2:
                 self.points = self.cumulated_reward
@@ -932,15 +912,11 @@ class PacmanEnvironment:
                     else:
                         game_over += "\nPacman won!"
                         fontcolor = 'lime'
-                    ax.text(0.2, 0.6, game_over, transform=ax.transAxes,
-                            fontsize=22, color=fontcolor, fontweight='bold',
-                            verticalalignment='top')
+                    view.add(ax.text(0.2, 0.6, game_over, transform=ax.transAxes,
+                                     fontsize=22, color=fontcolor, fontweight='bold',
+                                     verticalalignment='top'))
                 
             info = f"Points: {self.points:.2f}"
-            ax.text(0., 1.08, info, transform=ax.transAxes, fontsize=14,
-                    verticalalignment='top')
-            plt.pause(speed)
-            ax.set_axis_off()
-            #display(fig);
-            if f != 2:
-                ax.cla();
+            view.add(ax.text(0., 1.08, info, transform=ax.transAxes, fontsize=14,
+                             verticalalignment='top'))
+            view.show(speed)

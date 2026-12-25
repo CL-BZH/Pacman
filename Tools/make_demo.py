@@ -16,6 +16,7 @@ matplotlib.use("Agg")
 import numpy as np
 from matplotlib import pyplot as plt
 from PIL import Image
+from pacman_display import BoardView
 
 
 def play(env, agent, seed, max_moves=1000):
@@ -32,7 +33,7 @@ def play(env, agent, seed, max_moves=1000):
 
 
 def record(frames, width_px):
-    '''The pictures drawn by colormap for each copy (captured at each pause of the display).'''
+    '''The pictures drawn by colormap for each copy (three per move).'''
     images = []
     env = frames[0]
     rows, columns = env.state[0].shape[0], env.state[0].shape[1]
@@ -43,20 +44,15 @@ def record(frames, width_px):
     dpi = width_px / width
 
     def capture(_=None):
-        ax.set_axis_off()   # (the display turns the axes off only after its pause)
-        fig.canvas.draw()
+        view._draw(fig.canvas)
         im = Image.frombuffer("RGBA", fig.canvas.get_width_height(), fig.canvas.buffer_rgba()).convert("RGB")
         images.append(im.resize((int(width_px), int(height * dpi))) if im.size[0] != int(width_px) else im)
-    real_pause = plt.pause
-    plt.pause = capture
     fig.set_dpi(dpi)
-    try:
-        for e in frames:
-            ax.cla()
-            e.points = e.cumulated_reward   # (the display updates the score only on its last picture)
-            e.colormap(width, height, fig, ax, 0.)
-    finally:
-        plt.pause = real_pause
+    view = BoardView.of(fig, ax)
+    view.show = capture                     # (instead of showing the picture and waiting)
+    for e in frames:
+        e.points = e.cumulated_reward       # (the display updates the score only on its last picture)
+        e.colormap(width, height, fig, ax, 0.)
     plt.close(fig)
     return images
 

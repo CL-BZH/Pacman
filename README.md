@@ -1556,7 +1556,7 @@ The number of cores does not say how fast a computer is, so `--realtime` (`cpp/l
 start, it times searches on 12 positions with the network on 1, 2, 4... cores, keeps the fastest number of
 cores, and takes the largest number of simulations with which 9 searches out of 10 fit in the pauses of a
 move, at most 25 (`--mcts 50` allows 50); under 5, the network plays alone. Without this limit, it chose 41 to
-62 simulations on this container and 53 on a Mac laptop (6.3 to 7 ms each, a move every 0.66 s on the screen,
+62 simulations on this container and 53 on a Mac laptop (6.3 to 7 ms each,
 0.24 to 0.29 s per search). The player itself was checked: with the same number of simulations, it plays the
 same games, move for move, as the program of the evaluations.
 
@@ -1999,7 +1999,8 @@ and A2C (`ActorCriticCNN`), and for the selection of the device (GPU or CPU).
 
 `pacman_agents.py` is where to find the classes for the DQN and A2C agents
 
-`pacman_env.py` is dedicated for the definition of the Pacman environment.
+`pacman_env.py` is dedicated for the definition of the Pacman environment.  
+`pacman_display.py` draws a game in a window: the maze is drawn once and kept, and only what moves is drawn again.
 
 `pacman_conf.py` just contain a dataclass used for the configuration of the game.
 
