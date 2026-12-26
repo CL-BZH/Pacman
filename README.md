@@ -1261,6 +1261,42 @@ The network is saved as `Trainings/A2C/PPO_v2/pacman_a2c_teacher_r3.pth`:
 
     python pacman_play.py -g v2 -c Trainings/A2C/PPO_v2/pacman_a2c_teacher_r3.pth -n 1000
 
+**A fourth round? A look on the CPU first.** The search of `--realtime` (25 simulations, visits
+counted once, the ghosts' routes) lifts run 20 from 68.5% to about 76%. Would run 20, taught by it,
+keep a part of this? Before spending GPU hours, this search labelled 300 of run 20's own games
+(58,780 positions, `Trainings/A2C/PPO_v2/teacher_round4/`), and `Tools/teacher_offline.py` trained a
+copy of the network on four games in five, without playing (about 20 minutes on one core). The other
+games tell how many of the search's corrections the student makes in games it has not seen. The data
+of round 3, cut to as many positions or to about as many corrections, give the comparison:
+
+| Student, teacher | Positions | Corrections among them | Made in new games | Student's changes that are the search's |
+|---|---|---|---|---|
+| run 6, round 3 | 47,158 | 5,271 (11.2%) | 51% | 67% |
+| run 6, round 3, less data | 17,133 | 1,943 (11.3%) | 49% | 68% |
+| run 20, new teacher | 46,933 | 1,858 (4.0%) | 22% (6.5% before training) | 42% |
+
+The new teacher corrects run 20 three times less often, and what it corrects is harder to learn; the
+amount of data does not explain it (second line). Part of this is chance: a second search with other
+random numbers repeats only about half of these corrections. Run 19, whose round gained nothing,
+made 29% of its corrections in new games.
+
+Do the students win more games? Alone, on the same games:
+
+| | first 3000 games | 7000 other games | all 10,000 |
+|---|---|---|---|
+| run 6 | 64.6% | | |
+| its student, all the data of round 3 | 65.0% | | |
+| run 20 | 70.4% | 69.8% | 70.0% |
+| its student, new teacher | 71.9% | 70.1% | 70.6% |
+
+The student of run 20 is not shown better: +0.7 point (95%: -0.5 to +1.8, p = 0.27); the +1.5 of
+the first 3000 games was not found again in the next 7000 (+0.3). But this kind of training
+underrates a round: the student of run 6 makes as many corrections in new games as run 20 (54%
+against 53%) and wins no more than run 6 (+0.4, -2.0 to +2.8), where run 20, taught by the same data
+while it played (PPO), wins 5.8 points more. Copying the search's moves was not enough. So only the
+first table compares the rounds, and it says little is left to learn this way: the GPU round was
+not run.
+
 #### The taught network inside the search
 
 A search uses its network as prior, as rollout policy and as value. Is the fair search built on the
@@ -2092,8 +2128,8 @@ more often), a smaller coefficient, and a repeated run. A stronger teacher (400 
 eight times more positions, run 20) carried over better but did not win clearly more (70.3%
 against 69.1%). The fair search on top of the taught network was not measurably stronger than on
 run 6 (75.0% against 73.5% of 2000 games, p = 0.29), and the taught network alone is still 4.7
-points below it. Untried: a next round labelled by the search on run 20 (the teacher would be hardly
-stronger; the gain would have to come from learning more of its corrections), a closed-loop
+points below it. A next round labelled by the search on run 20 was only tried on the CPU, without
+playing: it promises little ("A fourth round?"). Untried: a closed-loop
 search, or the search itself at play time. 400 simulations instead of 100 did not make the fair search
 measurably stronger (+1.0 point on 1300 games, at most about 4): the limit is in the search itself
 (ghost model, open-loop tree or short rollouts), not in its budget; nor did rollouts of 20 moves.

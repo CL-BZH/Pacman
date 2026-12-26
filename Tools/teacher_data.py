@@ -16,7 +16,9 @@ the search's choices while it keeps learning by PPO (run_episodes(teacher_data=.
         when one game is played at a time (checked on 3 games, 484 positions, bit for bit), about
         40 times faster on a GPU. --max-hours stops cleanly: no game is started after it, and the
         games in progress are saved as far as they went ("finished": False in their file).
-        Only --fraction 1 (every search position labelled).
+        Only --fraction 1 (every search position labelled). --flags fp: the search of
+        pacman_play.py --realtime (f, the visits counted once; p, a move not yet tried worth its
+        parent); --sparse: the fast evaluation of the network on the CPU (use --lanes = --threads).
     merge OUTDIR OUT.npz
         All the games in one file: states (float16), targets, changed, game.
 
@@ -90,7 +92,8 @@ def collect_cpp(a, games):
     player = CppPlayer(agent, ghost_model=a.ghosts,
                        ghost_model_file=os.path.abspath(a.ghost_model) if a.ghosts == "learned" else None,
                        sims=a.sims, horizon=a.horizon, lanes=a.lanes, threads=a.threads,
-                       device=device, label=True, max_seconds=a.max_hours * 3600,
+                       device=device, label=True, count_once="f" in a.flags,
+                       untried="parent" if "p" in a.flags else "zero", sparse=a.sparse, max_seconds=a.max_hours * 3600,
                        progress_seconds=600)
     print(f"C++ engine: {a.lanes} games at once in {a.threads} threads, network on {device}, "
           f"stop after {a.max_hours} h", flush=True)
@@ -156,6 +159,8 @@ if __name__ == "__main__":
     c.add_argument("--lanes", type=int, default=128, help="cpp: games at once")
     c.add_argument("--threads", type=int, default=2, help="cpp: CPU threads")
     c.add_argument("--device", default="auto", help="cpp: the network's device")
+    c.add_argument("--flags", default="", help="cpp: letters f and p (see above)")
+    c.add_argument("--sparse", action="store_true", help="cpp: the fast network, on the CPU")
     c.add_argument("--max-hours", type=float, default=0, help="cpp: stop after this time (0: never)")
     m = sub.add_parser("merge")
     m.add_argument("outdir")
