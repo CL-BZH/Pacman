@@ -449,3 +449,24 @@ def test_live_search(pc):
     assert searches == 8
     live.n_simulations = 0                  # too slow a computer: the agent alone
     assert live.select_action(env, agent.frame_stacks[0], a) == a
+
+
+def test_restart_in_the_middle(pc):
+    '''Tools/lost_games.py: a game started again from its middle, with its random state, the agent's
+    images before it and its next moves, goes on as before (the agent alone and with the search).'''
+    import argparse
+    sys.path.insert(0, os.path.join(REPO, "Tools"))
+    import lost_games
+    a = argparse.Namespace(checkpoint=os.path.join(REPO, "Trainings/A2C/PPO_v2/pacman_a2c_teacher_r3.pth"),
+                           ghost_model=os.path.join(REPO, "Trainings/ghost_model_v3.npz"), sims=5, threads=2)
+    p = lost_games.make_player(a)
+    for search in (None, p.search):
+        start = p.starts([[31001]], 0)
+        r = pc.play_games(p.net, start, p.config, search, p.model)[0][0]
+        positions, end = lost_games.replay(p, start[0], r["actions"])
+        assert end.get_state()["end"] and len(positions) == r["moves"]
+        cuts = [len(positions) // 2, len(positions) - 20]
+        starts = [(positions[j][0], None, positions[j][1], r["actions"][j:j + n]) for j in cuts for n in (0, 3)]
+        again = pc.play_games(p.net, starts, p.config, search, p.model)[0]
+        for x, j in zip(again, [j for j in cuts for _ in range(2)]):
+            assert x["actions"] == r["actions"][j:] and x["dead"] == r["dead"]

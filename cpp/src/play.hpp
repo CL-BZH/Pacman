@@ -22,6 +22,11 @@ namespace pacman {
 struct GameStart {
     Game game;
     torch::Tensor torch_state;    // (empty: greedy play only)
+    // To start in the middle of a game (Tools/lost_games.py): the agent's images before this
+    // position, the oldest first (empty: the start of a game, whose first image is repeated),
+    // and the moves to play first, instead of the agent's.
+    std::vector<std::vector<float>> previous = {};
+    std::vector<int> first = {};
 };
 
 // What play_game returns (Python computes the cause of a loss from power_before).
@@ -64,7 +69,9 @@ struct PlayConfig {
 
 // One game (play_game_steps): the agent's moves, changed by the search near the ghosts (or only
 // labelled by it, with config.label). The record is written in *rec as the game goes.
-Steps<bool> play_game(Game game, Search* search, PlayConfig config, GameRecord* rec);
+// previous, first: as in GameStart.
+Steps<bool> play_game(Game game, Search* search, PlayConfig config, GameRecord* rec,
+                      std::vector<std::vector<float>> previous = {}, std::vector<int> first = {});
 
 // The network's outputs for n states: (logits [n, actions], values [n]) on the CPU, the calls
 // of exactly 'chunk' states if chunk > 0 (as pacman_batch.Evaluator).

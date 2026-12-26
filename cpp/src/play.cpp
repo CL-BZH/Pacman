@@ -9,13 +9,18 @@
 
 namespace pacman {
 
-Steps<bool> play_game(Game game, Search* search, PlayConfig config, GameRecord* rec) {
+Steps<bool> play_game(Game game, Search* search, PlayConfig config, GameRecord* rec,
+                      std::vector<std::vector<float>> previous, std::vector<int> first) {
     rec->started = true;
     const long s0 = search ? search->n_searches : 0, c0 = search ? search->n_changed : 0;
-    Frames frames(config.n_frames, observation(game));
+    Frames frames(config.n_frames, previous.empty() ? observation(game) : previous[0]);
+    for (std::size_t k = 1; k < previous.size(); ++k) frames.push(std::move(previous[k]));
+    if (!previous.empty()) frames.push(observation(game));
     while (!game.end) {
         int action;
-        if (game.n_ghosts_in_game() > 0) {
+        if (rec->actions.size() < first.size()) {
+            action = first[rec->actions.size()];
+        } else if (game.n_ghosts_in_game() > 0) {
             action = (co_await Ask{1, frames.state(), true, false}).move;
             if (search && config.label) {
                 // The agent's move is played; the search only labels the position
@@ -202,7 +207,7 @@ void play_lanes(const Network& net, std::vector<GameStart> games, std::vector<Ga
             lane.gen = at::make_generator<at::CPUGeneratorImpl>();
             if (gs.torch_state.defined()) lane.gen.set_state(gs.torch_state);
             lane.steps = play_game(std::move(gs.game), search ? &lane.search : nullptr, config,
-                                   outs[lane.game]);
+                                   outs[lane.game], std::move(gs.previous), std::move(gs.first));
             lane.steps.advance();
             if (!lane.steps.done()) return true;
             lane.steps.take();

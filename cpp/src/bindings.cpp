@@ -248,7 +248,8 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
     }, py::arg("net"), py::arg("game"), py::arg("frames"), py::arg("config"), py::arg("model").none(true),
        py::arg("reward_scale"), py::arg("chunk") = 0);
 
-    // Play the games (a list of (Game, torch generator state or None)), config.lanes at a time;
+    // Play the games (a list of (Game, torch generator state or None), and to start in the middle
+    // of a game, the images before it and the first moves to play), config.lanes at a time;
     // search: a SearchConfig, or None for the agent alone. Returns (records, counters).
     m.def("play_games", [](const Network& net, const py::list& starts, const PlayConfig& cfg,
                            std::optional<SearchConfig> search, std::shared_ptr<GhostModel> model) {
@@ -257,6 +258,10 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
             const auto t = item.cast<py::tuple>();
             GameStart gs{t[0].cast<Game>(), {}};
             if (!t[1].is_none()) gs.torch_state = t[1].cast<torch::Tensor>();
+            if (t.size() > 2)
+                for (const auto& im : t[2].cast<std::vector<py::array_t<float>>>())
+                    gs.previous.emplace_back(im.data(), im.data() + im.size());
+            if (t.size() > 3) gs.first = t[3].cast<std::vector<int>>();
             games.push_back(std::move(gs));
         }
         std::vector<GameRecord> recs;

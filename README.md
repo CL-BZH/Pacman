@@ -2149,6 +2149,10 @@ earlier results stand. A move not yet tried now gets the mean value of its paren
 the same games. On 1300 new games: 77.0% with 25, 74.7%
 with 50, 68.5% alone. `pacman_play.py --realtime` plays with this search, up to 25 simulations if the computer
 can do them between two moves </li>
+<li> When is a lost game lost? `Tools/lost_games.py` (`Tools/lost_games_kaggle_cpu.ipynb`) takes the
+real-time player's lost games back 2 to 40 moves before the capture and plays every possible move many
+times from there: does the search miss an escape, does the danger build up beyond its 10 moves, or is it
+bad luck? </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target, lower it when well above) instead of the fixed linear decay (see the course,
 chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with
