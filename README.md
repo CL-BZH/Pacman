@@ -1915,6 +1915,37 @@ board created after a `v1` one was freed could get the `v1` entries (14 of 163 c
 They are now keyed by `pacman_maps.board_key`, never reused. The trainings and evaluations play a
 single game per process and were not affected.
 
+#### When is a lost game lost?
+
+The real-time player (run 20 and its search of 25 simulations) played 765 new games and lost 160.
+`Tools/lost_games.py` (`Tools/lost_games_kaggle_cpu.ipynb`) took 159 of them back 2 to 40 moves before
+the capture and played every possible move 30 times from there, the same player going on with other
+random numbers (157,890 replays, 10 simulations per search). The risk of a move is the share of the
+replays in which Pacman is caught within 40 moves; the best move is chosen on half of the replays and
+measured on the other half:
+
+| Moves before the capture | Risk of the move played | Saved by the best move (points) |
+|---|---|---|
+| 40 | 3.3% (2.5 to 4.1) | 0.3 (-0.2 to 0.9) |
+| 30 | 5.8% (4.8 to 6.9) | 0.5 (-0.2 to 1.2) |
+| 22 | 7.9% (6.7 to 9.3) | 0.3 (-0.5 to 1.2) |
+| 16 | 11.4% (9.8 to 12.9) | 0.9 (-0.1 to 1.9) |
+| 11 | 17.1% (14.5 to 19.9) | 0.6 (-0.5 to 1.8) |
+| 7 | 31.2% (27.3 to 35.0) | 1.2 (0.1 to 2.4) |
+| 4 | 56.1% (51.4 to 60.8) | 1.2 (0.0 to 2.6) |
+| 2 | 78.8% (75.2 to 82.3) | -0.1 (-1.0 to 0.8) |
+| games won, as many cookies left | 4.1% (3.4 to 4.9) | 0.0 (-0.4 to 0.4) |
+
+![Lost games](Media/v2_lost_games.png)
+
+The danger comes late, and Pacman chooses well: 7 moves before the capture, the other moves are 23
+points riskier than his. No single move would have saved many games: over the last 11 moves, the best
+one saves 0.7 point (0.2 to 1.2) of a risk of 46%. But these small savings, added over the last 40
+moves, would make about 5 points of games won (2 to 8; a rough order of magnitude, since a capture
+avoided for 40 moves can still come later). Only one move is changed at a time: another route through
+the maze is not tested. The data are in `Trainings/A2C/PPO_v2/lost_games_31001.jsonl` and
+`lost_games_51001.jsonl`.
+
 #### What game v2 taught
 
 The work on `v2` went through several wrong turns; the methods that got it out of them are worth
@@ -2149,10 +2180,9 @@ earlier results stand. A move not yet tried now gets the mean value of its paren
 the same games. On 1300 new games: 77.0% with 25, 74.7%
 with 50, 68.5% alone. `pacman_play.py --realtime` plays with this search, up to 25 simulations if the computer
 can do them between two moves </li>
-<li> When is a lost game lost? `Tools/lost_games.py` (`Tools/lost_games_kaggle_cpu.ipynb`) takes the
-real-time player's lost games back 2 to 40 moves before the capture and plays every possible move many
-times from there: does the search miss an escape, does the danger build up beyond its 10 moves, or is it
-bad luck? </li>
+<li> A search that fears a capture more than the game's rewards say (`Tools/search_penalty_kaggle_cpu.ipynb`),
+then a value learnt from the search's own games: the lost games show no big mistake but many small ones
+("When is a lost game lost?") </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target, lower it when well above) instead of the fixed linear decay (see the course,
 chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with

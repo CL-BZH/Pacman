@@ -8,6 +8,7 @@ summary charts, from the evaluation results reported in the README, copied below
     python3 Tools/course_figures.py agreement   Media/v2_planner_agreement.png
     python3 Tools/course_figures.py plateau     Media/v2_plateau.png
     python3 Tools/course_figures.py copying     Media/v2_copying.png
+    python3 Tools/course_figures.py lostgames   Media/v2_lost_games.png
     python3 Tools/course_figures.py ceiling     Media/v2_ceiling.png
     python3 Tools/course_figures.py signtest    Media/stats_sign_test.png
     python3 Tools/course_figures.py power       Media/stats_power.png
@@ -22,6 +23,8 @@ planes, ghostmodel: one position of a game played by run 6 (seed 60001); the dis
 agreement, plateau: the results of Tools/planner_agreement.py and of the 3000-game evaluations.
 copying: the search's corrections made in new games and the games won, for the network that copies
     the search without playing (Tools/teacher_offline.py) and for run 20.
+lostgames: the risk of capture in the real-time player's lost games, move by move before the capture
+    (Tools/lost_games.py, Trainings/A2C/PPO_v2/lost_games_*.jsonl).
 signtest, power: the sign test and the games it needs (course, appendix A).
 nested: the nested Monte Carlo estimate of the mean entropy (course, appendix B).
 '''
@@ -490,6 +493,60 @@ def copying(out):
     print("saved", out)
 
 
+def lostgames(out):
+    '''Left: the risk of capture within 40 moves, 2 to 40 moves before the capture, of the move played,
+    of the other moves (mean) and in games won. Right: in how many of the lost games with all eight
+    positions the risk was last below 20% at each of these distances.'''
+    import glob
+    import json
+    sys.path.insert(0, os.path.join(REPO, "Tools"))
+    from lost_games import BACK, position_risk
+    rows = [json.loads(line) for f in sorted(glob.glob(os.path.join(
+        REPO, "Trainings/A2C/PPO_v2/lost_games_*.jsonl"))) for line in open(f)]
+    rows = [r for r in rows if "kind" in r]
+    rng = np.random.default_rng(0)
+    played, others, games = {b: [] for b in BACK}, {b: [] for b in BACK}, {}
+    won = np.mean([position_risk(r)[0] for r in rows if r["kind"] == "won"])
+    for r in rows:
+        if r["kind"] == "lost":
+            risk = position_risk(r)[0]
+            played[r["back"]].append(risk)
+            games.setdefault(r["of"], {})[r["back"]] = risk
+            o = [100 * np.mean(np.array(v) > 0) for m, v in r["caught"].items() if int(m) != r["played"]]
+            if o:
+                others[r["back"]].append(np.mean(o))
+    fig, (left, right) = plt.subplots(1, 2, figsize=(8.4, 2.9), gridspec_kw={"wspace": 0.4})
+    for data, color, name in ((others, "#e45756", "other moves (mean)"), (played, "#4c78a8", "move played")):
+        m = np.array([np.mean(data[b]) for b in BACK])
+        ci = np.array([np.percentile(np.array(data[b])[rng.integers(len(data[b]), size=(4000, len(data[b])))].mean(1),
+                                     [2.5, 97.5]) for b in BACK])
+        left.fill_between(BACK, ci[:, 0], ci[:, 1], color=color, alpha=0.2, lw=0)
+        left.plot(BACK, m, "o-", color=color, ms=4, lw=1.6, label=name)
+    left.axhline(won, color=MUTED, ls=":", lw=1.2, label="games won")
+    left.set_xlim(41.5, 0.5)
+    left.set_ylim(0, 100)
+    left.set_xticks([40, 30, 22, 16, 11, 7, 4, 2])
+    left.set_xlabel("moves before the capture")
+    left.set_ylabel("risk (%)")
+    left.set_title("The risk rises late", loc="left")
+    left.legend(frameon=False, loc="upper left", fontsize=8.5)
+    full = [g for g in games.values() if len(g) == len(BACK)]
+    last = [min(b for b in g if g[b] < 20) for g in full]
+    n = [last.count(b) for b in BACK[::-1]]
+    right.bar(range(len(BACK)), n, width=0.7, color="#4c78a8")
+    for k, v in enumerate(n):
+        right.text(k, v + 1, v, ha="center", va="bottom", color=INK, fontsize=8.5)
+    right.set_xticks(range(len(BACK)), BACK[::-1])
+    right.set_ylim(0, max(n) + 7)
+    right.set_xlabel("moves before the capture")
+    right.set_ylabel("lost games")
+    right.set_title("Last position with a risk below 20%", loc="left")
+    for ax in (left, right):
+        ax.spines[["top", "right"]].set_visible(False)
+    fig.savefig(out, dpi=200, bbox_inches="tight", pad_inches=0.03)
+    print("saved", out, len(full), "games on the right")
+
+
 def posterior(out):
     """The posterior of a ghost's chase probability p (course, chapter 11,
     Proposition "Estimating a ghost's chase probability") after 0, 5, 20 and
@@ -529,6 +586,7 @@ FIGURES = {"danger": ("v2_danger_map.png", danger), "planes": ("v2_distance_plan
            "ghostmodel": ("v2_ghost_model.png", ghostmodel),
            "agreement": ("v2_planner_agreement.png", agreement), "plateau": ("v2_plateau.png", plateau),
            "copying": ("v2_copying.png", copying),
+           "lostgames": ("v2_lost_games.png", lostgames),
            "ceiling": ("v2_ceiling.png", ceiling), "signtest": ("stats_sign_test.png", signtest),
            "power": ("stats_power.png", power), "nested": ("stats_nested.png", nested),
            "posterior": ("ghost_posterior.png", posterior)}
