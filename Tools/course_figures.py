@@ -7,6 +7,7 @@ summary charts, from the evaluation results reported in the README, copied below
     python3 Tools/course_figures.py ghostmodel  Media/v2_ghost_model.png
     python3 Tools/course_figures.py agreement   Media/v2_planner_agreement.png
     python3 Tools/course_figures.py plateau     Media/v2_plateau.png
+    python3 Tools/course_figures.py copying     Media/v2_copying.png
     python3 Tools/course_figures.py ceiling     Media/v2_ceiling.png
     python3 Tools/course_figures.py signtest    Media/stats_sign_test.png
     python3 Tools/course_figures.py power       Media/stats_power.png
@@ -19,6 +20,8 @@ planes, ghostmodel: one position of a game played by run 6 (seed 60001); the dis
     that position, and the distribution of a ghost's next cell under the true rules (3000
     simulations of the game's code) and under the learned model (Trainings/ghost_model_v2.npz).
 agreement, plateau: the results of Tools/planner_agreement.py and of the 3000-game evaluations.
+copying: the search's corrections made in new games and the games won, for the network that copies
+    the search without playing (Tools/teacher_offline.py) and for run 20.
 signtest, power: the sign test and the games it needs (course, appendix A).
 nested: the nested Monte Carlo estimate of the mean entropy (course, appendix B).
 '''
@@ -451,6 +454,42 @@ def nested(out):
     print("saved", out)
 
 
+def copying(out):
+    '''PPO without the teacher (run 18), the teacher without playing (Tools/teacher_offline.py) and
+    both (run 20): the corrections made on the 16,531 held-out positions of round 3, and the points
+    gained over run 6 with their 95% intervals, from the games won by one network only.'''
+    rows = [("PPO alone\n(run 18)", None, 687, 688), ("copying alone", 54.0, 672, 659),
+            ("both\n(run 20)", 52.6, 760, 587)]
+    fig, axes = plt.subplots(1, 2, figsize=(8.4, 1.95), gridspec_kw={"wspace": 0.55})
+    left, right = axes
+    for k, (name, made, x, y) in enumerate(rows):
+        if made is None:
+            left.text(2, k, "not measured", va="center", fontsize=8.5, color=MUTED)
+        else:
+            left.barh(k, made, height=0.45, color="#4c78a8")
+            left.text(made + 1.5, k, f"{made:.1f}%", va="center", color=INK)
+        d = (x - y) / 3000
+        h = 1.96 * np.sqrt(((x + y) / 3000 - d * d) / 3000)
+        right.plot([100 * (d - h), 100 * (d + h)], [k, k], color="#54a24b", lw=2)
+        right.plot(100 * d, k, "o", ms=7, color="#54a24b", mec="white", mew=1)
+        right.text(100 * (d + h) + 0.4, k, f"{100 * d:+.1f}".replace("-0.0", "0.0"), va="center", color=INK)
+    left.set_xlim(0, 100)
+    left.set_xlabel("corrections made in new games (%)")
+    left.set_title("The search's moves are copied as well", loc="left")
+    right.axvline(0, color=MUTED, lw=0.9, ls=":")
+    right.set_xlim(-4, 11)
+    right.set_xticks([0, 5, 10])
+    right.set_xlabel("points gained over run 6 (3000 games)")
+    right.set_title("The games are not won as often", loc="left")
+    for ax in axes:
+        ax.set_yticks(range(len(rows)), [r[0] for r in rows])
+        ax.set_ylim(len(rows) - 0.5, -0.6)
+        ax.tick_params(axis="y", length=0, labelcolor=INK)
+        ax.spines[["top", "right"]].set_visible(False)
+    fig.savefig(out, dpi=200, bbox_inches="tight", pad_inches=0.03)
+    print("saved", out)
+
+
 def posterior(out):
     """The posterior of a ghost's chase probability p (course, chapter 11,
     Proposition "Estimating a ghost's chase probability") after 0, 5, 20 and
@@ -489,6 +528,7 @@ def posterior(out):
 FIGURES = {"danger": ("v2_danger_map.png", danger), "planes": ("v2_distance_planes.png", planes),
            "ghostmodel": ("v2_ghost_model.png", ghostmodel),
            "agreement": ("v2_planner_agreement.png", agreement), "plateau": ("v2_plateau.png", plateau),
+           "copying": ("v2_copying.png", copying),
            "ceiling": ("v2_ceiling.png", ceiling), "signtest": ("stats_sign_test.png", signtest),
            "power": ("stats_power.png", power), "nested": ("stats_nested.png", nested),
            "posterior": ("ghost_posterior.png", posterior)}

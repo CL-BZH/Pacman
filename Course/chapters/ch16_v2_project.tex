@@ -1103,6 +1103,79 @@ fair search with $100$ simulations, on top of run~6, won $73\%$ of $310$
 games), and the corrections it does not carry over are particular to their
 positions.
 
+\paragraph{Copying the search is not enough.} In run~20 the network does
+two things at once: it plays, and learns from its rewards by PPO, and it
+copies the search's choices. PPO alone gained nothing (run~18,
+\cref{pac:teacher-ppo}). What does copying alone bring?
+
+\begin{pacman}{The teacher without the game}{teacher-offline}
+  A copy of run~6, the \emph{copying network}, learns from the targets of
+  \cref{pac:teacher-round3} without playing any game
+  (\code{Tools/teacher\_offline.py}). Its loss has two terms: the
+  weighted cross-entropy \eqref{eq:teacher-loss} on the search's positions,
+  and, on positions with no ghost near, where the search is not used, the
+  cross-entropy with run~6's own policy, which keeps the rest of the play
+  as it was. The training goes three times through the positions and takes
+  half an hour on one CPU core. On the same $16\,531$ held-out positions as
+  for run~20:
+  \begin{center}
+    \begin{tabular}{@{}lccc@{}}
+      \toprule
+      Network & KL (nat) & agreement & on the overrides \\
+      \midrule
+      run~6 & $0.49$ & $88.3\%$ & $0.1\%$ \\
+      the copying network & $0.21$ & $92.4\%$ & $54.0\%$ \\
+      run~20 (copies and plays) & $0.19$ & $91.6\%$ & $52.6\%$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  By these three measures the copying network and run~20 imitate the search
+  about equally well. On $3000$ new games, the same for the three networks,
+  run~6 won $64.6\%$, the copying network $65.0\%$ and run~20 $70.4\%$. The copying
+  network wins $672$ games that run~6 loses and loses $659$ that run~6
+  wins ($p = 0.74$); against run~20, $555$ and $715$
+  ($p = 8 \times 10^{-6}$).
+\end{pacman}
+
+Neither ingredient shows a gain alone, and the two together gain $5.8$
+points ($3.4$ to $8.2$, \cref{fig:v2-copying}).
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=0.95\textwidth]{../Media/v2_copying.png}
+  \caption{Left: the share of the search's corrections made on the held-out
+    positions. Right: the points gained over run~6, with their $95\%$
+    intervals (for run~18, on another set of $3000$ games).}
+  \label{fig:v2-copying}
+\end{figure}
+
+Why does copying alone not win more games? Two possible reasons, neither
+tested:
+\begin{itemize}
+  \item \emph{The positions.} The targets come from games played by run~6.
+    Once the copying network plays differently, it reaches positions that
+    run~6 did not, for which it has no target: this is the drift of
+    behaviour cloning (\cref{thm:bc}, \cref{fig:bc-drift}). Run~20 also
+    trains on the positions of its own games.
+  \item \emph{The moves that follow.} A correction can be the first step
+    of an escape. Suppose that the search turns left because the corridor
+    on the left leads out in four moves; a network that copies the turn and
+    then hesitates is caught in the corridor. The agreement counts the turn
+    as a success. PPO is paid for the whole escape: when the copied turn
+    ends badly, its rewards say so.
+\end{itemize}
+One reservation: this is one copying network, trained once, and two
+identical runs of PPO have already ended $4.4$ points apart
+(\cref{pac:two-runs}).
+
+\begin{remark}{Lesson: agreement is not strength}{lesson-agreement}
+  The share of the teacher's moves that a network reproduces says how well
+  it imitates, not how well it plays. Two networks that agree with the
+  search equally often can differ by $5$ points in games won. The agreement
+  is cheap to measure and tells whether something was learnt; only games
+  tell what it is worth.
+\end{remark}
+
 \section{The taught network inside the search}
 \label{sec:v2-search-nets}
 
@@ -1708,6 +1781,52 @@ simulation waits for the result of the one before, and a second core
 shortened the searches of $25$ simulations by only $18\%$. The command is
 \code{pacman\_play.py -g v2 -{}-realtime}.
 
+\paragraph{A teacher for one more round?} This search lifts run~20 by about
+$8$ points. Could run~20 learn a
+part of this gain? A round on the GPU costs hours; the method of
+\cref{pac:teacher-offline} costs less than two hours of one CPU core, the
+labels included. The games won by a copying network do not predict a
+round: with the targets of round~3, copying gained nothing where run~20
+gained $5.8$ points. The share of corrections made in new games can be
+compared between rounds: for round~3, the copying network and run~20 had
+nearly the same ($54.0\%$ and $52.6\%$).
+
+\begin{pacman}{Is there something left to teach?}{teacher-round4}
+  Run~20 played $300$ new games, and the search with $25$ simulations
+  labelled the $58\,780$ positions where it would be used. A copy of run~20
+  learnt from four fifths of these games, as in \cref{pac:teacher-offline}.
+  For comparison, a copy of run~6 learnt from the targets of round~3, cut
+  to as many positions, then to about as many corrections:
+  \begin{center}
+    \begin{tabular}{@{}lccc@{}}
+      \toprule
+      & positions & corrections & made in \\
+      Network & learnt from & among them & new games \\
+      \midrule
+      run~6, round~3 & $47\,158$ & $5271$ ($11.2\%$) & $51\%$ \\
+      run~6, round~3 & $17\,133$ & $1943$ ($11.3\%$) & $49\%$ \\
+      run~20, this search & $46\,933$ & $1858$ ($4.0\%$) & $22\%$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  Over $10\,000$ games, the copy of run~20 won $70.6\%$ and run~20 itself
+  $70.0\%$: $1740$ games won only by the copy, $1674$ only by run~20,
+  $+0.7$ point ($95\%$ interval $-0.5$ to $+1.8$, $p = 0.27$).
+\end{pacman}
+
+The search corrects run~20 three times less often than the teacher of
+round~3 corrected run~6, and what it corrects is harder to learn: $22\%$
+of the corrections are made in new games, against about $50\%$. The
+number of examples does not explain the difference, since the second line
+of the table has about as many corrections as the third. Part of it is
+chance: a second search with other random numbers repeats only about half
+of the corrections of the first, and a choice that depends on the random
+numbers cannot be learnt.
+Run~19, whose round gained nothing, made $29\%$ of its corrections in new
+games (\cref{pac:teacher-round2}). The GPU round was not run: what is
+left of the search's advantage seems to be computation, done for one
+position at a time, more than knowledge that a network could keep.
+
 \begin{remark}{Lesson: a GPU and a CPU play different games}%
   {lesson-device}
   Run~20 alone was evaluated twice on the same $2000$ seeds: on a CPU
@@ -1749,6 +1868,7 @@ games they won.
     run 19: run 17 $+15$M, a second round of the teacher & $68$--$70\%$ \\
     run 20: run 6 $+15$M, a stronger teacher ($400$ simulations)
       & $69$--$70\%$ \\
+    run 6 copying the same teacher without playing & $65\%$ \\
     \midrule
     agent with the MCTS (slow, knows the ghosts' rules) & $78$--$82\%$ \\
     agent with the MCTS, ghosts estimated (fair, $60$ games) & no gain \\
@@ -1777,7 +1897,9 @@ The agent alone went above it when the search taught it: a little by expert
 iteration, and $4$ points, against a control, when the search's choices were
 added to the PPO training rather than replacing it
 (\cref{sec:v2-teacher-ppo}); a second round of it added nothing, and a
-stronger teacher carried over better without a clearly larger gain.
+stronger teacher carried over better without a clearly larger gain. The same
+choices copied without playing brought no gain
+(\cref{pac:teacher-offline}).
 
 \begin{figure}[!tp]
   \centering
@@ -1855,5 +1977,10 @@ The methods, in the order they were needed:
     (\cref{pac:search-sims}).
   \item \textbf{Find the limit before spending}: a bigger search, a better
     network inside it, were each measured on the same games before being
-    used as a teacher; neither was measurably stronger.
+    used as a teacher; neither was measurably stronger. Before another
+    round of teaching, two hours on a CPU suggested that little was left to
+    teach (\cref{pac:teacher-round4}).
+  \item \textbf{Do not confuse agreement with strength}: a network can copy
+    the teacher's moves as often as another and win fewer games
+    (\cref{rem:lesson-agreement}).
 \end{enumerate}
