@@ -1,6 +1,6 @@
 '''
 What limits the fair search? One network, the same games, several variants of the search (the
-C++ engine). A variant is MODEL:SIMS:HORIZON[:BATCH[:FLAGS]]:
+C++ engine). A variant is MODEL:SIMS:HORIZON[:BATCH[:FLAGS[:PENALTY]]]:
     MODEL    learned (the ghost model learnt from watched games, --ghost-model: the fair search),
              another learnt model's .npz file (named by its file name without .npz in the
              results), or exact (the ghosts' own rules: not a fair player, a measurement of what
@@ -15,7 +15,8 @@ C++ engine). A variant is MODEL:SIMS:HORIZON[:BATCH[:FLAGS]]:
              simulation adds one visit to each node of its path (the corrected count; without
              f, the earlier count, which gives the nodes below the root about twice the visits
              of the simulations through them: see pacman_mcts.MCTS, count_once); p, a move not
-             yet tried gets the mean value of its parent instead of 0 (MCTS, untried).
+             yet tried gets the mean value of its parent instead of 0 (MCTS, untried);
+    PENALTY  the penalty of a capture in the simulations (default: the game's, 35).
 Examples: learned:400:10 against learned:100:10 asks whether the search is limited by its budget;
 exact:100:10 whether by its ghost model; learned:100:20 whether by its short rollouts;
 learned:100:10:1:f whether by the visit count; learned:25:10:1:fp by the value of untried moves.
@@ -46,15 +47,17 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "Tools"))
 from search_nets import sign_test, load
 
-AGENT = ("agent", 0, 0, 0, "")
+AGENT = ("agent", 0, 0, 0, "", 0)
 
 
 MODEL_FILES = {}   # the model files of the variants other than "learned" and "exact", by name
 
 
 def parse(v):
-    batch, choose = 1, ""
+    batch, choose, penalty = 1, "", 0
     parts = v.split(":")
+    if len(parts) == 6:
+        penalty = int(parts.pop())
     if len(parts) == 5:
         model, sims, horizon, batch, choose = parts
         assert set(choose) <= set("fpq"), f"{v}: the fifth field holds only the letters f, p and q"
@@ -68,16 +71,17 @@ def parse(v):
         MODEL_FILES[name_] = model
         model = name_
     assert model in ("learned", "exact") or model in MODEL_FILES, f"unknown ghost model {model}"
-    return (model, int(sims), int(horizon), int(batch), choose)
+    return (model, int(sims), int(horizon), int(batch), choose, penalty)
 
 
 def name(key):
     if key == AGENT:
         return "agent alone"
-    model, sims, horizon, batch, choose = key
+    model, sims, horizon, batch, choose, penalty = key
     return (f"{model} {sims} sims h{horizon}" + (f" b{batch}" if batch > 1 else "")
             + (" counted once" if "f" in choose else "")
-            + (" untried=parent" if "p" in choose else "") + (" by value" if "q" in choose else ""))
+            + (" untried=parent" if "p" in choose else "") + (" by value" if "q" in choose else "")
+            + (f" penalty {penalty}" if penalty else ""))
 
 
 def key_of(r):
@@ -88,7 +92,7 @@ def key_of(r):
     return (r.get("model") or "learned", r.get("sims") or 100, r.get("horizon") or 10,
             r.get("batch_size") or 1,
             ("f" if r.get("count_once") else "") + ("p" if r.get("untried") == "parent" else "")
-            + ("q" if r.get("choose") == "value" else ""))
+            + ("q" if r.get("choose") == "value" else ""), r.get("penalty") or 0)
 
 
 def records(net, paths):
@@ -226,14 +230,14 @@ def main():
     have = {k: set(v) for k, v in records(net, [a.out]).items()}   # a run started again skips them
 
     def play(key, firsts):
-        model, sims, horizon, batch, choose = key
+        model, sims, horizon, batch, choose, penalty = key
         player = CppPlayer(agent, ghost_model=None if key == AGENT else
                            ("exact" if model == "exact" else "learned"),
                            ghost_model_file=MODEL_FILES.get(model, a.ghost_model),
                            sims=sims or 100, horizon=horizon or 10, batch=batch or 1,
                            choose="value" if "q" in choose else "visits",
                            count_once="f" in choose,
-                           untried="parent" if "p" in choose else "zero",
+                           untried="parent" if "p" in choose else "zero", penalty=penalty or None,
                            lanes=a.threads if a.sparse else 10 * len(firsts), threads=a.threads,
                            device=device, sparse=a.sparse)
         t = time.time()
@@ -246,7 +250,7 @@ def main():
                                     "choose": "value" if "q" in choose else "visits",
                                     "count_once": "f" in choose,
                                     "untried": "parent" if "p" in choose else "zero",
-                                    "sparse": a.sparse,
+                                    "sparse": a.sparse, "penalty": penalty,
                                     "batch": (r["game"] - 1) // 10 * 10,
                                     "seed": r["seed"], "won": bool(not r["lost"] and not r["aborted"]),
                                     "searches": r["searches"], "changed": r["changed"]}) + "\n")

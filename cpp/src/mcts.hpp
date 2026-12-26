@@ -41,6 +41,9 @@ struct SearchConfig {
     // The value of a move not yet tried: 0 (false, as pacman_mcts.py's default), or the mean return
     // of the simulations already gone on from the node (true: untried="parent", first-play urgency).
     bool untried_parent = false;
+    // Added to the penalty of a capture in the simulations (0: the game's own, lose_reward, as
+    // pacman_mcts.py; C++ only). The real game's rewards do not change.
+    double extra_penalty = 0.;
 };
 
 // The image the agent sees (agent.observation_of): feature_image, (planes, rows-2, columns-2).

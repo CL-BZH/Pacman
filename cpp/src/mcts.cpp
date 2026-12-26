@@ -141,6 +141,7 @@ Steps<std::vector<MoveStats>> Search::search(Game real, Frames frames) {
                 tree[best].W = tree[best].W - F::py(c.virtual_loss);
                 if (node == 0 || !c.count_once) tree[node].N += 1;   // (the root's own visit)
                 s.rewards.push_back(s.game.step(tree[best].move));
+                if (s.game.dead) s.rewards.back() -= c.extra_penalty;
                 if (!s.game.end) s.frames.push(observation(s.game));
                 node = best;
                 s.path.push_back(node);
@@ -167,7 +168,8 @@ Steps<std::vector<MoveStats>> Search::search(Game real, Frames frames) {
                     s.ret = s.ret + F::py(s.disc) * F::np32(a.values[j]);
                     continue;
                 }
-                const double r = s.game.step(argmax(p, kActions));
+                double r = s.game.step(argmax(p, kActions));
+                if (s.game.dead) r -= c.extra_penalty;
                 s.ret = s.ret + F::py(s.disc) * F::py(r);
                 s.disc *= c.gamma;
                 if (!s.game.end) {
