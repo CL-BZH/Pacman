@@ -9,6 +9,7 @@ summary charts, from the evaluation results reported in the README, copied below
     python3 Tools/course_figures.py plateau     Media/v2_plateau.png
     python3 Tools/course_figures.py copying     Media/v2_copying.png
     python3 Tools/course_figures.py lostgames   Media/v2_lost_games.png
+    python3 Tools/course_figures.py judge       Media/v2_judge.png
     python3 Tools/course_figures.py ceiling     Media/v2_ceiling.png
     python3 Tools/course_figures.py signtest    Media/stats_sign_test.png
     python3 Tools/course_figures.py power       Media/stats_power.png
@@ -25,6 +26,8 @@ copying: the search's corrections made in new games and the games won, for the n
     the search without playing (Tools/teacher_offline.py) and for run 20.
 lostgames: the risk of capture in the real-time player's lost games, move by move before the capture
     (Tools/lost_games.py, Trainings/A2C/PPO_v2/lost_games_*.jsonl).
+judge: how well a coming capture is announced by the network's value and by the judge learnt from the
+    search's games (Tools/judge.py), and the games won by the search with each.
 signtest, power: the sign test and the games it needs (course, appendix A).
 nested: the nested Monte Carlo estimate of the mean entropy (course, appendix B).
 '''
@@ -547,6 +550,54 @@ def lostgames(out):
     print("saved", out, len(full), "games on the right")
 
 
+def judge(out):
+    '''Left: the AUC of the network's value and of the judge for a capture within 10, 20 and 40 moves
+    (output of Tools/judge.py on the 480 games held out). Right: the points gained over the search with
+    the value, with their 95% intervals, on the games of search_judge_*.jsonl played by all.'''
+    import glob
+    import json
+    value, new = (0.875, 0.801, 0.727), (0.936, 0.876, 0.758)
+    won = {}
+    for f in glob.glob(os.path.join(REPO, "Trainings/A2C/PPO_v2/search_judge_*.jsonl")):
+        for line in open(f):
+            r = json.loads(line)
+            key = "alone" if r["config"] == "agent" else r["judge"] or "value"
+            won.setdefault(key, {})[r["seed"]] = r["won"]
+    seeds = sorted(set.intersection(*map(set, won.values())))
+    fig, (left, right) = plt.subplots(1, 2, figsize=(8.4, 2.1), gridspec_kw={"wspace": 0.5})
+    for k, (v, n) in enumerate(zip(value, new)):
+        left.plot([v, n], [k, k], color=MUTED, lw=1, zorder=1)
+        left.plot(v, k, "o", ms=7, color="#e45756", label="network's value" if k == 0 else None)
+        left.plot(n, k, "o", ms=7, color="#4c78a8", label="judge" if k == 0 else None)
+        left.text(v - 0.015, k, f"{v:.2f}", ha="right", va="center", color=INK, fontsize=9)
+        left.text(n + 0.015, k, f"{n:.2f}", ha="left", va="center", color=INK, fontsize=9)
+    left.set_yticks(range(3), ["10 moves", "20 moves", "40 moves"])
+    left.set_xlim(0.5, 1.0)
+    left.set_ylim(2.5, -0.5)
+    left.set_xlabel("AUC, capture within ... (0.5: chance)")
+    left.set_title("The danger is seen better", loc="left")
+    left.legend(frameon=False, loc="upper left", fontsize=8.5, handletextpad=0.1, borderaxespad=0)
+    for k, key in enumerate(("return", "win")):
+        x = sum(won[key][s] and not won["value"][s] for s in seeds)
+        y = sum(won["value"][s] and not won[key][s] for s in seeds)
+        d = (x - y) / len(seeds)
+        h = 1.96 * np.sqrt(((x + y) / len(seeds) - d * d) / len(seeds))
+        right.plot([100 * (d - h), 100 * (d + h)], [k, k], color="#4c78a8", lw=2)
+        right.plot(100 * d, k, "o", ms=7, color="#4c78a8", mec="white", mew=1)
+        right.text(100 * (d + h) + 0.3, k, f"{100 * d:+.1f}", va="center", color=INK, fontsize=9)
+    right.axvline(0, color=MUTED, lw=0.9, ls=":")
+    right.set_yticks((0, 1), ["judge,\n\"return\"", "judge,\n\"win\""])
+    right.set_xlim(-5, 5)
+    right.set_ylim(1.6, -0.6)
+    right.set_xlabel(f"points gained over the value ({len(seeds)} games)")
+    right.set_title("No more games are won", loc="left")
+    for ax in (left, right):
+        ax.tick_params(axis="y", length=0, labelcolor=INK)
+        ax.spines[["top", "right"]].set_visible(False)
+    fig.savefig(out, dpi=200, bbox_inches="tight", pad_inches=0.03)
+    print("saved", out)
+
+
 def posterior(out):
     """The posterior of a ghost's chase probability p (course, chapter 11,
     Proposition "Estimating a ghost's chase probability") after 0, 5, 20 and
@@ -587,6 +638,7 @@ FIGURES = {"danger": ("v2_danger_map.png", danger), "planes": ("v2_distance_plan
            "agreement": ("v2_planner_agreement.png", agreement), "plateau": ("v2_plateau.png", plateau),
            "copying": ("v2_copying.png", copying),
            "lostgames": ("v2_lost_games.png", lostgames),
+           "judge": ("v2_judge.png", judge),
            "ceiling": ("v2_ceiling.png", ceiling), "signtest": ("stats_sign_test.png", signtest),
            "power": ("stats_power.png", power), "nested": ("stats_nested.png", nested),
            "posterior": ("ghost_posterior.png", posterior)}

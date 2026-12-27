@@ -1963,8 +1963,40 @@ games, `Trainings/A2C/PPO_v2/search_penalty_cpu_1300.jsonl`):
 | search, penalty 140 | 15.9 | 73.2% | -0.7 (-3.9 to +2.5), p = 0.71 |
 
 A more fearful search overrules the network more often and wins no more games: a large gain is excluded (a
-gain of one or two points is not), and the penalty stays at 35. With these games, the real-time player has
-been compared with run 20 alone on 3250 games: 75.6% against 68.6%, +7.0 points (+4.9 to +9.1).
+gain of one or two points is not), and the penalty stays at 35.
+
+#### A better judge at the end of the rollouts
+
+After about ten moves, the search asks the network's value how good the position is. This value was learnt
+during PPO, from games without a search. The real-time player played 4800 new games, 1180 of them lost
+(`Tools/search_games.py`, `Trainings/A2C/PPO_v2/search_games_100001.jsonl`), and a second network, the judge,
+learnt from the ends of 4320 of them (`Tools/judge.py`, `judge_run20.pth`; one pass, about 25 minutes on two CPU
+cores; it learns the games by heart after that). On the 480 other games, the AUC (the probability that a
+position followed by a capture is judged more dangerous than one that is not; 0.5: chance):
+
+| Capture within | Network's value | Judge | Difference (95%) |
+|---|---|---|---|
+| 10 moves | 0.875 | 0.936 | 0.04 to 0.08 |
+| 20 moves | 0.801 | 0.876 | 0.05 to 0.10 |
+| 40 moves | 0.727 | 0.758 | 0.01 to 0.05 |
+
+The search then used the judge in place of the value (`Tools/search_judge_kaggle_cpu.ipynb`): its discounted
+return ("return"), or the end of the game, 30 if won and -35 if lost, and 0.8 for each cookie left ("win").
+Two runs, 2340 games played by all:
+
+| End of the rollouts | Won | Against the value |
+|---|---|---|
+| run 20 alone, no search | 69.5% | |
+| the network's value | 75.9% | |
+| judge, "return" | 74.7% | -1.2 (-3.5 to +1.1), p = 0.33 |
+| judge, "win" | 76.6% | +0.6 (-1.7 to +3.0), p = 0.62 |
+
+![A better judge](Media/v2_judge.png)
+
+The judge sees the danger better and wins no more games: the first 1300 games gave +2.2 points to "win", the
+next 1040 gave -1.2. The search keeps the network's value, which also costs less time (a search with the judge
+takes 1.2 to 1.4 times as long). Over all the games started from the same positions, the real-time player has
+now won 75.9% of 5720 games against 69.1% for run 20 alone, +6.8 points (+5.3 to +8.4).
 
 #### What game v2 taught
 
@@ -2200,8 +2232,6 @@ earlier results stand. A move not yet tried now gets the mean value of its paren
 the same games. On 1300 new games: 77.0% with 25, 74.7%
 with 50, 68.5% alone. `pacman_play.py --realtime` plays with this search, up to 25 simulations if the computer
 can do them between two moves </li>
-<li> A value learnt from the search's own games (`Tools/search_games.py`), to judge the positions at the end
-of the rollouts: the lost games show no big mistake but many small ones ("When is a lost game lost?") </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target, lower it when well above) instead of the fixed linear decay (see the course,
 chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with

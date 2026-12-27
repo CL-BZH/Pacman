@@ -1972,15 +1972,90 @@ The more the search fears the capture, the more often it overrules the
 network, twice as often with $140$ as with $35$, and Pacman wins no more
 games. The reasoning above was plausible, and the experiment does not
 support it: a large gain is excluded, a gain of one or two points is not.
-Why it fails was not tested. One possibility is that the search does not
-see the risk well enough: a greater fear of a danger that is badly
-estimated only changes the moves. This leads back to the end of the
-rollouts, where the network's value judges the position.
+Why it fails was not tested; perhaps the danger is badly estimated at the
+end of the rollouts, where the network's value judges the position.
 
-With these games, the real-time player has now been compared with run~20
-alone on $3250$ games: $75.6\%$ against $68.6\%$, a gain of $7.0$ points
-($4.9$ to $9.1$). The gain of $8.5$ points measured above was a little
-lucky, and the $5.2$ points of these $1300$ games a little unlucky.
+
+\paragraph{A better judge at the end of the rollouts.} The search follows a
+move for about ten moves, then the network's value says how good the
+position is. This value was learnt during PPO, from games played without a
+search. AlphaZero learns both its moves and its judgement from its search;
+so far, only the moves were taught to our network. The
+real-time player therefore played $4800$ new games, $1180$ of them lost,
+and a second network, the \emph{judge}, learnt from the ends of $4320$ of
+them. The judge starts from run~20 and has five outputs: the probabilities
+that Pacman is caught within $10$, $20$ and $40$ moves and that he loses
+the game, and the discounted return. The other $480$ games tell whether
+the judge announces a capture better than the value.
+
+\begin{definition}{Area under the curve (AUC)}{auc}
+  Let a score say how dangerous a position is. The \emph{AUC} of the score
+  is the probability that a position drawn at random among those followed
+  by a capture has a higher score than one drawn at random among the
+  others. A score without information has an AUC of $0.5$, a perfect one
+  an AUC of $1$.
+\end{definition}
+
+For example, for a capture within $10$ moves, the AUC of the value (with
+its sign changed: a low value means danger) is $0.875$: out of $100$ such
+pairs of positions, the value ranks about $87$ in the right order, and the
+judge, whose AUC is $0.936$, about $94$.
+
+\begin{pacman}[breakable=false]{A judge that sees the danger better}%
+  {judge}
+  On the $480$ games held out, the judge announces a capture better than
+  the value at the three distances (\cref{fig:v2-judge}, left). The search
+  then used the judge at the end of its rollouts, in two ways: with the
+  discounted return (``return''), or with the end of the game, $30$ if won
+  and $-35$ if lost, and $0.8$ for each cookie left (``win''). On $2340$
+  new games:
+  \begin{center}
+    \begin{tabular}{@{}lccl@{}}
+      \toprule
+      End of the rollouts & won & difference & \\
+      \midrule
+      run~20 alone, no search & $69.5\%$ & & \\
+      the network's value & $75.9\%$ & & \\
+      judge, ``return'' & $74.7\%$ & $-1.2$ ($-3.5$ to $+1.1$) &
+        $p = 0.33$ \\
+      judge, ``win'' & $76.6\%$ & $+0.6$ ($-1.7$ to $+3.0$) &
+        $p = 0.62$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+\end{pacman}
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=\textwidth]{../Media/v2_judge.png}
+  \caption{Left: the AUC of the network's value (red) and of the judge
+    (blue) for a capture within $10$, $20$ and $40$ moves, on $480$ games
+    held out. Right: the points gained by the search when the judge
+    replaces the value, with their $95\%$ intervals.}
+  \label{fig:v2-judge}
+\end{figure}
+
+The first $1300$ of these games gave $+2.2$ points to the ``win'' judge,
+and the next $1040$ gave $-1.2$: together, no gain is shown. Why a better
+judge does not win more games was not tested. A possible reason is that the
+two questions differ. The AUC compares positions of different games, some
+quiet and some dangerous; the search compares the ends of rollouts that
+start from the \emph{same} position, which are all quiet or all dangerous
+together. A judge can improve much on the first question and little on the
+second.
+
+\begin{remark}{Lesson: a better part, the same player}{lesson-part}
+  The real-time search was given twice as many simulations, a greater fear
+  of the capture and a better judge. Each change was reasonable, the judge
+  was measurably better at its own task, and none won measurably more
+  games. The quality of a
+  part has to be measured, and then the whole player too.
+\end{remark}
+
+\paragraph{Where the real-time player stands.} All the games in which the
+real-time player and run~20 alone started from the same positions make
+$5720$ games: $75.9\%$ won against $69.1\%$, a gain of $6.8$ points ($5.3$
+to $8.4$). The gain of $8.5$ points measured at first was a little lucky.
 
 \begin{remark}{Lesson: a GPU and a CPU play different games}%
   {lesson-device}
@@ -2141,4 +2216,6 @@ The methods, in the order they were needed:
   \item \textbf{Do not confuse agreement with strength}: a network can copy
     the teacher's moves as often as another and win fewer games
     (\cref{rem:lesson-agreement}).
+  \item \textbf{Measure the whole player}: a judge that sees the danger
+    better won no more games (\cref{pac:judge}).
 \end{enumerate}
