@@ -163,7 +163,8 @@ struct LastBoard {
 };
 
 struct Workspace {
-    LastBoard last[2];
+    LastBoard last[2][2];       // [slot][mirrored]: two networks can take turns (Network::Judge)
+    int oldest = 0;             // the slot that a third network would take
     std::vector<const float*> row;
     std::vector<float> factor, y, h, new_value;
     std::vector<int32_t> new_channel;
@@ -212,7 +213,11 @@ void SparseNet::forward(const float* planes, int rows, int columns, bool flip, f
     const int cells = rows * columns;
     if (cells != cells_) throw std::invalid_argument("SparseNet: a board of another size");
 
-    LastBoard& board = work.last[flip];
+    int slot = 0;
+    while (slot < 2 && work.last[slot][flip].network != id_) ++slot;
+    if (slot == 2) slot = work.oldest;          // (a network not seen lately)
+    work.oldest = 1 - slot;
+    LastBoard& board = work.last[slot][flip];
     if (board.network != id_) {
         board.network = id_;
         board.layers.resize(convs_.size() + 1);

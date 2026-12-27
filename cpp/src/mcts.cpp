@@ -157,7 +157,8 @@ Steps<std::vector<MoveStats>> Search::search(Game real, Frames frames) {
         for (int h = 0; h <= c.horizon && !active.empty(); ++h) {
             std::vector<float> states;
             for (int i : active) wave[i].frames.append_to(states);
-            const Answer& a = co_await Ask{static_cast<int>(active.size()), std::move(states)};
+            const Answer& a = co_await Ask{static_cast<int>(active.size()), std::move(states),
+                                                false, false, h == c.horizon};
             std::vector<int> still;
             for (std::size_t j = 0; j < active.size(); ++j) {
                 Sim& s = wave[active[j]];

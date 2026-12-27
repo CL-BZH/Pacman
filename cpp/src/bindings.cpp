@@ -128,6 +128,10 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
             auto [l, v] = n.forward(x);
             return py::make_tuple(l, v);
         })
+        .def("set_judge", [](Network& n, std::shared_ptr<Network> judge, std::vector<double> weights,
+                             std::vector<int> cookie_planes) {
+            n.set_judge(std::move(judge), std::move(weights), std::move(cookie_planes));
+        }, py::arg("judge"), py::arg("weights"), py::arg("cookie_planes"))
         .def_property_readonly("in_planes", &Network::in_planes)
         .def_property_readonly("n_actions", &Network::n_actions);
 

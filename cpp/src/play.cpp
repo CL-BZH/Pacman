@@ -1,5 +1,7 @@
 #include "play.hpp"
 
+#include <cmath>
+#include <numeric>
 #include <ATen/CPUGeneratorImpl.h>
 #include <atomic>
 #include <chrono>
@@ -94,6 +96,48 @@ std::pair<torch::Tensor, torch::Tensor> evaluate(const Network& net, const std::
     return {torch::cat(ls), torch::cat(vs)};
 }
 
+namespace {
+
+// The values of the positions at the ends of the rollouts, from the network's judge.
+void judge_leaves(const Network& net, const std::vector<StepsFrame*>& asks,
+                  const std::vector<int64_t>& shape, int chunk, PlayStats* stats) {
+    const Network::Judge& judge = *net.judge();
+    const std::size_t plane = static_cast<std::size_t>(shape[1] * shape[2]);
+    const std::size_t state_size = static_cast<std::size_t>(shape[0]) * plane;
+    std::vector<float> states;
+    for (StepsFrame* f : asks)
+        if (f->request.leaf) states.insert(states.end(), f->request.states.begin(), f->request.states.end());
+    if (states.empty()) return;
+    const int total = static_cast<int>(states.size() / state_size);
+    std::vector<double> cookies(total, 0.);
+    for (int k = 0; k < total; ++k)
+        for (int p : judge.cookie_planes) {
+            const float* x = states.data() + k * state_size + p * plane;
+            cookies[k] += std::accumulate(x, x + plane, 0.);
+        }
+    const auto t0 = std::chrono::steady_clock::now();
+    const torch::Tensor out = evaluate(*judge.net, states, total, shape, chunk).first.contiguous();
+    if (stats) {
+        stats->calls += 1;
+        stats->positions += total;
+        stats->net_seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    }
+    const float* o = out.data_ptr<float>();
+    const std::vector<double>& w = judge.weights;
+    int k = 0;
+    for (StepsFrame* f : asks) {
+        if (!f->request.leaf) continue;
+        for (float& value : f->answer.values) {
+            double v = w[4] * o[5 * k + 4] + w[5] * cookies[k] + w[6];
+            for (int i = 0; i < 4; ++i) v += w[i] / (1. + std::exp(-static_cast<double>(o[5 * k + i])));
+            value = static_cast<float>(v);
+            ++k;
+        }
+    }
+}
+
+}  // namespace
+
 void answer_all(const Network& net, const std::vector<StepsFrame*>& asks,
                 const std::vector<at::Generator*>& gens, const std::vector<int64_t>& shape, int chunk,
                 double reward_scale, PlayStats* stats) {
@@ -142,6 +186,7 @@ void answer_all(const Network& net, const std::vector<StepsFrame*>& asks,
             for (int j = a; j < b; ++j) f->answer.values[j - a] = V[j] / scale;
         }
     }
+    if (net.judge()) judge_leaves(net, asks, shape, chunk, stats);
 }
 
 std::vector<int64_t> state_shape(const Game& game, int n_frames) {

@@ -79,4 +79,12 @@ std::pair<torch::Tensor, torch::Tensor> Network::forward(const torch::Tensor& st
     return {logits, values};
 }
 
+void Network::set_judge(std::shared_ptr<const Network> net, std::vector<double> weights,
+                        std::vector<int> cookie_planes) {
+    if (net->n_actions() != 5 || weights.size() != 7 || net->in_planes() != in_planes())
+        throw std::invalid_argument("Network::set_judge: a network of 5 outputs and 7 weights");
+    judge_ = std::make_shared<const Judge>(Judge{std::move(net), std::move(weights),
+                                                 std::move(cookie_planes)});
+}
+
 }  // namespace pacman

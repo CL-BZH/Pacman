@@ -8,7 +8,9 @@ kept with their ends, to learn from them how dangerous a position is (a value fo
 
 Only the moves are written ("actions", one digit per move), group of 10 games by group of 10 games: the
 positions are rebuilt by playing the moves again from the same start (positions(), below), on any
-computer, without the network. A run started again skips the groups already played. check: rebuilds
+computer, without the network. ("skips_zero" keeps how numpy drew the ghosts' moves on the computer that
+played: numpy 2.5 changed it, see cpp/src/random.hpp, and positions() follows it; the first file,
+search_games_100001.jsonl, has no such field: played with numpy 2.4 or older.) A run started again skips the groups already played. check: rebuilds
 the first groups of each file and compares their ends with those written.
 '''
 import sys, os, json, time, argparse
@@ -23,7 +25,11 @@ def positions(player, group):
     [(game, images before it)], one per move, and the game at its end.'''
     starts = player.starts([[r["seed"] for r in group]], 0)
     for r, start in zip(group, starts):
-        yield (r, *replay(player, start, [int(m) for m in r["actions"]]))
+        here = player.pc.multinomial_skips_zero()
+        player.pc.set_multinomial_skips_zero(r.get("skips_zero", True))
+        pos, end = replay(player, start, [int(m) for m in r["actions"]])
+        player.pc.set_multinomial_skips_zero(here)
+        yield r, pos, end
 
 
 def groups(path):
@@ -54,6 +60,7 @@ def play(a):
             for s, r in zip(seeds, recs):
                 f.write(json.dumps({"group": s - (s - a.seed) % 10, "seed": s, "lost": bool(r["dead"]),
                                     "aborted": bool(r["aborted"]), "sims": a.sims,
+                                    "skips_zero": player.pc.multinomial_skips_zero(),
                                     "actions": "".join(map(str, r["actions"]))}) + "\n")
         n, lost = n + len(recs), lost + sum(r["dead"] for r in recs)
         slowest = max(slowest, time.time() - t)

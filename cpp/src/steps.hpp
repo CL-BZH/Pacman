@@ -25,6 +25,7 @@ struct Ask {
     std::vector<float> states;
     bool policy = false;
     bool stochastic = false;
+    bool leaf = false;      // the ends of rollouts: their values count (Network::Judge)
 };
 
 // The answer: probabilities (softmax of the logits, n * actions floats) and values (n, in game

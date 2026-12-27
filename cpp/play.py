@@ -21,7 +21,8 @@ class CppPlayer:
     def __init__(self, agent, ghost_model=None, ghost_model_file=None, sims=100, horizon=10,
                  batch=1, lanes=32, chunk=None, device="cpu", stochastic=True, max_moves=800,
                  threads=1, label=False, max_seconds=0, progress_seconds=0, choose="visits",
-                 count_once=False, untried="zero", sparse=False, penalty=None):
+                 count_once=False, untried="zero", sparse=False, penalty=None,
+                 judge=None, judge_weights=None):
         '''
         agent: the A2C agent (its network and its environment).
         ghost_model: None (the agent alone), "exact" or "learned" (ghost_model_file: its .npz).
@@ -42,12 +43,16 @@ class CppPlayer:
         sparse: on the CPU, the network of src/sparse_net.cpp (the same outputs up to rounding: a few
         games differ), about twice as fast with one lane per thread (lanes = threads).
         penalty: the penalty of a capture in the search's simulations (None: the game's, 35 in v2).
+        judge: a file of Tools/judge.py, the network that judges the ends of the rollouts in place of
+        the agent's value; judge_weights: "return", "win" or the 7 numbers of src/net.hpp.
         stochastic: the moves sampled when no ghost is in the game (pacman_play's default).
         '''
         self.pc = load()
         self.agent = agent
         sd = {k: v.detach().cpu() for k, v in agent.A2C.a2c_net.state_dict().items()}
         self.net = self.pc.Network(sd, device, sparse)
+        if judge:
+            self.set_judge(judge, judge_weights or "return", device, sparse)
         self.model = None
         if ghost_model == "learned":
             from ghost_model import GhostModel
@@ -77,6 +82,18 @@ class CppPlayer:
         c.progress_seconds = float(progress_seconds)
         self.config = c
         self.stats = {"calls": 0, "positions": 0, "net_seconds": 0., "seconds": 0.}
+
+    # "return": the discounted return learnt from the search's games, in game units (/ reward_scale).
+    # "win": the end of the game, 30 if won and -35 if lost, and 0.8 for each cookie left to eat.
+    JUDGES = {"return": (0, 0, 0, 0, 10, 0, 0), "win": (0, 0, 0, -65, 0, 0.8, 30)}
+
+    def set_judge(self, path, weights, device="cpu", sparse=False):
+        weights = self.JUDGES[weights] if isinstance(weights, str) else weights
+        sd = torch.load(path, map_location="cpu", weights_only=True)
+        n = self.agent.pacman_envs[0].feature_image.shape[-1]            # planes of one image
+        last = sd["features.0.weight"].shape[1] - n                      # (the last image's planes)
+        self.net.set_judge(self.pc.Network(sd, device, sparse), list(map(float, weights)),
+                           [last + 1, last + 2])
 
     def starts(self, jobs, base_seed):
         '''

@@ -470,3 +470,31 @@ def test_restart_in_the_middle(pc):
         again = pc.play_games(p.net, starts, p.config, search, p.model)[0]
         for x, j in zip(again, [j for j in cuts for _ in range(2)]):
             assert x["actions"] == r["actions"][j:] and x["dead"] == r["dead"]
+
+
+def test_judge(pc):
+    '''A judge replaces the value at the ends of the rollouts: with the network's own value as the
+    judge's return, the games are the same; with another judge, they are not.'''
+    import torch
+    sys.path.insert(0, os.path.join(REPO, "Tools"))
+    import argparse, tempfile
+    import lost_games
+    a = argparse.Namespace(checkpoint=os.path.join(REPO, "Trainings/A2C/PPO_v2/pacman_a2c_teacher_r3.pth"),
+                           ghost_model=os.path.join(REPO, "Trainings/ghost_model_v3.npz"), sims=5, threads=1)
+    sd = torch.load(a.checkpoint, map_location="cpu", weights_only=False)
+    judge = dict(sd)
+    judge["policy.weight"] = torch.zeros_like(sd["policy.weight"])
+    judge["policy.bias"] = torch.zeros_like(sd["policy.bias"])
+    judge["policy.weight"][4], judge["policy.bias"][4] = sd["value.weight"][0], sd["value.bias"][0]
+    judge["action_mirror"] = torch.arange(5)
+    games = []
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "judge.pth")
+        torch.save(judge, path)
+        for weights in (None, "return", (0, 0, 0, 0, -10, 0, 0)):
+            p = lost_games.make_player(a)
+            if weights:
+                p.set_judge(path, weights, sparse=True)
+            r = pc.play_games(p.net, p.starts([[31001, 31002]], 0), p.config, p.search, p.model)[0]
+            games.append([x["actions"] for x in r])
+    assert games[0] == games[1] and games[0] != games[2]
