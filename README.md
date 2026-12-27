@@ -1946,6 +1946,26 @@ avoided for 40 moves can still come later). Only one move is changed at a time: 
 the maze is not tested. The data are in `Trainings/A2C/PPO_v2/lost_games_31001.jsonl` and
 `lost_games_51001.jsonl`.
 
+#### A search that fears a capture more
+
+The search adds up the rewards of the game, chosen to train the network. With them, one more move costs
+0.15 plus the delay of what follows (1% of a value of about 13), 0.28 in all, and a capture 35 plus this
+value, 48: Pacman accepts a risk of 0.28 / 48, about 0.6%, to save one move, when one more move only
+carries about 0.1% of risk (4.1% over 40 moves in games won). Is he in too much of a hurry? The penalty of
+a capture was raised in the search's simulations only (`Tools/search_penalty_kaggle_cpu.ipynb`, 1300 new
+games, `Trainings/A2C/PPO_v2/search_penalty_cpu_1300.jsonl`):
+
+| Player | Moves changed per game | Won | Against the penalty 35 |
+|---|---|---|---|
+| run 20 alone | | 68.6% | |
+| search, penalty 35 | 7.7 | 73.8% | |
+| search, penalty 70 | 11.1 | 73.7% | -0.2 (-3.3 to +3.0), p = 0.96 |
+| search, penalty 140 | 15.9 | 73.2% | -0.7 (-3.9 to +2.5), p = 0.71 |
+
+A more fearful search overrules the network more often and wins no more games: a large gain is excluded (a
+gain of one or two points is not), and the penalty stays at 35. With these games, the real-time player has
+been compared with run 20 alone on 3250 games: 75.6% against 68.6%, +7.0 points (+4.9 to +9.1).
+
 #### What game v2 taught
 
 The work on `v2` went through several wrong turns; the methods that got it out of them are worth
@@ -2180,9 +2200,8 @@ earlier results stand. A move not yet tried now gets the mean value of its paren
 the same games. On 1300 new games: 77.0% with 25, 74.7%
 with 50, 68.5% alone. `pacman_play.py --realtime` plays with this search, up to 25 simulations if the computer
 can do them between two moves </li>
-<li> A search that fears a capture more than the game's rewards say (`Tools/search_penalty_kaggle_cpu.ipynb`),
-then a value learnt from the search's own games: the lost games show no big mistake but many small ones
-("When is a lost game lost?") </li>
+<li> A value learnt from the search's own games (`Tools/search_games.py`), to judge the positions at the end
+of the rollouts: the lost games show no big mistake but many small ones ("When is a lost game lost?") </li>
 <li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
 below a target, lower it when well above) instead of the fixed linear decay (see the course,
 chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with

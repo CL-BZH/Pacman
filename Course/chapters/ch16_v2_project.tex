@@ -1782,7 +1782,7 @@ shortened the searches of $25$ simulations by only $18\%$. The command is
 \code{pacman\_play.py -g v2 -{}-realtime}.
 
 \paragraph{A teacher for one more round?} This search lifts run~20 by about
-$8$ points. Could run~20 learn a
+$7$ points. Could run~20 learn a
 part of this gain? A round on the GPU costs hours; the method of
 \cref{pac:teacher-offline} costs less than two hours of one CPU core, the
 labels included. The games won by a copying network do not predict a
@@ -1929,6 +1929,59 @@ was changed at a time: another \emph{route} through the maze was not tried.
   measured over many games.
 \end{remark}
 
+\paragraph{Is Pacman in too much of a hurry?} The search adds up the
+rewards of the game, which were chosen to train the network, not to count
+the games won. What risk does Pacman accept to finish one move sooner?
+\begin{itemize}
+  \item One more move costs $0.15$ (the cost of a move) and delays
+    everything that follows: with $\gamma = 0.99$, one hundredth of the
+    value of the position, which is about $13$ on average, that is $0.13$.
+    The total is $0.15 + 0.13 = 0.28$.
+  \item A capture costs the penalty, $35$, and the value of the position
+    which is lost, $13$: in total $35 + 13 = 48$.
+\end{itemize}
+A probability $q$ of being caught costs $48\,q$ on average. Pacman should
+therefore accept it to save one move as long as $48\,q < 0.28$, that is
+$q < 0.28 / 48 \approx 0.6\%$. In games won, the risk is $4.1\%$ over $40$
+moves (\cref{pac:lost-games}), about $0.1\%$ per move: this is what one
+more move really costs a player who only wants to win. Pacman seems about
+six times too much in a hurry.
+
+\begin{pacman}[breakable=false]{A search that fears the capture more}%
+  {search-penalty}
+  The penalty of a capture is raised from $35$ to $70$ or $140$ in the
+  simulations of the search only; nothing is trained again. On $1300$ new
+  games:
+  \begin{center}
+    \begin{tabular}{@{}lccc@{}}
+      \toprule
+      & moves changed & & difference with \\
+      Player & per game & won & the penalty $35$ \\
+      \midrule
+      run~20 alone & & $68.6\%$ & \\
+      search, penalty $35$ & $7.7$ & $73.8\%$ & \\
+      search, penalty $70$ & $11.1$ & $73.7\%$ & $-0.2$ ($-3.3$ to $+3.0$) \\
+      search, penalty $140$ & $15.9$ & $73.2\%$ &
+        $-0.7$ ($-3.9$ to $+2.5$) \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+\end{pacman}
+
+The more the search fears the capture, the more often it overrules the
+network, twice as often with $140$ as with $35$, and Pacman wins no more
+games. The reasoning above was plausible, and the experiment does not
+support it: a large gain is excluded, a gain of one or two points is not.
+Why it fails was not tested. One possibility is that the search does not
+see the risk well enough: a greater fear of a danger that is badly
+estimated only changes the moves. This leads back to the end of the
+rollouts, where the network's value judges the position.
+
+With these games, the real-time player has now been compared with run~20
+alone on $3250$ games: $75.6\%$ against $68.6\%$, a gain of $7.0$ points
+($4.9$ to $9.1$). The gain of $8.5$ points measured above was a little
+lucky, and the $5.2$ points of these $1300$ games a little unlucky.
+
 \begin{remark}{Lesson: a GPU and a CPU play different games}%
   {lesson-device}
   Run~20 alone was evaluated twice on the same $2000$ seeds: on a CPU
@@ -1977,7 +2030,7 @@ games they won.
     agent with the MCTS, ghost model learnt (fair, $310$ to $2000$
       games) & $73$--$76\%$ \\
     agent with the MCTS, ghost model learnt with routes (fair) & $79\%$ \\
-    the same, $25$ or $10$ simulations (fair, near real time) & $77$, $75\%$ \\
+    the same, $25$ or $10$ simulations (fair, near real time) & $76$, $75\%$ \\
     \bottomrule
   \end{tabular}
   \caption{The agents of this chapter, each evaluated on $3000$ games that
