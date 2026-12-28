@@ -19,6 +19,26 @@
 
 namespace pacman {
 
+// The exit rule: do not go where a ghost can be at the next crossing before Pacman, if another way
+// is safe. A way is safe if the closest ghost needs at least 'margin' moves more than Pacman to
+// reach the crossing at its end (distances in the maze). No rule while Pacman has the power.
+struct ExitRule {
+    int where = 0;       // 0: no rule; 1: at the crossings; 2: at every cell
+    int cells = 1;       // only before a corridor of at least this many cells
+    int margin = 1;
+    int depth = 1;       // the crossings ahead: a way is safe to this depth if Pacman reaches its crossing
+                         // first and, from there, another way (not back) is safe to depth - 1
+    double ratio = 0.;   // the other way must have at least this times the probability of the move
+                         // (the agent's network); 0: always taken, near 1: only if he hesitates
+};
+
+// The crossing reached from 'from' by going to 'first' and on, without turning back; the moves to it.
+// last: the cell before the crossing.
+int next_crossing(const Board& board, Cell from, Cell first, Cell* crossing, Cell* last);
+
+// The move played instead of 'action': the safe way of highest probability, or 'action'.
+int exit_rule(const Game& game, int action, const float* probs, const ExitRule& rule);
+
 struct SearchConfig {
     int n_simulations = 100;
     int horizon = 10;           // moves of the agent after a new node, then its value
@@ -44,6 +64,8 @@ struct SearchConfig {
     // Added to the penalty of a capture in the simulations (0: the game's own, lose_reward, as
     // pacman_mcts.py; C++ only). The real game's rewards do not change.
     double extra_penalty = 0.;
+    ExitRule exits;             // the exit rule on the agent's moves in the rollouts
+    ExitRule trigger;           // search also where this rule would change the agent's move
 };
 
 // The image the agent sees (agent.observation_of): feature_image, (planes, rows-2, columns-2).
@@ -94,7 +116,7 @@ public:
 
     // The move to play: the agent's move far from the ghosts, else the most visited one (the
     // agent's move if it leads to the same cell).
-    Steps<int> select_action(Game real, Frames frames, int agent_action);
+    Steps<int> select_action(Game real, Frames frames, int agent_action, std::vector<float> probs);
 
     bool ghost_near(const Game& game) const;
 

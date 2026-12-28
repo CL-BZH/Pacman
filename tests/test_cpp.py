@@ -498,3 +498,49 @@ def test_judge(pc):
             r = pc.play_games(p.net, p.starts([[31001, 31002]], 0), p.config, p.search, p.model)[0]
             games.append([x["actions"] for x in r])
     assert games[0] == games[1] and games[0] != games[2]
+
+
+def test_exit_rule(pc, env):
+    '''The exit rule (src/mcts.hpp) at every crossing of the maze, for one ghost in many places, against
+    its definition in Python: a way is safe if the ghost needs more moves than Pacman to be at the crossing
+    at its end; no rule for a crossing next to Pacman. Never a rule with the power.'''
+    from cpp import bridge
+    d = env.maze_distances()
+    near = lambda x: [y for y in ((x[0], x[1] + 1), (x[0] - 1, x[1]), (x[0], x[1] - 1), (x[0] + 1, x[1]))
+                      if y in d]
+
+    def end(x, y):
+        moves = 1
+        while len(near(y)) == 2:
+            x, y, moves = y, next(z for z in near(y) if z != x), moves + 1
+        return y, moves
+
+    np.random.seed(0)
+    env.reset()
+    game = bridge.game_from_env(pc, env)
+    ghost = dict(id=0, heading=0, age=5, aggressiveness=0.5, edible=0, eaten_at=0, eaten_pos=(1, 1))
+    rule = pc.ExitRule()
+    rule.where, rule.ratio = 1, 0.3
+    probs = [0.4, 0.1, 0.25, 0.2, 0.05]                    # E, N, W, S and stay
+    changed = 0
+    for x in sorted(d):
+        for g in sorted(d)[::5]:
+            state = game.get_state()
+            state.update(pacman=x, ghosts=[dict(ghost, pos=g)], power_credit=0, end=False, dead=False)
+            game.set_state(state)
+            safe, corridor = {}, {}
+            for a in range(4):
+                if game.target(a) != x:
+                    crossing, moves = end(x, game.target(a))
+                    safe[a], corridor[a] = d[g][crossing] > moves, moves > 1
+            for a in range(5):
+                expected = a
+                if len(near(x)) > 2 and not safe.get(a, True) and corridor[a]:
+                    others = [m for m in safe if safe[m] and probs[m] >= 0.3 * probs[a] - 1e-6]
+                    expected = max(others, key=lambda m: probs[m]) if others else a
+                assert pc.exit_rule(game, a, probs, rule) == expected
+                changed += expected != a
+            state["power_credit"] = 5
+            game.set_state(state)
+            assert all(pc.exit_rule(game, a, probs, rule) == a for a in range(5))
+    assert changed > 100

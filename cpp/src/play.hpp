@@ -42,6 +42,7 @@ struct GameRecord {
     double cumulated_reward = 0;
     std::vector<int> power_before;    // Pacman's power before each move
     std::vector<int> actions;         // the moves played
+    long exits = 0;                  // moves changed by the exit rule (PlayConfig.exits)
     long searches = 0;                // searches made, and moves changed by the search
     long changed = 0;
     // With PlayConfig.label: the positions labelled by the search, one after the other: the
@@ -60,6 +61,7 @@ struct PlayConfig {
     int chunk = 0;               // positions per network call, padded (0: one call per batch)
     int lanes = 1;               // games at once (in all the threads together)
     int threads = 1;             // CPU threads, each with its share of the games and lanes
+    ExitRule exits;              // the exit rule on the moves played without a search
     bool label = false;          // the agent plays its own moves; the search labels the positions
                                  // where it would be used (Tools/teacher_data.py)
     double max_seconds = 0;      // > 0: no game is started after this time, and the games in

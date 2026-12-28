@@ -22,7 +22,7 @@ class CppPlayer:
                  batch=1, lanes=32, chunk=None, device="cpu", stochastic=True, max_moves=800,
                  threads=1, label=False, max_seconds=0, progress_seconds=0, choose="visits",
                  count_once=False, untried="zero", sparse=False, penalty=None,
-                 judge=None, judge_weights=None):
+                 judge=None, judge_weights=None, exits=""):
         '''
         agent: the A2C agent (its network and its environment).
         ghost_model: None (the agent alone), "exact" or "learned" (ghost_model_file: its .npz).
@@ -45,6 +45,10 @@ class CppPlayer:
         penalty: the penalty of a capture in the search's simulations (None: the game's, 35 in v2).
         judge: a file of Tools/judge.py, the network that judges the ends of the rollouts in place of
         the agent's value; judge_weights: "return", "win" or the 7 numbers of src/net.hpp.
+        exits: where the exit rule is used (Tools/exit_rule.py; ExitRule in src/mcts.hpp), at the crossings:
+        letters n (on the moves played without a search), r (on the agent's moves in the rollouts), both if
+        the safe way has at least 0.3 times the probability of the agent's move; t (search also where a
+        ghost can be at the end of the chosen way first and another way is safe). "": no rule.
         stochastic: the moves sampled when no ghost is in the game (pacman_play's default).
         '''
         self.pc = load()
@@ -73,8 +77,14 @@ class CppPlayer:
             s.gamma = float(agent.A2C.gamma)
             if penalty is not None:
                 s.extra_penalty = float(penalty + agent.pacman_envs[0].lose_reward)
+            if "r" in exits:
+                s.exits.where, s.exits.ratio = 1, 0.3
+            if "t" in exits:
+                s.trigger.where, s.trigger.ratio = 1, 0.
             self.search = s
         c = self.pc.PlayConfig()
+        if "n" in exits:
+            c.exits.where, c.exits.ratio = 1, 0.3
         c.n_frames, c.stochastic, c.max_moves = agent.n_frames, stochastic, max_moves
         c.reward_scale = float(agent.A2C.reward_scale)
         c.chunk, c.lanes, c.threads = chunk or 0, lanes, threads

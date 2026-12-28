@@ -23,7 +23,9 @@ Steps<bool> play_game(Game game, Search* search, PlayConfig config, GameRecord* 
         if (rec->actions.size() < first.size()) {
             action = first[rec->actions.size()];
         } else if (game.n_ghosts_in_game() > 0) {
-            action = (co_await Ask{1, frames.state(), true, false}).move;
+            const Answer answer = co_await Ask{1, frames.state(), true, false};
+            const long searches = search ? search->n_searches : 0;
+            action = answer.move;
             if (search && config.label) {
                 // The agent's move is played; the search only labels the position
                 if (!game.ghosts.empty() && search->ghost_near(game) && Search::moves(game).size() > 1) {
@@ -42,7 +44,12 @@ Steps<bool> play_game(Game game, Search* search, PlayConfig config, GameRecord* 
                     rec->label_changed.push_back(game.target(best->move) == game.target(action) ? 0 : 1);
                 }
             } else if (search) {
-                action = co_await search->select_action(game, frames, action);
+                action = co_await search->select_action(game, frames, action, answer.probs);
+            }
+            if (config.exits.where && !(search && search->n_searches > searches)) {
+                const int chosen = exit_rule(game, action, answer.probs.data(), config.exits);
+                rec->exits += chosen != action;
+                action = chosen;
             }
         } else {
             action = (co_await Ask{1, frames.state(), true, config.stochastic}).move;
@@ -169,6 +176,8 @@ void answer_all(const Network& net, const std::vector<StepsFrame*>& asks,
         StepsFrame* f = asks[i];
         const auto [a, b] = slices[i];
         if (f->request.policy) {
+            f->answer.probs.assign(P + static_cast<std::size_t>(a) * n_actions,
+                                   P + static_cast<std::size_t>(b) * n_actions);
             const torch::Tensor row = logits.slice(0, a, a + 1);
             if (f->request.stochastic) {
                 // (as Categorical(logits=row).sample(), with the game's own generator)

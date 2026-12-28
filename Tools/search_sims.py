@@ -1,6 +1,6 @@
 '''
 What limits the fair search? One network, the same games, several variants of the search (the
-C++ engine). A variant is MODEL:SIMS:HORIZON[:BATCH[:FLAGS[:PENALTY[:JUDGE]]]]:
+C++ engine). A variant is MODEL:SIMS:HORIZON[:BATCH[:FLAGS[:PENALTY[:JUDGE[:EXITS]]]]]:
     MODEL    learned (the ghost model learnt from watched games, --ghost-model: the fair search),
              another learnt model's .npz file (named by its file name without .npz in the
              results), or exact (the ghosts' own rules: not a fair player, a measurement of what
@@ -18,7 +18,9 @@ C++ engine). A variant is MODEL:SIMS:HORIZON[:BATCH[:FLAGS[:PENALTY[:JUDGE]]]]:
              yet tried gets the mean value of its parent instead of 0 (MCTS, untried);
     PENALTY  the penalty of a capture in the simulations (default, or 0: the game's, 35);
     JUDGE    "return" or "win": the ends of the rollouts are judged by the network of --judge
-             (Tools/judge.py, cpp/play.py) and not by the value of the agent's network.
+             (Tools/judge.py, cpp/play.py) and not by the value of the agent's network;
+    EXITS    letters n, r and t: where the exit rule is used (cpp/play.py, Tools/exit_rule.py):
+             the moves played without a search, the rollouts, the start of a search.
 Examples: learned:400:10 against learned:100:10 asks whether the search is limited by its budget;
 exact:100:10 whether by its ghost model; learned:100:20 whether by its short rollouts;
 learned:100:10:1:f whether by the visit count; learned:25:10:1:fp by the value of untried moves.
@@ -49,18 +51,22 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "Tools"))
 from search_nets import sign_test, load
 
-AGENT = ("agent", 0, 0, 0, "", 0, "")
+AGENT = ("agent", 0, 0, 0, "", 0, "", "")
 
 
 MODEL_FILES = {}   # the model files of the variants other than "learned" and "exact", by name
 
 
 def parse(v):
-    batch, choose, penalty, judge = 1, "", 0, ""
+    batch, choose, penalty, judge, exits = 1, "", 0, "", ""
     parts = v.split(":")
+    if len(parts) == 8:
+        exits = parts.pop()
+        assert set(exits) <= set("nrt"), f"{v}: the last field holds only the letters n, r and t"
+        exits = "".join(c for c in "nrt" if c in exits)
     if len(parts) == 7:
         judge = parts.pop()
-        assert judge in ("return", "win"), f"{v}: the judge is return or win"
+        assert judge in ("", "return", "win"), f"{v}: the judge is return or win"
     if len(parts) == 6:
         penalty = int(parts.pop())
     if len(parts) == 5:
@@ -76,18 +82,18 @@ def parse(v):
         MODEL_FILES[name_] = model
         model = name_
     assert model in ("learned", "exact") or model in MODEL_FILES, f"unknown ghost model {model}"
-    return (model, int(sims), int(horizon), int(batch), choose, penalty, judge)
+    return (model, int(sims), int(horizon), int(batch), choose, penalty, judge, exits)
 
 
 def name(key):
     if key == AGENT:
         return "agent alone"
-    model, sims, horizon, batch, choose, penalty, judge = key
+    model, sims, horizon, batch, choose, penalty, judge, exits = key
     return (f"{model} {sims} sims h{horizon}" + (f" b{batch}" if batch > 1 else "")
             + (" counted once" if "f" in choose else "")
             + (" untried=parent" if "p" in choose else "") + (" by value" if "q" in choose else "")
             + (f" penalty {penalty}" if penalty else "")
-            + (f" judge={judge}" if judge else ""))
+            + (f" judge={judge}" if judge else "") + (f" exits={exits}" if exits else ""))
 
 
 def key_of(r):
@@ -98,7 +104,8 @@ def key_of(r):
     return (r.get("model") or "learned", r.get("sims") or 100, r.get("horizon") or 10,
             r.get("batch_size") or 1,
             ("f" if r.get("count_once") else "") + ("p" if r.get("untried") == "parent" else "")
-            + ("q" if r.get("choose") == "value" else ""), r.get("penalty") or 0, r.get("judge") or "")
+            + ("q" if r.get("choose") == "value" else ""), r.get("penalty") or 0, r.get("judge") or "",
+            r.get("exits") or "")
 
 
 def records(net, paths):
@@ -238,7 +245,7 @@ def main():
     have = {k: set(v) for k, v in records(net, [a.out]).items()}   # a run started again skips them
 
     def play(key, firsts):
-        model, sims, horizon, batch, choose, penalty, judge = key
+        model, sims, horizon, batch, choose, penalty, judge, exits = key
         player = CppPlayer(agent, ghost_model=None if key == AGENT else
                            ("exact" if model == "exact" else "learned"),
                            ghost_model_file=MODEL_FILES.get(model, a.ghost_model),
@@ -246,7 +253,7 @@ def main():
                            choose="value" if "q" in choose else "visits",
                            count_once="f" in choose,
                            untried="parent" if "p" in choose else "zero", penalty=penalty or None,
-                           judge=a.judge if judge else None, judge_weights=judge or None,
+                           judge=a.judge if judge else None, judge_weights=judge or None, exits=exits,
                            lanes=a.threads if a.sparse else 10 * len(firsts), threads=a.threads,
                            device=device, sparse=a.sparse)
         t = time.time()
@@ -259,7 +266,7 @@ def main():
                                     "choose": "value" if "q" in choose else "visits",
                                     "count_once": "f" in choose,
                                     "untried": "parent" if "p" in choose else "zero",
-                                    "sparse": a.sparse, "penalty": penalty, "judge": judge,
+                                    "sparse": a.sparse, "penalty": penalty, "judge": judge, "exits": exits,
                                     "batch": (r["game"] - 1) // 10 * 10,
                                     "seed": r["seed"], "won": bool(not r["lost"] and not r["aborted"]),
                                     "searches": r["searches"], "changed": r["changed"]}) + "\n")

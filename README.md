@@ -1998,6 +1998,32 @@ next 1040 gave -1.2. The search keeps the network's value, which also costs less
 takes 1.2 to 1.4 times as long). Over all the games started from the same positions, the real-time player has
 now won 75.9% of 5720 games against 69.1% for run 20 alone, +6.8 points (+5.3 to +8.4).
 
+#### Can Pacman be out of the corridor first?
+
+A human player checks, before entering a long corridor, that he can leave it at the other end before the
+ghosts close it. A way out of a crossing is called safe if the closest ghost needs more moves than Pacman to
+be at the next crossing. In the 4800 games of the real-time player
+(`python3 Tools/exit_rule.py --entries Trainings/A2C/PPO_v2/search_games_100001.jsonl`), a ghost could be first
+at the exit in 10% of the entries into a corridor, and in 90% of the last entries before a capture. In 79% of
+these last ones, no other way was safe: the mistake had been made earlier.
+
+The exit rule (`ExitRule` in `cpp/src/mcts.hpp`): at a crossing, without the power, if the way chosen is not
+safe, take the safe way that the network prefers. For run 20 alone, without search (`Tools/exit_rule.py`,
+`Trainings/A2C/PPO_v2/exit_rule.jsonl`):
+
+| The rule is followed | Games | Against run 20 alone |
+|---|---|---|
+| always | 3000 | -5.0 (-7.2 to -2.8), p = 0.00002 |
+| if the network gives the safe way at least 0.3 times the probability of its choice | 3000 | +2.0 (+0.3 to +3.7), p = 0.03 |
+| the same, new games | 15000 | **+1.2 (+0.4 to +1.9), p = 0.003** (70.3% against 69.2%) |
+| the same, and a safe way must go on to a 2nd, 3rd or 4th crossing | 5000 | +1.5, +1.1, +0.9 (+0.7 without) |
+
+![The exit rule](Media/v2_exits.png)
+
+Imposed, the rule costs 5 points; as an advice when the network hesitates, it brings about one point at almost
+no cost (1.4 moves changed per game). Whether it also helps the real-time player, whose search already sees many
+of these traps, is measured by `Tools/search_exits_kaggle_cpu.ipynb` (not run yet).
+
 #### What game v2 taught
 
 The work on `v2` went through several wrong turns; the methods that got it out of them are worth

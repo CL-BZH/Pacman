@@ -10,6 +10,7 @@ summary charts, from the evaluation results reported in the README, copied below
     python3 Tools/course_figures.py copying     Media/v2_copying.png
     python3 Tools/course_figures.py lostgames   Media/v2_lost_games.png
     python3 Tools/course_figures.py judge       Media/v2_judge.png
+    python3 Tools/course_figures.py exits       Media/v2_exits.png
     python3 Tools/course_figures.py ceiling     Media/v2_ceiling.png
     python3 Tools/course_figures.py signtest    Media/stats_sign_test.png
     python3 Tools/course_figures.py power       Media/stats_power.png
@@ -28,6 +29,8 @@ lostgames: the risk of capture in the real-time player's lost games, move by mov
     (Tools/lost_games.py, Trainings/A2C/PPO_v2/lost_games_*.jsonl).
 judge: how well a coming capture is announced by the network's value and by the judge learnt from the
     search's games (Tools/judge.py), and the games won by the search with each.
+exits: the exit rule on a position, and the games won with it (Tools/exit_rule.py,
+    Trainings/A2C/PPO_v2/exit_rule.jsonl).
 signtest, power: the sign test and the games it needs (course, appendix A).
 nested: the nested Monte Carlo estimate of the mean entropy (course, appendix B).
 '''
@@ -598,6 +601,68 @@ def judge(out):
     print("saved", out)
 
 
+def exits(out):
+    '''Left: the ways out of a crossing, with the moves of Pacman and of the ghost to the crossing at the
+    end of each. Right: the points gained by the agent alone with the exit rule, 95% intervals.'''
+    sys.path.insert(0, os.path.join(REPO, "Tools"))
+    import exit_rule
+    env = board()
+    dist = env.maze_distances()
+    pac, ghost = (15, 8), (9, 1)
+    near = lambda x: [y for y in ((x[0], x[1] + 1), (x[0] - 1, x[1]), (x[0], x[1] - 1), (x[0] + 1, x[1]))
+                      if y in dist]
+    fig, (left, right) = plt.subplots(1, 2, figsize=(9.2, 3.2),
+                                      gridspec_kw={"wspace": 0.75, "width_ratios": [1.25, 1]})
+    draw_maze(left, env)
+    for first in near(pac):
+        path = [pac, first]
+        while len(near(path[-1])) == 2:
+            path.append(next(z for z in near(path[-1]) if z != path[-2]))
+        moves, needs = len(path) - 1, dist[ghost][path[-1]]
+        safe = needs > moves
+        colour = "#2a7f3f" if safe else "#d62728"
+        ys, xs = zip(*path)
+        left.plot(xs, ys, color=colour, lw=2.4, ls="-" if safe else (0, (2, 1.2)), zorder=3)
+        left.plot(xs[-1], ys[-1], "o" if safe else "X", ms=8, color=colour, mec="white", mew=0.8, zorder=4)
+        x, y = {(15, 7): (4.2, 14), (14, 8): (10, 12), (15, 9): (10.5, 16)}[first]      # (in the walls)
+        left.text(x, y, f"P {moves}, G {needs}", color="white", fontsize=8.5, ha="center", va="center")
+        print(first, "crossing", path[-1], "Pacman", moves, "ghost", needs, "safe" if safe else "not safe")
+    left.plot(pac[1], pac[0], "o", ms=11, color=PACMAN_COLOUR, mec=INK, mew=0.8, zorder=5)
+    left.plot(ghost[1], ghost[0], "s", ms=10, color=GHOST_COLOURS[2], mec=INK, mew=0.8, zorder=5)
+    left.text(pac[1], pac[0], "P", color=INK, fontsize=8, ha="center", va="center_baseline", zorder=6)
+    left.text(ghost[1], ghost[0], "G", color="white", fontsize=8, ha="center", va="center_baseline", zorder=6)
+    left.set_ylim(16.5, 7.5)
+    left.set_title("Which ways are safe?", loc="left")
+    res = exit_rule.games(exit_rule.OUT)
+    pool = [res[s] for s in (940001, 980001)]
+    rows = [("always (3000 games)", [res[930001]], "1:1:1:0:1"),
+            ("if he hesitates (3000)", [res[930001]], "1:1:1:0.3:1"),
+            ("the same, new games (15000)", pool, "1:1:1:0.3:1"),
+            ("2 crossings ahead (5000)", pool[1:], "1:1:1:0.3:2"),
+            ("3 crossings ahead (5000)", pool[1:], "1:1:1:0.3:3"),
+            ("4 crossings ahead (5000)", pool[1:], "1:1:1:0.3:4")]
+    for k, (label, sets, v) in enumerate(rows):
+        d, h, p = exit_rule.gain(np.concatenate([s[v] for s in sets]),
+                                 np.concatenate([s[exit_rule.NONE] for s in sets]))
+        print(f"{label}: {d:+.2f} ({d - h:+.2f} to {d + h:+.2f}) p = {p:.2g}")
+        main = k == 2
+        right.plot([d - h, d + h], [k, k], color="#4c78a8", lw=3 if main else 1.6)
+        right.plot(d, k, "o", ms=8 if main else 6, color="#4c78a8", mec="white", mew=1)
+        right.text(d + h + 0.35, k, f"{d:+.1f}".replace("-", "\u2212"), va="center",
+                   color=INK, fontsize=9)
+    right.axvline(0, color=MUTED, lw=0.9, ls=":")
+    right.set_yticks(range(len(rows)), [r[0] for r in rows])
+    right.set_ylim(len(rows) - 0.4, -0.6)
+    right.set_xlim(-8, 6)
+    right.set_xticks(range(-8, 7, 2))
+    right.set_xlabel("points gained by run 20 alone")
+    right.set_title("The rule, taken ...", loc="left")
+    right.tick_params(axis="y", length=0, labelcolor=INK)
+    right.spines[["top", "right"]].set_visible(False)
+    fig.savefig(out, dpi=200, bbox_inches="tight", pad_inches=0.03)
+    print("saved", out)
+
+
 def posterior(out):
     """The posterior of a ghost's chase probability p (course, chapter 11,
     Proposition "Estimating a ghost's chase probability") after 0, 5, 20 and
@@ -639,6 +704,7 @@ FIGURES = {"danger": ("v2_danger_map.png", danger), "planes": ("v2_distance_plan
            "copying": ("v2_copying.png", copying),
            "lostgames": ("v2_lost_games.png", lostgames),
            "judge": ("v2_judge.png", judge),
+           "exits": ("v2_exits.png", exits),
            "ceiling": ("v2_ceiling.png", ceiling), "signtest": ("stats_sign_test.png", signtest),
            "power": ("stats_power.png", power), "nested": ("stats_nested.png", nested),
            "posterior": ("ghost_posterior.png", posterior)}

@@ -2052,6 +2052,103 @@ second.
   part has to be measured, and then the whole player too.
 \end{remark}
 
+\paragraph{Can Pacman be out of the corridor first?} A human player looks at
+the exits. Before entering a long corridor, he makes sure that he can leave
+it at the other end before the ghosts close it. Does our Pacman?
+
+Call \emph{crossing} a cell with three ways or more, and \emph{corridor}
+the cells between two crossings. Pacman stands at a crossing. He can follow
+each way to the crossing at its end, which he reaches after $m$ moves. Let
+$g$ be the number of moves that the closest ghost needs to be there (its
+distance in the maze). The way is \emph{safe} if
+\[
+  g \geq m + 1 ,
+\]
+that is, if no ghost can be at the exit before Pacman or together with him.
+
+\begin{pacman}{Three ways out of a crossing}{three-ways}
+  In \cref{fig:v2-exits}, left, Pacman (P) can leave his crossing by three
+  ways. The one to the right ends after $m = 2$ moves, and the ghost (G)
+  needs $g = 15$ moves to be there: safe. The one upwards ends after
+  $m = 6$ moves, and $g = 7 \geq 6 + 1$: safe, but only just. The long
+  corridor to the left ends after $m = 10$ moves, and the ghost needs only
+  $g = 5$: it can wait for him at the exit, and a second ghost behind him
+  would close the trap.
+\end{pacman}
+
+In the $4800$ games of the real-time player used for the judge, look at each
+entry into a corridor without the power. A ghost could be first at the exit
+in $7.5$ entries out of $73.4$ per game, about $10\%$. Among the \emph{last}
+entries before a capture, in the lost games, the share is $90\%$. For the
+corridors of three cells or more, Pacman was caught within $20$ moves after
+$5.2\%$ of the entries when a ghost could be first, and after $0.5$ to
+$0.9\%$ of them otherwise. The human player looks at the right thing.
+
+This does not yet say what to do about it. In $79\%$ of the last entries
+where a ghost could be first, no other way was safe either: the mistake had
+been made earlier. And an entry followed by a capture is not always a bad
+choice; the other ways may have been worse. Only games can tell.
+
+\begin{pacman}[breakable=false]{The exit rule}{exit-rule}
+  At a crossing, without the power, if the way chosen by the network is not
+  safe, Pacman takes the safe way to which the network gives the highest
+  probability. Two versions were compared, for run~20 alone, without any
+  search:
+  \begin{itemize}
+    \item \emph{always}: the safe way is taken each time there is one;
+    \item \emph{if he hesitates}: it is taken only if the network gives it
+      at least $0.3$ times the probability of its first choice.
+  \end{itemize}
+  \begin{center}
+    \begin{tabular}{@{}lccl@{}}
+      \toprule
+      & games & difference & \\
+      \midrule
+      always & $3000$ & $-5.0$ ($-7.2$ to $-2.8$) & $p = 0.00002$ \\
+      if he hesitates & $3000$ & $+2.0$ ($+0.3$ to $+3.7$) &
+        $p = 0.03$ \\
+      the same, new games & $15\,000$ & $+1.2$ ($+0.4$ to $+1.9$) &
+        $p = 0.003$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  The value $0.3$ was chosen on the first $3000$ games, among several
+  settings: its $+2.0$ is therefore flattered. The last line, on games
+  that played no part in the choice, is the one to believe.
+\end{pacman}
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=\textwidth]{../Media/v2_exits.png}
+  \caption{Left: the ways out of a crossing (the bottom of the maze). For
+    each one, the moves that Pacman (P) and the ghost (G) need to be at the
+    crossing at its end; solid green: safe, dashed red: not safe. Right:
+    the points gained by run~20 alone with the exit rule, with their
+    $95\%$ intervals. The last three rows ask that a safe way go on
+    after the next crossing.}
+  \label{fig:v2-exits}
+\end{figure}
+
+Obeyed blindly, the rule costs $5$ points. Why was not tested, but the rule
+is crude: it treats the ghosts as if they always ran to the exit by the
+shortest way, which they do not, and it knows nothing of the cookies nor of
+the other dangers, which the network may have learnt to weigh. Used as an advice, when the network itself hesitates, the
+same rule brings a little more than one point, at almost no cost: it changes
+$1.4$ moves per game.
+
+The human player also looks further: is there a way out after the exit?
+Asking that a safe way go on to a second, a third or a fourth crossing did
+not bring measurably more ($+1.5$, $+1.1$ and $+0.9$ points on $5000$
+games, against $+0.7$ for the next crossing alone on the same games). Run~15
+had received a map of the cells that Pacman reaches before any ghost, and
+had not played better either (\cref{pac:distance-planes}).
+
+\begin{remark}{Lesson: a rule as an advice}{lesson-advice}
+  A rule that a human finds obvious can be true on average and harmful when
+  it is imposed. Before giving it the last word, let it speak only where the
+  network has no clear opinion, and count the games won.
+\end{remark}
+
 \paragraph{Where the real-time player stands.} All the games in which the
 real-time player and run~20 alone started from the same positions make
 $5720$ games: $75.9\%$ won against $69.1\%$, a gain of $6.8$ points ($5.3$
@@ -2098,6 +2195,7 @@ games they won.
     run 19: run 17 $+15$M, a second round of the teacher & $68$--$70\%$ \\
     run 20: run 6 $+15$M, a stronger teacher ($400$ simulations)
       & $69$--$70\%$ \\
+    run 20 with the exit rule, if it hesitates & $70\%$ \\
     run 6 copying the same teacher without playing & $65\%$ \\
     \midrule
     agent with the MCTS (slow, knows the ghosts' rules) & $78$--$82\%$ \\

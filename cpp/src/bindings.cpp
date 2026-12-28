@@ -204,6 +204,17 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
             g.ghosts = ghosts_from_py(d["ghosts"]); g.dead_ghosts = ghosts_from_py(d["dead_ghosts"]);
             g.house_ghosts = ghosts_from_py(d["house_ghosts"]);
         });
+    py::class_<ExitRule>(m, "ExitRule")
+        .def(py::init<>())
+        .def_readwrite("where", &ExitRule::where)
+        .def_readwrite("cells", &ExitRule::cells)
+        .def_readwrite("margin", &ExitRule::margin)
+        .def_readwrite("depth", &ExitRule::depth)
+        .def_readwrite("ratio", &ExitRule::ratio);
+    m.def("exit_rule", [](const Game& g, int action, const std::vector<float>& probs, const ExitRule& rule) {
+        return exit_rule(g, action, probs.data(), rule);
+    });
+
     py::class_<SearchConfig>(m, "SearchConfig")
         .def(py::init<>())
         .def_readwrite("n_simulations", &SearchConfig::n_simulations)
@@ -213,6 +224,8 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         .def_readwrite("choose_by_value", &SearchConfig::choose_by_value)
         .def_readwrite("count_once", &SearchConfig::count_once)
         .def_readwrite("untried_parent", &SearchConfig::untried_parent)
+        .def_readwrite("exits", &SearchConfig::exits)
+        .def_readwrite("trigger", &SearchConfig::trigger)
         .def_readwrite("extra_penalty", &SearchConfig::extra_penalty)
         .def_readwrite("c_puct", &SearchConfig::c_puct)
         .def_readwrite("value_scale", &SearchConfig::value_scale)
@@ -228,6 +241,7 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         .def_readwrite("chunk", &PlayConfig::chunk)
         .def_readwrite("lanes", &PlayConfig::lanes)
         .def_readwrite("threads", &PlayConfig::threads)
+        .def_readwrite("exits", &PlayConfig::exits)
         .def_readwrite("label", &PlayConfig::label)
         .def_readwrite("max_seconds", &PlayConfig::max_seconds)
         .def_readwrite("progress_seconds", &PlayConfig::progress_seconds);
@@ -282,7 +296,7 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
             d["n_ghosts_in_game"] = r.n_ghosts_in_game; d["n_eaten_power_cookies"] = r.n_eaten_power_cookies;
             d["moves"] = r.moves; d["cumulated_reward"] = r.cumulated_reward;
             d["power_before"] = r.power_before; d["actions"] = r.actions;
-            d["searches"] = r.searches; d["changed"] = r.changed;
+            d["exits"] = r.exits; d["searches"] = r.searches; d["changed"] = r.changed;
             d["started"] = r.started; d["finished"] = r.finished;
             if (cfg.label) {
                 const py::ssize_t n = static_cast<py::ssize_t>(r.label_changed.size());

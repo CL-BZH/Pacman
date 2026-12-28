@@ -34,6 +34,74 @@ bool Search::ghost_near(const Game& game) const {
     return false;
 }
 
+int next_crossing(const Board& board, Cell from, Cell first, Cell* crossing, Cell* last) {
+    Cell before = from, x = first;
+    for (int moves = 1;; ++moves) {
+        int ways = 0;
+        Cell next = x;
+        for (const Cell& d : kDirections) {
+            const Cell y{x.r + d.r, x.c + d.c};
+            if (!board.free(y.r, y.c)) continue;
+            ++ways;
+            if (y != before) next = y;
+        }
+        if (ways != 2 || moves > board.rows() * board.columns()) {
+            *crossing = x;
+            *last = before;
+            return moves;
+        }
+        before = x;
+        x = next;
+    }
+}
+
+namespace {
+
+// Whether the way from 'from' to 'first' is safe to 'depth' crossings, 'spent' moves being already made.
+bool safe_way(const Game& game, Cell from, Cell first, int spent, int depth, int margin) {
+    const Board& board = game.board();
+    Cell crossing, last;
+    spent += next_crossing(board, from, first, &crossing, &last);
+    for (const Ghost& g : game.ghosts)
+        if (board.dist(g.pos.r, g.pos.c, crossing.r, crossing.c) < spent + margin) return false;
+    if (depth <= 1) return true;
+    for (const Cell& d : kDirections) {
+        const Cell y{crossing.r + d.r, crossing.c + d.c};
+        if (board.free(y.r, y.c) && y != last && safe_way(game, crossing, y, spent, depth - 1, margin))
+            return true;
+    }
+    return false;
+}
+
+}  // namespace
+
+int exit_rule(const Game& game, int action, const float* probs, const ExitRule& rule) {
+    if (rule.where == 0 || game.power_credit > 0 || game.ghosts.empty()) return action;
+    const Board& board = game.board();
+    const Cell here = game.pacman;
+    const Cell chosen = game.target(action);
+    if (chosen == here) return action;
+    if (rule.where == 1) {
+        int ways = 0;
+        for (const Cell& d : kDirections) ways += board.free(here.r + d.r, here.c + d.c);
+        if (ways < 3) return action;
+    }
+    Cell crossing, last;
+    if (next_crossing(board, here, chosen, &crossing, &last) - 1 < rule.cells) return action;
+    if (safe_way(game, here, chosen, 0, rule.depth, rule.margin)) return action;
+    int best = action;
+    float p = std::max(-1.f, static_cast<float>(rule.ratio) * probs[action] - 1e-9f);
+    for (int m = 0; m < kActions; ++m) {
+        const Cell t = game.target(m);
+        if (t == here || t == chosen || probs[m] <= p) continue;
+        if (safe_way(game, here, t, 0, rule.depth, rule.margin)) {
+            best = m;
+            p = probs[m];
+        }
+    }
+    return best;
+}
+
 namespace {
 
 using F = PyFloat;
@@ -169,7 +237,7 @@ Steps<std::vector<MoveStats>> Search::search(Game real, Frames frames) {
                     s.ret = s.ret + F::py(s.disc) * F::np32(a.values[j]);
                     continue;
                 }
-                double r = s.game.step(argmax(p, kActions));
+                double r = s.game.step(exit_rule(s.game, argmax(p, kActions), p, c.exits));
                 if (s.game.dead) r -= c.extra_penalty;
                 s.ret = s.ret + F::py(s.disc) * F::py(r);
                 s.disc *= c.gamma;
@@ -201,8 +269,11 @@ Steps<std::vector<MoveStats>> Search::search(Game real, Frames frames) {
     co_return out;
 }
 
-Steps<int> Search::select_action(Game real, Frames frames, int agent_action) {
-    if (real.ghosts.empty() || !ghost_near(real)) co_return agent_action;
+Steps<int> Search::select_action(Game real, Frames frames, int agent_action,
+                                 std::vector<float> probs) {
+    if (real.ghosts.empty()) co_return agent_action;
+    if (!ghost_near(real) && exit_rule(real, agent_action, probs.data(), config_.trigger) == agent_action)
+        co_return agent_action;
     if (moves(real).size() == 1) co_return agent_action;
     const std::vector<MoveStats> stats = co_await search(real, frames);
     // max(stats, key=(visits, Q)): the first of the best; or, with choose_by_value, the move of
