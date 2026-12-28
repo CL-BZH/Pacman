@@ -2020,7 +2020,7 @@ safe, take the safe way that the network prefers. For run 20 alone, without sear
 
 ![The exit rule](Media/v2_exits.png)
 
-Imposed, the rule costs 5 points; as an advice when the network hesitates, it brings about one point at almost
+Imposed, the rule costs 5 points; as advice when the network hesitates, it brings about one point at almost
 no cost (1.4 moves changed per game). Whether it also helps the real-time player, whose search already sees many
 of these traps, is measured by `Tools/search_exits_kaggle_cpu.ipynb` (not run yet).
 
