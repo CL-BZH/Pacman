@@ -2034,8 +2034,8 @@ have been eaten; the last one is eaten at move 85 (median), and the games last a
 game is also its longest part, and at the same move number the games with a power cookie left do not have fewer
 captures. A rule that refuses the last 1, 2 or 4 power cookies while no ghost is within 4 to 10 moves was tried on
 run 20 alone (six versions, 3000 games each): -2.3 to +0.1 points, no gain. Its code was not kept. An agent trained
-without the reward of a power cookie might learn when to use them: `Tools/train_power_kaggle.ipynb` (run 20 and 15M
-steps, the reward 0 or 1.3, not run yet).
+without the reward of a power cookie might learn when to use them: `Tools/train_power_kaggle.ipynb` (a training
+from the beginning, as run 6 but this reward, or a continuation of run 20; not run yet).
 
 #### What game v2 taught
 
