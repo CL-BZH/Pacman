@@ -2143,6 +2143,18 @@ games, against $+0.7$ for the next crossing alone on the same games). Run~15
 had received a map of the cells that Pacman reaches before any ghost, and
 had not played better either (\cref{pac:distance-planes}).
 
+Does the rule also help the real-time player? It was used in three places at
+once: on the moves played without a search, on the agent's moves inside the
+rollouts, and as one more reason to start a search. The decision was fixed
+before the games were played: the rule is kept if $p < 0.05$ in its favour.
+On $4160$ new games, the player won $75.2\%$ of them with the rule and
+$74.7\%$ without it: $+0.5$ point ($-0.9$ to $+2.0$), $487$ games won only
+with the rule against $466$ won only without it, $p = 0.52$. The rule is not
+kept there. A gain of about one point, as for run~20 alone, is not
+excluded: these games are too few to see it. A likely reason, not tested, is
+that the search already follows Pacman into the corridor and meets the ghost
+at its exit.
+
 \begin{remark}{Lesson: a rule as advice}{lesson-advice}
   A rule that a human finds obvious can be true on average and harmful when
   it is imposed. Before giving it the last word, let it speak only where the
@@ -2151,8 +2163,8 @@ had not played better either (\cref{pac:distance-planes}).
 
 \paragraph{Where the real-time player stands.} All the games in which the
 real-time player and run~20 alone started from the same positions make
-$5720$ games: $75.9\%$ won against $69.1\%$, a gain of $6.8$ points ($5.3$
-to $8.4$). The gain of $8.5$ points measured at first was a little lucky.
+$9880$ games: $75.4\%$ won against $69.3\%$, a gain of $6.1$ points ($4.9$
+to $7.3$). The gain of $8.5$ points measured at first was a little lucky.
 
 \begin{remark}{Lesson: a GPU and a CPU play different games}%
   {lesson-device}
@@ -2203,7 +2215,7 @@ games they won.
     agent with the MCTS, ghost model learnt (fair, $310$ to $2000$
       games) & $73$--$76\%$ \\
     agent with the MCTS, ghost model learnt with routes (fair) & $79\%$ \\
-    the same, $25$ or $10$ simulations (fair, near real time) & $76$, $75\%$ \\
+    the same, $25$ or $10$ simulations (fair, near real time) & $75$, $75\%$ \\
     \bottomrule
   \end{tabular}
   \caption{The agents of this chapter, each evaluated on $3000$ games that

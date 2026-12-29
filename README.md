@@ -1996,7 +1996,7 @@ Two runs, 2340 games played by all:
 The judge sees the danger better and wins no more games: the first 1300 games gave +2.2 points to "win", the
 next 1040 gave -1.2. The search keeps the network's value, which also costs less time (a search with the judge
 takes 1.2 to 1.4 times as long). Over all the games started from the same positions, the real-time player has
-now won 75.9% of 5720 games against 69.1% for run 20 alone, +6.8 points (+5.3 to +8.4).
+now won 75.4% of 9880 games against 69.3% for run 20 alone, +6.1 points (+4.9 to +7.3).
 
 #### Can Pacman be out of the corridor first?
 
@@ -2021,8 +2021,13 @@ safe, take the safe way that the network prefers. For run 20 alone, without sear
 ![The exit rule](Media/v2_exits.png)
 
 Imposed, the rule costs 5 points; as advice when the network hesitates, it brings about one point at almost
-no cost (1.4 moves changed per game). Whether it also helps the real-time player, whose search already sees many
-of these traps, is measured by `Tools/search_exits_kaggle_cpu.ipynb` (not run yet).
+no cost (1.4 moves changed per game).
+
+In the real-time player (`Tools/search_exits_kaggle_cpu.ipynb`; the rule on the moves played without a search,
+in the rollouts, and as one more reason to search), the decision was fixed in advance: kept if p < 0.05. On 4160
+new games (`search_exits_111001.jsonl`, `search_exits_121001.jsonl`), it won 75.2% of the games with the rule and
+74.7% without: +0.5 point (-0.9 to +2.0), p = 0.52. The rule is not kept there; a gain of about one point is not
+excluded. A likely reason, not tested: the search already follows Pacman into the corridor and meets the ghost.
 
 #### What game v2 taught
 
