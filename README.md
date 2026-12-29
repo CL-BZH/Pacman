@@ -2029,6 +2029,13 @@ new games (`search_exits_111001.jsonl`, `search_exits_121001.jsonl`), it won 75.
 74.7% without: +0.5 point (-0.9 to +2.0), p = 0.52. The rule is not kept there; a gain of about one point is not
 excluded. A likely reason, not tested: the search already follows Pacman into the corridor and meets the ghost.
 
+**Keeping a power cookie for later?** In the same 4800 games, 85% of the captures come after the four power cookies
+have been eaten; the last one is eaten at move 85 (median), and the games last about 276 moves. But the end of the
+game is also its longest part, and at the same move number the games with a power cookie left do not have fewer
+captures. A rule that refuses the last 1, 2 or 4 power cookies while no ghost is within 4 to 10 moves was tried on
+run 20 alone (six versions, 3000 games each): -2.3 to +0.1 points, no gain. Its code was not kept. An agent trained
+to keep them might do better; this was not tried.
+
 #### What game v2 taught
 
 The work on `v2` went through several wrong turns; the methods that got it out of them are worth
