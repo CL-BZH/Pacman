@@ -19,7 +19,7 @@ for the exact numbers and the tests):
 |---|---|
 | first PPO agent (curriculum, 30M steps) | 50% |
 | better diagnosis and rewards, late starts, longer training (runs 3 to 6) | 54% to 66% |
-| every other change of the training (runs 7 to 15: frames, death starts, γ, reward shaping, a larger network, distance inputs) | 53% to 64% |
+| every other change of the training (runs 7 to 15 and 21: frames, death starts, γ, reward shaping, a larger network, distance inputs, no reward for a power cookie) | 53% to 64% |
 | the agent taught by the search: expert iteration, or PPO pulled towards the fair search's choices (runs 17 and 20) | 67% to 70% |
 | the agent with a search that knows the ghosts' rules (MCTS) | 78% to 82% |
 | the agent with a fair search: a ghost model learned from watched games (100 or 400 simulations) | 73% to 76% |
@@ -2033,9 +2033,23 @@ excluded. A likely reason, not tested: the search already follows Pacman into th
 have been eaten; the last one is eaten at move 85 (median), and the games last about 276 moves. But the end of the
 game is also its longest part, and at the same move number the games with a power cookie left do not have fewer
 captures. A rule that refuses the last 1, 2 or 4 power cookies while no ghost is within 4 to 10 moves was tried on
-run 20 alone (six versions, 3000 games each): -2.3 to +0.1 points, no gain. Its code was not kept. An agent trained
-without the reward of a power cookie might learn when to use them: `Tools/train_power_kaggle.ipynb` (a training
-from the beginning, as run 6 but this reward, or a continuation of run 20; not run yet).
+run 20 alone (six versions, 3000 games each): -2.3 to +0.1 points, no gain. Its code was not kept.
+
+Run 21 (`Tools/train_power_kaggle.ipynb`) repeats run 6 from the beginning (100M steps, 16 hours on a Kaggle T4)
+with one change: eating a power cookie pays 0 instead of 1.3. On the same 3000 games (`--seed 13001`), alone
+(`Tools/power_habit.py`, `Trainings/A2C/PPO_v2/power_habit.npz`):
+
+| | Run 6 | Run 21 | Run 20 |
+|---|---|---|---|
+| Reward of a power cookie | 1.3 | 0 | 1.3 |
+| Games won | 64.1% | 63.4% (62.2% to 62.8% at 97M to 99M) | 69.4% |
+| Last power cookie eaten at move (median) | 89 | 107 | 84 |
+| A ghost within 6 moves when one is eaten | 51% | 58% | 46% |
+
+![When the power cookies are eaten](Media/v2_power_habit.png)
+
+Pacman eats his last power cookie 18 moves later, but he does not win more: -0.7 point against run 6 (-3.2 to +1.8,
+p = 0.59). Its network is not kept.
 
 #### What game v2 taught
 

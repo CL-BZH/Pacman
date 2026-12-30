@@ -11,6 +11,7 @@ summary charts, from the evaluation results reported in the README, copied below
     python3 Tools/course_figures.py lostgames   Media/v2_lost_games.png
     python3 Tools/course_figures.py judge       Media/v2_judge.png
     python3 Tools/course_figures.py exits       Media/v2_exits.png
+    python3 Tools/course_figures.py power_habit Media/v2_power_habit.png
     python3 Tools/course_figures.py ceiling     Media/v2_ceiling.png
     python3 Tools/course_figures.py signtest    Media/stats_sign_test.png
     python3 Tools/course_figures.py power       Media/stats_power.png
@@ -31,6 +32,8 @@ judge: how well a coming capture is announced by the network's value and by the 
     search's games (Tools/judge.py), and the games won by the search with each.
 exits: the exit rule on a position, and the games won with it (Tools/exit_rule.py,
     Trainings/A2C/PPO_v2/exit_rule.jsonl).
+power_habit: when the last power cookie is eaten, and the games won, with and without a reward for it
+    (Tools/power_habit.py, Trainings/A2C/PPO_v2/power_habit.npz).
 signtest, power: the sign test and the games it needs (course, appendix A).
 nested: the nested Monte Carlo estimate of the mean entropy (course, appendix B).
 '''
@@ -663,6 +666,42 @@ def exits(out):
     print("saved", out)
 
 
+def power_habit(out):
+    '''Left: share of the 3000 games in which the 4th power cookie has been eaten, against the move. Right:
+    the games won by the checkpoints of the two trainings, with their 95% intervals.'''
+    z = np.load(os.path.join(REPO, "Trainings/A2C/PPO_v2/power_habit.npz"))
+    fig, (left, right) = plt.subplots(1, 2, figsize=(9.2, 3.1), gridspec_kw={"wspace": 0.35})
+    t = np.arange(0, 301)
+    for name, label, colour, ls in (("run 20", "run 20", INK, ":"),
+                                    ("run 6, 100M", "run 6: reward 1.3", "#4c78a8", "-"),
+                                    ("run 21, 100M", "run 21: reward 0", "#d95f02", "--")):
+        last = z[name + "/eaten"][:, 3]
+        share = [100 * ((last > 0) & (last <= m)).mean() for m in t]
+        left.plot(t, share, color=colour, ls=ls, lw=2, label=label)
+        print(name, "eaten by move 50, 100, 150, 200:", [round(share[m], 1) for m in (50, 100, 150, 200)])
+    left.legend(frameon=False, loc="lower right", fontsize=9)
+    left.set_xlabel("move of the game")
+    left.set_ylabel("last power cookie eaten\n(% of the games)")
+    left.set_xlim(0, 300)
+    left.set_ylim(0, 100)
+    for run, steps, colour, mark, ls, label in (
+            (6, (60, 80, 90, 100), "#4c78a8", "o", "-", "run 6: reward 1.3"),
+            (21, (74, 97, 98, 99, 100), "#d95f02", "s", "--", "run 21: reward 0")):
+        won = np.array([z[f"run {run}, {m}M/won"].mean() for m in steps])
+        err = 1.96 * np.sqrt(won * (1 - won) / 3000)
+        right.errorbar(steps, 100 * won, yerr=100 * err, color=colour, marker=mark, ls=ls, ms=6, lw=1.6,
+                       elinewidth=1, label=label)
+        print(run, dict(zip(steps, (100 * won).round(1))))
+    right.legend(frameon=False, loc="lower right", fontsize=9)
+    right.set_xlabel("training steps (millions)")
+    right.set_ylabel("games won, network alone (%)")
+    right.set_ylim(48, 68)
+    for ax in (left, right):
+        ax.spines[["top", "right"]].set_visible(False)
+    fig.savefig(out, dpi=200, bbox_inches="tight", pad_inches=0.03)
+    print("saved", out)
+
+
 def posterior(out):
     """The posterior of a ghost's chase probability p (course, chapter 11,
     Proposition "Estimating a ghost's chase probability") after 0, 5, 20 and
@@ -705,6 +744,7 @@ FIGURES = {"danger": ("v2_danger_map.png", danger), "planes": ("v2_distance_plan
            "lostgames": ("v2_lost_games.png", lostgames),
            "judge": ("v2_judge.png", judge),
            "exits": ("v2_exits.png", exits),
+           "power_habit": ("v2_power_habit.png", power_habit),
            "ceiling": ("v2_ceiling.png", ceiling), "signtest": ("stats_sign_test.png", signtest),
            "power": ("stats_power.png", power), "nested": ("stats_nested.png", nested),
            "posterior": ("ghost_posterior.png", posterior)}
