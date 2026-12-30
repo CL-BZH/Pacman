@@ -3,7 +3,7 @@
 The notes of the project, in the order of the work, as they were written at the time. They keep the details
 that the course leaves out: commands, seeds, training logs, intermediate results.
 
-**The course is the reference** ([PDF](Course/rl_with_pacman.pdf), chapters 11 and 16 to 18, appendix A).
+**The course is the reference** ([PDF](Course/rl_with_pacman.pdf), chapters 11 and 16 to 19, appendix A).
 Some conclusions below were corrected later; where the logbook and the course disagree, the course is right.
 "Above" and "below" in these notes refer to the logbook itself.
 
@@ -1824,6 +1824,56 @@ is close to the end of what such a search can do; above, the question stays open
 had given 39. The question stays open: the best fair player is somewhere between 79% (the search with
 routes and 100 simulations) and 99%. Per-game results:
 `Trainings/A2C/PPO_v2/search_clairvoyant_151001.jsonl`; figure: `Tools/course_figures.py knowledge`.
+
+### The escape table
+
+Every search looked about ten moves ahead, and looking further in the same way did not help. The idea: safe routes,
+positions from which Pacman escapes whatever the ghosts do. Without the cookies and the power, a position is Pacman's cell
+and the place of each ghost: 163 x 164^3 = 718,983,872 positions. `cpp/escape.py` computes for each the best probability of
+not being caught (dynamic programming, gamma = 0.99, 60 sweeps of 5.6 s on two cores), the ghosts moving by
+`ghost_model_v3.npz` averaged over the directions of their last move.
+
+Is the table right? `Tools/escape.py survive`: 1000 games (seeds 220001 on) of at most 400 moves, without power
+cookies, against the real ghosts: caught 8 times in 398,917 moves; not caught during 100 moves on average (geometric law):
+predicted 0.9991, observed 0.9980.
+
+A veto (the moves whose probability of escaping is more than a tolerance below the best one are forbidden; the network
+chooses among the others), run 20, 400 games from seed 161001:
+
+| Tolerance | none | 0.3 | 0.1 | 0.03 | 0.01 | 0.003 | 0.001 |
+|---|---|---|---|---|---|---|---|
+| Won | 69.8% | 73.5% | 77.8% | 84.0% | 89.2% | 89.0% | 71.5% |
+| More than 800 moves | | 0 | 0 | 0 | 0 | 19 | 93 |
+
+Prices: the move of highest log(probability of escaping) - walk x (length of the walk that eats the cookies left) +
+network x log(the network's probability). On 400 games from seed 162001, the walk alone (network = 0): 80.8% (walk 0.01),
+65.8% (0.003), 35.8% (0.001), 14.5% (0.0003, most games not finished). On 2000 games from seed 164001:
+
+| walk | network | Won | More than 800 moves |
+|---|---|---|---|
+| (veto 0.01) | | 91.0% | |
+| 0.001 | 0.002 | **93.2%** | 24 |
+| 0 | 0.002 | 92.8% | 27 |
+| 0.002 | 0.002 | 91.0% | 22 |
+| 0.0005 | 0.002 | 93.0% | 19 |
+| 0.0015 | 0.003 | 92.0% | 16 |
+
+The first setting was kept, and played 10,000 new games (seeds 201001 on):
+
+| Same 10,000 games | Won | Lost | More than 800 moves | Moves per game | Moves changed |
+|---|---|---|---|---|---|
+| run 20 alone | 69.0% | 3095 | 0 | 271 | |
+| veto, tolerance 0.01 | 90.0% | 986 | 11 | 352 | 9.2 |
+| prices, 0.001 and 0.002 | **92.5%** | 640 | 108 | 370 | 34.7 |
+
+Prices against run 20 alone: +23.5 points (22.4 to 24.5), 2830 games won only with them, 483 only without. Per-game
+results: `Trainings/A2C/PPO_v2/escape_201001.jsonl`.
+
+A first table (32 bits, 120 sweeps) had given 92.4% on the same games. 
+
+Where the losses come from (`Tools/escape.py risks`, 2000 games from seed 230001, 137 lost; an exact account, course,
+chapter 19): start 35.8 (+/- 5.3), accepted 89.8 (+/- 1.9), surprise -12.5 (+/- 22.3), horizon 24.0 (+/- 1.3). On 600
+games, the accepted risks alone (26.9) had seemed to explain all the losses (25): that was partly luck.
 
 ### What game v2 taught
 

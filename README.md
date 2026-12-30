@@ -24,9 +24,10 @@ larger, and 3 ghosts come back after they are eaten.
 
 | Game `v2` | Games won |
 |---|---|
-| **the final player**: the network below with a search of 25 simulations, in real time | **75.2%** (14,040 games) |
+| **the final player**: the network below with the escape table | **92.5%** (10,000 games) |
+| the same network with a search of 25 simulations, in real time | 75.2% (14,040 games) |
 | the same network with a search of 100 simulations, too slow for real time | 78.6% (2000 games) |
-| the best network alone, taught by the search (run 20) | 69.2% (the same 14,040 games) |
+| the best network alone, taught by a search (run 20) | 69% (the same games) |
 | the best training without the search as teacher | 64% to 65% |
 | the first agent | 50% |
 
@@ -40,13 +41,15 @@ What came out of it:
   watching games, not the game's code.
 * **The search can teach the network**, if the network goes on playing while it learns (right of the figure).
   Copying the search without playing brings nothing.
-* **What is missing is the future.** A search that knows the ghosts' coming random moves wins 397 games out of 400.
-  It is not a fair player, but it shows that almost every game can be won.
+* **Solve exactly the part that can be solved.** Without the cookies, the game has only four pieces: Pacman and three
+  ghosts, 719 million positions. Dynamic programming gives, for each of them, the probability of escaping. Pacman weighs
+  this risk against the opinion of his network: from 69% to 92.5% of the games won. The table is fair too: it is
+  computed with the model of the ghosts learnt by watching.
 * **Measuring is most of the work.** Two identical trainings gave networks 4.4 points apart. Every comparison here
   has an interval, and several ideas that looked good did not survive more games.
 
-The course tells this story in chapters 16 to 18: how the agents were measured, what worked, what did not, and
-ten methods to remember.
+The course tells this story in chapters 16 to 19: how the agents were measured, what worked, what did not, and
+eleven methods to remember.
 
 ## Install
 
@@ -54,16 +57,20 @@ Python 3.10 or later, with PyTorch, NumPy, SciPy, Matplotlib and pandas:
 ```bash
 pip install torch numpy scipy matplotlib pandas
 ```
-The search in real time and the scripts that play thousands of games use the C++ engine. It is built at its first
-use, and needs a C++20 compiler and `ninja` (see [`cpp/README.md`](cpp/README.md)).
+The final player, the search in real time and the scripts that play thousands of games use the C++ engine. It is built
+at its first use, and needs a C++20 compiler and `ninja` (see [`cpp/README.md`](cpp/README.md)).
 
 ## Watch Pacman play
 
 ```bash
-python pacman_play.py -g v2 --realtime     # the final player of game v2
+python pacman_play.py -g v2 --escape       # the final player of game v2 (see below)
+python pacman_play.py -g v2 --realtime     # game v2, the network with a search in real time
 python pacman_play.py                      # game v1, the A2C agent
 python pacman_play.py -a dqn               # game v1, the DQN agent
 ```
+
+At its first use, `--escape` computes the escape table: about 6 minutes on two cores, 4 GB of memory, and 1.4 GB on the
+disk (in `cpp/build/`).
 
 Some useful options (all of them: `python pacman_play.py --help`):
 ```bash
@@ -122,10 +129,9 @@ power, each ghost in the house leaves it with probability 0.1 at each move. The 
 The results of the games are in `Trainings/A2C/PPO_v2/*.jsonl`, one line per game, with its seed. For example, the
 final player against its network alone:
 ```bash
-python Tools/search_nets.py Trainings/A2C/PPO_v2/pacman_a2c_teacher_r3.pth --summary \
-    --out Trainings/A2C/PPO_v2/search_run21_141001.jsonl
+python Tools/escape.py summary Trainings/A2C/PPO_v2/escape_201001.jsonl
 ```
-Without `--summary`, the script plays the games. The tests run with `python -m pytest tests -q`.
+`python Tools/escape.py play` plays such games. The tests run with `python -m pytest tests -q`.
 
 ## Where things are
 
@@ -136,7 +142,7 @@ Without `--summary`, the script plays the games. The tests run with `python -m p
 | `pacman_display.py`, `pacman_show_map.py` | the display; `pacman_show_map.py` shows a maze |
 | `algorithms.py`, `neural_net.py`, `memories.py`, `pacman_agents.py` | DQN and A2C/PPO, the networks, the replay memory, the agents |
 | `pacman_search.py`, `pacman_mcts.py`, `ghost_model.py` | the look-ahead search, the tree search, the learnt model of the ghosts |
-| `pacman_batch.py`, `cpp/` | many games at once in Python; the C++ engine |
+| `pacman_batch.py`, `cpp/` | many games at once in Python; the C++ engine, the escape table (`cpp/escape.py`) |
 | `Tools/` | the experiments, the figures and the notebooks; each script begins with what it measures |
 | `Trainings/` | the networks, the training logs, the results of the games |
 | `Course/`, `CourseCpp/` | the two courses, with their LaTeX sources |
@@ -186,6 +192,7 @@ with the Huber loss, and updates the target network with $`\theta' \leftarrow \t
 
 ## What is open
 
+* A network trained with the escape table: run 20 learnt to survive without it.
 * A closed-loop search (a tree whose nodes also depend on where the ghosts went).
 * A round of teaching on run 20's own games with a strong teacher (the search with the ghosts' routes, 100
   simulations or more).

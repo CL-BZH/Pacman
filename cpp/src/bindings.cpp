@@ -215,6 +215,24 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         return exit_rule(g, action, probs.data(), rule);
     });
 
+    py::class_<EscapeTable, std::shared_ptr<EscapeTable>>(m, "EscapeTable")
+        .def(py::init([](const std::string& file, const py::object& cells, std::shared_ptr<GhostModel> model) {
+            return std::make_shared<EscapeTable>(file, to_cells(cells), model);
+        }))
+        .def("escape", &EscapeTable::escape)
+        .def("value", &EscapeTable::value);
+    py::class_<EscapeRule>(m, "EscapeRule")
+        .def(py::init<>())
+        .def_property("table", [](const EscapeRule& r) { return std::const_pointer_cast<EscapeTable>(r.table); },
+                      [](EscapeRule& r, std::shared_ptr<EscapeTable> t) { r.table = t; })
+        .def_readwrite("tolerance", &EscapeRule::tolerance)
+        .def_readwrite("walk", &EscapeRule::walk)
+        .def_readwrite("network", &EscapeRule::network);
+    m.def("escape_rule", [](const Game& g, int action, const std::vector<float>& probs, const EscapeRule& rule) {
+        return escape_rule(g, action, probs.data(), rule);
+    });
+    m.def("walk_left", [](const Game& g) { return walk_left(g, g.pacman); });
+
     py::class_<SearchConfig>(m, "SearchConfig")
         .def(py::init<>())
         .def_readwrite("n_simulations", &SearchConfig::n_simulations)
@@ -243,6 +261,7 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         .def_readwrite("lanes", &PlayConfig::lanes)
         .def_readwrite("threads", &PlayConfig::threads)
         .def_readwrite("exits", &PlayConfig::exits)
+        .def_readwrite("escape", &PlayConfig::escape)
         .def_readwrite("label", &PlayConfig::label)
         .def_readwrite("max_seconds", &PlayConfig::max_seconds)
         .def_readwrite("progress_seconds", &PlayConfig::progress_seconds);

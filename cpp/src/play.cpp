@@ -51,6 +51,11 @@ Steps<bool> play_game(Game game, Search* search, PlayConfig config, GameRecord* 
                 rec->exits += chosen != action;
                 action = chosen;
             }
+            if (config.escape.table) {
+                const int chosen = escape_rule(game, action, answer.probs.data(), config.escape);
+                rec->exits += chosen != action;
+                action = chosen;
+            }
         } else {
             action = (co_await Ask{1, frames.state(), true, config.stochastic}).move;
         }

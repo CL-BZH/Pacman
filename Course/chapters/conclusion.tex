@@ -31,9 +31,14 @@ to about $70\%$, by measuring carefully, diagnosing the losses, fixing the
 rewards, training longer and learning from the choices of a Monte Carlo tree
 search. With this search at play time, its ghosts moving by a model learnt
 from watched games, the agent wins about $79\%$ of the games, and about $75\%$
-with a search small enough to play in real time (\cref{ch:v2-player}). Moving
-the rest of the search's skill into the network is the open problem. The
-learning ghosts of \cref{ch:multiagent} are another natural next project.
+with a search small enough to play in real time (\cref{ch:v2-player}).
+
+The largest step came from the first method of the course. Without the cookies,
+the game is small enough for dynamic programming: a table gives the exact
+probability of escaping from every position, and the same network, helped by
+this table, wins more than $92\%$ of the games (\cref{ch:v2-escape}). To train a
+network \emph{with} the table is the natural next project; the learning ghosts
+of \cref{ch:multiagent} are another one.
 
 \paragraph{Further reading.} Sutton and Barto, \emph{Reinforcement
 Learning: An Introduction} (2nd edition, 2018) for the foundations;

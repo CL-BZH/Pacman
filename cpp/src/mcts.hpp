@@ -12,6 +12,7 @@
 #include <memory>
 #include <vector>
 
+#include "escape.hpp"
 #include "game.hpp"
 #include "ghost_model.hpp"
 #include "pyfloat.hpp"

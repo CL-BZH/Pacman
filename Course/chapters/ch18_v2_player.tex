@@ -1,4 +1,4 @@
-\chapter{Game v2: the final player}
+\chapter{Game v2: a player in real time}
 \label{ch:v2-player}
 
 \Cref{ch:v2-search} gave us two things: a fair search, and a network taught by
@@ -1198,7 +1198,7 @@ the random state of the real game. If Pacman plays the moves of a simulation,
 the real ghosts do exactly what the simulated ghosts did.
 
 \begin{pacman}[breakable=false]{A clairvoyant Pacman}{clairvoyant}
-  The clairvoyant search has the size of the final player's: run~20, $25$
+  The clairvoyant search has the size of the real-time player's: run~20, $25$
   simulations, rollouts of $10$ moves
   (\code{Tools/search\_nets.py -{}-clairvoyant}). On $400$ new games:
   \begin{center}
@@ -1213,7 +1213,7 @@ the real ghosts do exactly what the simulated ghosts did.
     \end{tabular}
   \end{center}
   It lost $3$ games. It won $118$ games that run~20 lost, and lost none that
-  run~20 won. For comparison, the final player changes $7.9$ moves per game
+  run~20 won. For comparison, the real-time player changes $7.9$ moves per game
   (on $4160$ other games).
 \end{pacman}
 
@@ -1221,7 +1221,7 @@ the real ghosts do exactly what the simulated ghosts did.
   \centering
   \includegraphics[width=0.8\textwidth]{../Media/v2_knowledge.png}
   \caption{The games won by run~20, according to what its search knows of the
-    ghosts, with $95\%$ intervals. No search and the final player: the same
+    ghosts, with $95\%$ intervals. No search and the real-time player: the same
     $14\,040$ games. The ghosts' rules: $1300$ games, with $100$ simulations.
     The coming dice (red square, not a fair player): $400$ games, with $25$
     simulations.}
@@ -1246,10 +1246,10 @@ What does this player teach us (\cref{fig:v2-knowledge})?
 \medskip
 This player is not a goal. Nobody can know the dice, so we cannot expect a fair
 player to win $99\%$ of the games. Before the games were played, we had
-decided how to read the result: at $85\%$ or less, the final player would have
-been close to the end of what such a search can do. The result is far above,
-so it does not answer the question. The strongest fair search measured wins
-$79\%$ of the games (with the routes and $100$ simulations,
+decided how to read the result: at $85\%$ or less, the real-time player would
+have been close to the end of what such a search can do. The result is far
+above, so it does not answer the question. The strongest fair search measured
+wins $79\%$ of the games (with the routes and $100$ simulations,
 \cref{sec:v2-routes}). The best fair player wins somewhere between $79$ and
 $99\%$, and we do not know where.
 
@@ -1258,7 +1258,8 @@ It does tell where to look. A fair player cannot know which way the ghosts will
 go, but he can choose positions from which he escapes whatever they do. This is
 a question of route, many moves before the danger. Our search looks only $10$
 moves ahead, and longer rollouts of the same kind did not help
-(\cref{pac:search-variants}): it would take another way of looking far.
+(\cref{pac:search-variants}): it would take another way of looking far. This is
+the subject of \cref{ch:v2-escape}.
 
 \begin{remark}{Lesson: a ceiling can be too high to help}{lesson-high-ceiling}
   A player who knows more than is allowed gives an upper bound. If this bound is
@@ -1266,8 +1267,8 @@ moves ahead, and longer rollouts of the same kind did not help
   tight. It is still worth measuring: it tells which knowledge is missing.
 \end{remark}
 
-\section{The final player}
-\label{sec:v2-final}
+\section{Where the real-time player stands}
+\label{sec:v2-stands}
 
 All the games in which the
 real-time player and run~20 alone started from the same positions make
@@ -1278,8 +1279,9 @@ lucky.
 \medskip
 \cref{fig:v2-attempts} gathers the last attempts at a stronger Pacman. One of
 them, the exit rule, helps the network alone, by about one point. None helps
-the real-time player measurably, and the project of \texttt{v2} ends with
-this player: run~20 and its search of $25$ simulations.
+the real-time player measurably. This looked like the end of the project: the
+search does not look far enough, and looking further in the same way does not
+help. The next chapter looks in another way.
 
 \begin{figure}[!htb]
   \centering
@@ -1291,153 +1293,3 @@ this player: run~20 and its search of $25$ simulations.
     lengths of the intervals differ.}
   \label{fig:v2-attempts}
 \end{figure}
-
-\section{What did not work}
-\label{sec:v2-negative}
-
-Most of the ideas of these chapters did not make Pacman measurably stronger.
-\Cref{tab:v2-negative} gathers them, because a reader who starts a similar
-project will think of the same ones.
-
-\begin{table}[!htb]
-  \centering
-  \small
-  \begin{tabular}{@{}lllrl@{}}
-    \toprule
-    Idea & where & against & games & points gained \\
-    \midrule
-    \multicolumn{5}{@{}l}{\emph{Training the network, without a search}} \\
-    four frames instead of two & \cref{pac:four-frames} & run 4 & $3000$ &
-      $+1.2$ ($-1.2$ to $+3.7$) \\
-    death starts & \cref{pac:death-starts} & run 6 & $3000$ &
-      $-0.5$ ($-2.9$ to $+1.9$) \\
-    $15$ million steps more & \cref{pac:teacher-ppo} & run 6 & $3000$ &
-      $0.0$ ($-2.4$ to $+2.4$) \\
-    no reward for a power cookie & \cref{pac:power-reward-zero} & run 6 & $3000$ &
-      $-0.7$ ($-3.2$ to $+1.8$) \\
-    \midrule
-    \multicolumn{5}{@{}l}{\emph{Teaching the network}} \\
-    expert iteration & \cref{pac:expert-v2} & run 5 & $3000$ &
-      $+1.3$ ($-1.0$ to $+3.7$) \\
-    copying without playing & \cref{pac:teacher-offline} & run 6 & $3000$ &
-      $+0.4$ ($-2.0$ to $+2.8$) \\
-    a second round & \cref{pac:teacher-round2} & run 17 & $3000$ &
-      $-1.4$ ($-3.6$ to $+0.9$) \\
-    \midrule
-    \multicolumn{5}{@{}l}{\emph{The search}} \\
-    $400$ simulations, not $100$ & \cref{pac:search-variants} & fair search &
-      $1300$ & $+1.0$ ($-2.2$ to $+4.2$) \\
-    rollouts of $20$ moves, not $10$ & \cref{pac:search-variants} &
-      fair search & $1300$ & $+0.2$ ($-3.1$ to $+3.4$) \\
-    $50$ simulations, not $25$ & \cref{sec:v2-realtime} & final player &
-      $1300$ & $-2.3$ ($-5.4$ to $+0.8$) \\
-    a greater fear of the capture & \cref{pac:search-penalty} & final player &
-      $1300$ & $-0.2$ ($-3.3$ to $+3.0$) \\
-    a better judge & \cref{pac:judge} & final player & $2340$ &
-      $+0.6$ ($-1.7$ to $+3.0$) \\
-    the exit rule & \cref{sec:v2-exits} & final player & $4160$ &
-      $+0.5$ ($-0.9$ to $+2.0$) \\
-    \bottomrule
-  \end{tabular}
-  \caption{Ideas without a measurable gain, each against the player it was
-    meant to improve, on the same games, with the $95\%$ interval of the
-    difference.}
-  \label{tab:v2-negative}
-\end{table}
-
-\medskip
-Read the last column, not only its first number. An interval from $-1.2$ to
-$+3.7$ does not say that four frames are useless. It says that they do not
-bring $5$ points, and that $3000$ games cannot tell more.
-
-\medskip
-Four other changes were judged on the mean of several checkpoints, so they have
-no such interval. A longer horizon, distances given to the network and the
-KL-adaptive learning rate did not help. A larger network did worse
-(\cref{pac:deeper-net}). The reward shaping may help by one or two points, and
-the average of the last checkpoints is a steadier network, not a stronger one.
-
-\section{The agents and the methods}
-\label{sec:v2-methods}
-
-\Cref{tab:v2-methods} lists the agents of the three chapters with the share
-of games they won.
-\begin{table}[!htb]
-  \centering
-  \begin{tabular}{@{}lc@{}}
-    \toprule
-    Agent & Won \\
-    \midrule
-    run 1: PPO, curriculum, $30$M steps & $50\%$ \\
-    run 3: late starts, $+20$M & $54\%$ \\
-    run 4: new rewards and late starts, from scratch, $60$M & $60\%$ \\
-    run 5: $+15$M at the final learning rate & $65\%$ \\
-    expert iteration with the MCTS, $4$ iterations & $67\%$ \\
-    run 6: as run 4, $100$M steps & $64\%$ \\
-    \midrule
-    runs 7 to 13 and 15: frames, death starts, $\gamma$, shaping, inputs
-      & $60$--$64\%$ \\
-    run 14: a deeper and wider network & $53$--$55\%$ \\
-    run 21: as run 6, no reward for a power cookie & $62$--$63\%$ \\
-    run 17: run 6 $+15$M, PPO with the fair search as teacher & $68$--$69\%$ \\
-    run 19: run 17 $+15$M, a second round of the teacher & $68$--$70\%$ \\
-    run 20: run 6 $+15$M, a stronger teacher ($400$ simulations)
-      & $69$--$70\%$ \\
-    run 20 with the exit rule, if it hesitates & $70\%$ \\
-    run 6 copying the same teacher without playing & $65\%$ \\
-    \midrule
-    agent with the MCTS (slow, knows the ghosts' rules) & $78$--$82\%$ \\
-    agent with the MCTS, ghosts estimated (fair, $60$ games) & no gain \\
-    agent with the MCTS, ghost model learnt (fair, $310$ to $2000$
-      games) & $73$--$76\%$ \\
-    agent with the MCTS, ghost model learnt with routes (fair) & $79\%$ \\
-    \textbf{the final player}: the same, $25$ simulations, in real time
-      ($14\,040$ games) & $\mathbf{75\%}$ \\
-    \bottomrule
-  \end{tabular}
-  \caption{The agents of these chapters, each evaluated on $3000$ games that
-    played no part in its choice (the agents with the search on fewer
-    games, as noted; for runs 9 to 15, the mean of the last four
-    checkpoints; for runs 17, 19 and 20, their last three).}
-  \label{tab:v2-methods}
-\end{table}
-
-After all these games, ten rules are worth keeping. Each one points to
-the box where it was learnt.
-\begin{enumerate}
-  \item \textbf{Measure precisely, on fresh games.} Thousands of games, an
-    interval with every number, and a confirmation on games that played no part
-    in the choice (\cref{rem:lesson-eval}, \cref{pac:lucky-games},
-    \cref{app:tests}).
-  \item \textbf{Measure the agent, not its training.} The training curve can
-    rise, or stay flat, whatever the best action does (\cref{rem:lesson-curve},
-    \cref{rem:lesson-entropy}).
-  \item \textbf{Find out how the agent loses, and watch it play.} The diagnosis
-    suggests the cure, and strange habits often come from the rewards
-    (\cref{rem:lesson-diagnose}, \cref{rem:lesson-rewards}). Prefer cures that
-    do not tell the answer (\cref{rem:lesson-neutral}).
-  \item \textbf{Know the ceiling, and say what the reference player knows}
-    (\cref{rem:lesson-ceiling}, \cref{rem:lesson-high-ceiling}).
-  \item \textbf{Test the tools.} A search that loses to its own network is a bug
-    (\cref{rem:lesson-check}); a new version of the code needs a control
-    (\cref{rem:lesson-control}); a seed fixes a game only on one device
-    (\cref{rem:lesson-device}).
-  \item \textbf{Decide before playing which result will stop the work}, and
-    check the reasoning behind this rule (\cref{rem:lesson-stopping}).
-  \item \textbf{A training is a sample.} The same settings, trained twice, gave
-    networks $4.4$ points apart: compare several checkpoints, and several
-    trainings (\cref{rem:lesson-checkpoint}).
-  \item \textbf{A plateau is the limit of the methods tried}, not that of the
-    network. Several trainings stopped at $65\%$; the search's choices, added to
-    the same training of the same network, went to $70\%$
-    (\cref{sec:v2-teacher-ppo}).
-  \item \textbf{Judge a part by the whole player.} A better network, a better
-    judge, a closer imitation of the teacher: each was better at its own task,
-    and none proved that Pacman wins more (\cref{rem:lesson-part},
-    \cref{rem:lesson-agreement}).
-  \item \textbf{Pay for the cheap test first.} Give the agent for free what a
-    cure could bring at best, replay the lost games, compare an incentive with
-    the rewards that decide the game: two hours on a CPU can save a training
-    (\cref{pac:two-habits}, \cref{pac:teacher-round4},
-    \cref{rem:lesson-lost-games}, \cref{rem:lesson-incentive}).
-\end{enumerate}

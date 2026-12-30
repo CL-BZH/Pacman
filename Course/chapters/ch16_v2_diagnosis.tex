@@ -8,7 +8,7 @@ games, and expert iteration takes it to almost $98\%$. Game \code{v2}
 that come back, one life.
 
 \medskip
-The last three chapters follow the work on \code{v2} as it happened, wrong
+The last four chapters follow the work on \code{v2} as it happened, wrong
 turns included. The algorithms are those of the previous chapters. What these
 chapters add is method: how to measure an agent, how to find out why it loses,
 and how to decide what to try next.
@@ -18,9 +18,11 @@ and how to decide what to try next.
     level.
   \item \Cref{ch:v2-search} builds a search that knows only what a player
     can see, and uses it to teach the network.
-  \item \Cref{ch:v2-player} makes the final player, which plays in real time,
-    and looks for what could still make it stronger. It ends with what did not
-    work and with the methods to remember.
+  \item \Cref{ch:v2-player} makes a player that searches in real time, and looks
+    for what could still make it stronger.
+  \item \Cref{ch:v2-escape} solves a part of the game exactly, and makes the
+    final player. It ends with what did not work and with the methods to
+    remember.
 \end{itemize}
 Each lesson is drawn out in a box. \Cref{fig:v2-runs} shows how the trainings,
 called \emph{runs}, come from one another; come back to it when you no

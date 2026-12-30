@@ -50,7 +50,7 @@ DEFAULT_CHECKPOINTS = {
     ("v2", "a2c"): os.path.join("Trainings", "A2C", "PPO_v2", "pacman_a2c_final.pth"),
     ("v2", "dqn"): os.path.join("Trainings", "DQN", "v2", "pacman_dqn_final.pth"),
 }
-# The strongest network on the game v2 (run 20), for --realtime
+# The strongest network on the game v2 (run 20), for --realtime and --escape
 REALTIME_CHECKPOINT = os.path.join("Trainings", "A2C", "PPO_v2", "pacman_a2c_teacher_r3.pth")
 
 
@@ -310,6 +310,11 @@ def parse_args():
                              "measured at the start, the search gets as many simulations as fit in the "
                              "pauses of a move (3 x --speed), at most 25 (or --mcts N), and a displayed game is shown while it is "
                              "played. Needs a C++ compiler (see cpp/README.md)")
+    parser.add_argument("--escape", action="store_true",
+                        help="the strongest player of the game v2 (A2C agent): each move weighs the network's opinion "
+                             "against the exact probability of escaping from the ghosts, read in a table that is "
+                             "computed at the first use (a few minutes, 4 GB of memory, 1.4 GB on the disk). Needs a "
+                             "C++ compiler (see cpp/README.md)")
     parser.add_argument("--redraw", action="store_true",
                         help="draw the whole window at each image of a displayed game, not only what moves "
                              "(slower; if the window does not show the game correctly)")
@@ -398,7 +403,18 @@ def make_player(args, checkpoint, quiet=False):
         sys.exit(f"{checkpoint} does not fit the game {args.game} (it was trained on another game"
                  f" or with another number of frames): try --game {' or --game '.join(other)}")
     search = None
-    if args.realtime:
+    if args.escape:
+        if args.agent != "a2c" or args.game != "v2":
+            sys.exit("--escape is for the A2C agent on the game v2 (add -g v2)")
+        try:
+            from cpp import escape
+            if not os.path.isfile(escape.TABLE):
+                print("The escape table is computed once: a few minutes, 4 GB of memory, 1.4 GB on the disk", flush=True)
+                escape.build_table()
+            search = escape.EscapePlayer(agent)
+        except (ImportError, OSError, RuntimeError, subprocess.CalledProcessError) as e:
+            sys.exit(f"--escape needs a C++ compiler and the C++ engine (see cpp/README.md): {e}")
+    elif args.realtime:
         if args.agent != "a2c" or args.game != "v2":
             sys.exit("--realtime is for the A2C agent on the game v2 (add -g v2)")
         try:
@@ -441,7 +457,7 @@ def play_games(player, games, base_seed, args, display=False, progress=True):
         set_seed(base_seed + i)
         has_lost_game, aborted, n_ghost, n_eaten_power_cookies, cause = play_game(
             env, agent, stockastic, display, wait=args.wait, speed=args.speed, max_moves=args.max_moves,
-            search=search, live=args.realtime)
+            search=search, live=args.realtime or args.escape)
         records.append({"game": i + 1, "seed": base_seed + i, "lost": has_lost_game, "aborted": aborted,
                         "ghosts": n_ghost, "power_cookies": n_eaten_power_cookies, "cause": cause,
                         "ghosts_eaten": env.n_ghosts_eaten, "moves": env.n_steps, "weights": weights if has_lost_game else None})
@@ -475,7 +491,7 @@ def main():
     # Each game gets its own seed so that any game can be replayed identically
     base_seed = args.seed if args.seed is not None else random.SystemRandom().randrange(10**6)
 
-    default = REALTIME_CHECKPOINT if args.realtime else DEFAULT_CHECKPOINTS[(args.game, args.agent)]
+    default = REALTIME_CHECKPOINT if args.realtime or args.escape else DEFAULT_CHECKPOINTS[(args.game, args.agent)]
     checkpoint = args.checkpoint or os.path.join(REPO_DIR, default)
     if not os.path.isfile(checkpoint):
         sys.exit(f"Checkpoint not found: {checkpoint}\n"
@@ -485,7 +501,9 @@ def main():
     player = make_player(args, checkpoint)
     env, agent, stockastic, search = player
     print(f"Loaded {checkpoint}")
-    if args.realtime:
+    if args.escape:
+        print("The network's opinion is weighed against the probability of escaping (escape table)")
+    elif args.realtime:
         pass                                    # (make_player printed the settings)
     elif isinstance(search, MCTS):
         print(f"Monte Carlo tree search: {args.mcts} simulations per move, horizon {args.mcts_horizon}, "
@@ -495,7 +513,7 @@ def main():
               f"simulations per move, horizon {args.horizon}, radius {args.radius}")
 
     display = (args.display or args.games == 1) and not args.show_losses
-    workers = 1 if display or args.realtime else max(1, min(args.workers, args.games))
+    workers = 1 if display or args.realtime or args.escape else max(1, min(args.workers, args.games))
 
     if workers == 1:
         records, (n_searches, n_changed) = play_games(player, range(args.games), base_seed, args, display)
@@ -543,7 +561,7 @@ def main():
                   f"Ghosts left: {r['ghosts']}")
         print(f"Game {result}. {ghosts}. Power cookies eaten: {r['power_cookies']}.")
     if n_searches:
-        print(f"Search used for {n_searches} moves ({n_searches/args.games:.1f} per game); "
+        print(f"{'Escape table' if args.escape else 'Search'} used for {n_searches} moves ({n_searches/args.games:.1f} per game); "
               f"it changed the agent's move {n_changed} times ({100*n_changed/n_searches:.1f}%)")
     if args.realtime:
         print(search.report())

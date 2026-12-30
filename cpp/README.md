@@ -52,6 +52,10 @@ The parts:
 * `live.py`: the search at play time (`pacman_play.py --realtime`): it measures the time per
   simulation on the computer and chooses the number of simulations that fits between two moves.
 
+* `escape_solve.cpp` (a program of its own), `escape.py`: the escape table, the exact probability of escaping from
+  every position, by dynamic programming (`python3 -m cpp.escape`); `src/escape.hpp`, `escape.cpp`: its use by the
+  engine (`EscapeTable`, `EscapeRule`), and `escape.EscapePlayer` by `pacman_play.py --escape`.
+
 Not ported: the estimated ghost model of the search (`--mcts-ghosts estimated`) and the DQN agent's
 RGB images.
 

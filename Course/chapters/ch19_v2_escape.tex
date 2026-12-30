@@ -1,0 +1,545 @@
+\chapter{Game v2: the escape game, solved exactly}
+\label{ch:v2-escape}
+
+The search in real time wins $75\%$ of the games, and every idea to improve it
+gained a point or nothing (\cref{ch:v2-player}). A Pacman who knows the dice
+wins $99\%$ of them (\cref{sec:v2-clairvoyant}), so the games can be won. What
+is missing is a way of looking \emph{far}, at all that the ghosts may do.
+
+\medskip
+This chapter finds one, by going back to the oldest method of this course,
+dynamic programming (\cref{ch:dp}). It takes the same network from $69\%$ to
+$92\%$ of the games.
+
+\section{Leave the cookies aside}
+
+\Cref{sec:curse} explained why Pacman cannot be solved by dynamic programming:
+there are far too many states. But where do they come from? Almost all of them
+come from the \emph{cookies}. Each of the $163$ cells may still have its cookie
+or not, and this alone multiplies the number of states by about $2^{163}$.
+
+\medskip
+Now ask a simpler question: \emph{from here, can Pacman escape?} For this
+question the cookies do not matter. Only four things do: the cell of Pacman and
+the cell of each ghost. (A ghost can also be in its house: this is one more
+place.)
+
+\begin{pacman}{How many states has the escape game?}{escape-states}
+  There are $163$ cells for Pacman and $163 + 1 = 164$ places for each ghost:
+  \[
+    163 \times 164^3 = 163 \times 4\,410\,944 = 718\,983\,872 .
+  \]
+  This is a large table, but it is a table: with $2$ bytes per state it takes
+  $1.4$~GB. The reduced game of \cref{pac:dp-escape} had one ghost and $5929$
+  states. This one has all the ghosts of the real game.
+\end{pacman}
+
+\begin{definition}{The escape game}{escape-game}
+  Pacman is at $p$ and the ghosts at $g = (g_0, g_1, g_2)$. He has no power, and
+  he only tries not to be caught. Before each move, the game stops with
+  probability $1 - \gamma$, and goes on with probability $\gamma$. The
+  \emph{escape value} $V(p, g)$ is the highest probability, over all the ways
+  of playing, that the game stops before Pacman is caught.
+\end{definition}
+
+With $\gamma = 0.99$, the game lasts about $1 / (1 - \gamma) = 100$ moves on
+average. So $V(p, g)$ says, roughly, how surely Pacman can survive the next
+hundred moves. The search of \cref{ch:v2-player} looked ten moves ahead.
+
+\section{One ghost at a time}
+
+Let us write the Bellman equation of this game. In one step, the moves come in
+this order (\cref{sec:v2}): ghost~$0$ moves first, then Pacman goes from $p$ to
+$q$, then ghosts~$1$ and $2$ move. Let $P_i$ be the probabilities of the moves
+of ghost $i$. Ghost~$0$ chases the cell $p$, where Pacman still is; the two
+others chase the cell $q$, where he has just gone. Hence
+\begin{equation}
+  \label{eq:escape-bellman}
+  V(p, g) = (1 - \gamma) + \gamma \max_{q} \sum_{g'_0, g'_1, g'_2}
+  P_0(g'_0 \mid g_0, p)\, P_1(g'_1 \mid g_1, q)\, P_2(g'_2 \mid g_2, q)\,
+  V(q, g'),
+\end{equation}
+where $q$ runs over the cells that Pacman can reach, and where every term in
+which a ghost meets Pacman is replaced by $0$.
+
+\medskip
+\Cref{thm:vi-conv} applies: we start from $V = 1$ everywhere, compute the right
+side for all the states, put the result in $V$, and start again. But the sum has
+many terms. A ghost has $3.24$ possible moves on average, and Pacman $3.23$, so
+one state needs about
+\[
+  3.23 \times 3.24^3 = 3.23 \times 34.0 \approx 110
+\]
+products. The three ghosts move independently once $p$ and $q$ are known, and
+this gives a much cheaper way.
+
+\begin{proposition}{The sum, one ghost at a time}{escape-factor}
+  For fixed $p$ and $q$, define in turn
+  \begin{align*}
+    W_2(g'_0, g'_1, g_2) &= \sum_{g'_2} P_2(g'_2 \mid g_2, q)\,
+      V(q, g'_0, g'_1, g'_2), \\
+    W_1(g'_0, g_1, g_2) &= \sum_{g'_1} P_1(g'_1 \mid g_1, q)\,
+      W_2(g'_0, g'_1, g_2), \\
+    W_0(g_0, g_1, g_2) &= \sum_{g'_0} P_0(g'_0 \mid g_0, p)\,
+      W_1(g'_0, g_1, g_2).
+  \end{align*}
+  Then $W_0(g_0, g_1, g_2)$ is the sum of \cref{eq:escape-bellman}. If a ghost
+  has $m$ possible moves, the computation costs $3m$ products per state and per
+  cell $q$, instead of $m^3$.
+\end{proposition}
+
+\begin{proof}
+  Replace $W_1$, then $W_2$, by their definitions:
+  \begin{align*}
+    W_0(g_0, g_1, g_2)
+    &= \sum_{g'_0} P_0(g'_0 \mid g_0, p) \sum_{g'_1} P_1(g'_1 \mid g_1, q)
+       \sum_{g'_2} P_2(g'_2 \mid g_2, q)\, V(q, g'_0, g'_1, g'_2) \\
+    &= \sum_{g'_0, g'_1, g'_2} P_0(g'_0 \mid g_0, p)\, P_1(g'_1 \mid g_1, q)\,
+       P_2(g'_2 \mid g_2, q)\, V(q, g'),
+  \end{align*}
+  because $P_0(g'_0 \mid g_0, p)$ does not depend on $g'_1$ and $g'_2$, and
+  $P_1(g'_1 \mid g_1, q)$ does not depend on $g'_2$. Each of the three tables
+  $W_2$, $W_1$, $W_0$ has as many entries as there are places for the three
+  ghosts, and each entry is a sum of at most $m$ products. The total is
+  therefore $3m$ products for each position of the ghosts.
+\end{proof}
+
+With the numbers above, a state costs $3.23 \times 3 \times 3.24 \approx 31$
+products instead of $110$. A sweep over the $719$ million states takes about $5$
+seconds on two cores, and $60$ sweeps are enough: the whole table is computed in
+$6$ minutes (\code{cpp/escape\_solve.cpp}).
+
+\paragraph{Is it fair?} The probabilities $P_0$, $P_1$, $P_2$ come from the
+model of the ghosts learnt by watching games (\cref{sec:ghost-world-model}),
+with the routes (\cref{sec:v2-routes}). They do not come from the game's code.
+As in the search, two rules are known: the chance that a ghost leaves its
+house, and the return of an eaten ghost. One thing is lost: the model also
+uses the direction of a ghost's last move, which would multiply the number of
+states by about $3^3 = 27$. The table uses the average over the directions
+from which the ghost can come.
+
+\section{Is the table right?}
+
+A table computed from a model can be wrong in two ways: by a mistake in the
+code, or because the model is not the game. Both are tested at once by playing.
+
+\begin{pacman}{Pacman only escapes}{escape-check}
+  The power cookies are taken off the board, and Pacman plays at each move the
+  cell $q$ of highest probability of escaping, against the real ghosts
+  (\code{Tools/escape.py survive}). In $1000$ games of at most
+  $400$ moves, he was caught $8$ times in $398\,917$ moves: once every
+  $50\,000$ moves. The table can also be compared with the games. It gives a
+  probability of $0.9991$, on average, of surviving the escape game from the
+  start of these games; with lengths drawn from the same geometric law, he
+  survived it in $99.8\%$ of the games ($95\%$ interval: $99.3$ to $99.9\%$).
+\end{pacman}
+
+This is a surprise. A Pacman who only escapes is almost never caught, even
+without any power cookie. The danger of this game does not come from the ghosts
+alone. It comes from having to go and eat \emph{while} they are there.
+
+\medskip
+\Cref{fig:v2-escape-map} shows what the table knows and the network does not. It
+is a position of a game that run~20 lost.
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=0.98\textwidth]{../Media/v2_escape_map.png}
+  \caption{Five moves before a capture (run~20 alone). Left: for each cell, the
+    probability that Pacman would be caught from there, in \%, with the three
+    ghosts where they are. The red cells form a pocket with three ways out, and
+    a ghost stands at each of them. Right: Pacman (P) hesitates. The network
+    wants to go left, into the pocket ($56\%$), a little more than right
+    ($43\%$). The table gives $19\%$ chances of escaping on the left, and $99\%$
+    on the right. He went left.}
+  \label{fig:v2-escape-map}
+\end{figure}
+
+\section{A veto}
+
+How should Pacman use this table? The simplest way is a \emph{veto}. For each
+move $q$, compute the probability $E(q)$ of escaping after this move: this is
+the sum in \cref{eq:escape-bellman}, in which the first move of each ghost can
+now use its real direction. A move is forbidden if $E(q)$ is more than
+$\tau$ below the best one. Among the moves that are left, Pacman plays the one
+that his network prefers.
+
+\begin{pacman}{How strict should the veto be?}{escape-veto}
+  Run~20, on $400$ games:
+  \begin{center}
+    \begin{tabular}{@{}lcccccc@{}}
+      \toprule
+      $\tau$ & no veto & $0.3$ & $0.1$ & $0.03$ & $0.01$ & $0.001$ \\
+      \midrule
+      won & $69.8\%$ & $73.5\%$ & $77.8\%$ & $84.0\%$ & $89.2\%$ & $71.5\%$ \\
+      moves per game & & $269$ & $280$ & $302$ & $352$ & $570$ \\
+      not finished & & $0$ & $0$ & $0$ & $0$ & $93$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  A game that is not finished after $800$ moves counts as not won.
+\end{pacman}
+
+The stricter the veto, the fewer games are lost, down to $\tau = 0.01$. A veto
+that is too strict makes Pacman so careful that he does not finish: he goes
+round and round, and the cookies stay where they are.
+
+\medskip
+In reinforcement learning, a rule that forbids the dangerous actions of an agent
+is called a \emph{shield} (Alshiekh et al., 2018). Compare it with the exit rule
+of \cref{sec:v2-exits}. The exit rule was also a veto, it came from the way a
+human plays, and it cost $5$ points when it was imposed. The table wins $20$.
+The difference is that the exit rule supposed the worst from the ghosts, and
+looked at one corridor. The table knows how likely each of their moves is, and
+looks at the whole maze.
+
+\section{The price of a step}
+
+The veto is all or nothing. It accepts a risk of $0.9\%$ to gain nothing, and
+refuses $1.1\%$ to eat the last cookie. A better player weighs what he risks
+against what he gains.
+
+\begin{definition}{Prices}{escape-prices}
+  Let $E(q)$ be the probability of escaping after the move to $q$. Let $D(q)$ be
+  the length of the walk that is left after it: the way from $q$ to the nearest
+  cookie, plus the length of the shortest tree of paths that joins all the
+  cookies left (the \emph{minimum spanning tree}). Let $\pi(q)$ be the
+  probability that the network gives to this move. Pacman plays the move of
+  highest score
+  \begin{equation}
+    \label{eq:escape-score}
+    \ln E(q) - \lambda\, D(q) + \mu \ln \pi(q) .
+  \end{equation}
+\end{definition}
+
+The number $\lambda$ is a price: the risk that Pacman accepts to shorten his
+walk by one step. The number $\mu$ is the weight of the network's opinion.
+
+\begin{pacman}{Reading the score}{escape-score-example}
+  Take $\lambda = 0.001$ and $\mu = 0.002$, and two moves that the network likes
+  equally. Move $A$ goes towards the cookies ($D = 40$) and leaves a probability
+  of escaping of $0.995$. Move $B$ goes away from them ($D = 42$), with a
+  probability of $0.999$. Their scores, without the term of the network, are
+  \begin{align*}
+    A &: \ln 0.995 - 0.001 \times 40 = -0.0050 - 0.0400 = -0.0450, \\
+    B &: \ln 0.999 - 0.001 \times 42 = -0.0010 - 0.0420 = -0.0430 .
+  \end{align*}
+  Pacman plays $B$. He would risk $0.2\%$ to save two steps, but $A$ costs
+  $0.4\%$ more than $B$.
+
+  \medskip
+  Now suppose that the network gives $0.90$ to $A$ and $0.10$ to $B$. The last
+  term adds $0.002 \times \ln 0.90 = -0.0002$ to $A$ and $0.002 \times \ln 0.10
+  = -0.0046$ to $B$. The scores become $-0.0452$ and $-0.0476$: Pacman plays
+  $A$.
+\end{pacman}
+
+Both terms are needed. With the walk alone ($\mu = 0$), Pacman won between $15$
+and $81\%$ of $400$ games, depending on $\lambda$: he goes back and forth in
+front of the cookies that he does not dare to eat. The network knows where to
+go, and when; the table knows what is dangerous. The values $\lambda = 0.001$
+and $\mu = 0.002$ were chosen on $2000$ games, among five settings that won
+$91$ to $93\%$ of them.
+
+\begin{pacman}{The escape table, on new games}{escape-results}
+  The settings being fixed, the players play $10\,000$ games that nobody had
+  seen (\code{Tools/escape.py}):
+  \begin{center}
+    \begin{tabular}{@{}lcccc@{}}
+      \toprule
+      & won & lost & not finished & moves changed \\
+      & & & & per game \\
+      \midrule
+      run~20 alone & $69.0\%$ & $31.0\%$ & $0$ & \\
+      with the veto, $\tau = 0.01$ & $90.0\%$ & $9.9\%$ & $0.1\%$ & $9.2$ \\
+      with the prices & $\mathbf{92.5\%}$ & $6.4\%$ & $1.1\%$ & $34.7$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  The prices add $23.5$ points to the network ($95\%$ interval: $22.4$ to
+  $24.5$): $2830$ games are won only with them, $483$ only without them. The
+  games become longer, $370$ moves instead of $271$: Pacman takes his
+  time.\end{pacman}
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=0.85\textwidth]{../Media/v2_escape_results.png}
+  \caption{The games won by the same network, run~20, with $95\%$ intervals. The
+    real-time search played its own $14\,040$ games; the three other players
+    played the same $10\,000$.}
+  \label{fig:v2-escape-results}
+\end{figure}
+
+The table is also much faster than the search. For each move, the player
+evaluates his network once, and reads a few hundred numbers in the table.
+
+\section{Where do the last losses come from?}
+
+One game in thirteen is still not won. Did the table miss a danger, or did
+Pacman take a risk that he knew? The table can tell, by an exact account.
+
+\medskip
+Look at the moves that Pacman makes without power. For each of them, let $V$ be
+the best probability of escaping before the move, $E$ the probability of
+escaping after the move that he plays, and $V'$ the best probability at the next
+position. If he is caught, $V' = 0$; if he gets the power or wins, he is safe
+and $V' = 1$.
+
+\begin{proposition}{The account of the losses}{escape-account}
+  Follow a sequence of moves without power, from its first position, of value
+  $V_1$, until Pacman is caught or safe. Then
+  \[
+    \mathbf{1}[\text{caught}] = \underbrace{(1 - V_1)}_{\text{start}} +
+    \sum_{\text{moves}} \Bigl( \underbrace{V - E}_{\text{accepted}} +
+    \underbrace{E - (1 - \gamma) - \gamma V'}_{\text{surprise}} +
+    \underbrace{(1 - \gamma)(1 - V')}_{\text{horizon}} \Bigr) .
+  \]
+\end{proposition}
+
+\begin{proof}
+  For one move, the three terms of the sum add up to
+  \[
+    V - (1 - \gamma) - \gamma V' + (1 - \gamma) - (1 - \gamma) V' = V - V' .
+  \]
+  The value $V'$ of one move is the value $V$ of the next one, so the sum over
+  the moves is $V_1 - V_{\text{end}}$, where $V_{\text{end}}$ is the last value.
+  With the first term, the right side is $1 - V_1 + V_1 - V_{\text{end}} = 1 -
+  V_{\text{end}}$: this is $1$ if Pacman is caught and $0$ if he is safe.
+\end{proof}
+
+Each term has a meaning.
+\begin{itemize}
+  \item \emph{Start}: the danger of the position in which he finds himself,
+    at the start of the game or when his power ends.
+  \item \emph{Accepted}: he did not play the safest move.
+  \item \emph{Surprise}: what the table did not expect. By the Bellman equation,
+    $E$ is the mean of $(1 - \gamma) + \gamma V'$, so this term is $0$ on
+    average if the ghosts move as the table supposes.
+  \item \emph{Horizon}: the escape game stops after about $100$ moves. This
+    is the danger that comes later.
+\end{itemize}
+
+\begin{pacman}{The bill}{escape-bill}
+  The final player lost $137$ of $2000$ new games (\code{Tools/escape.py
+  risks}). Added over these games, the four terms are
+  \begin{center}
+    \begin{tabular}{@{}lcc@{}}
+      \toprule
+      & games lost & $95\%$ interval \\
+      \midrule
+      start & $36$ & $\pm 5$ \\
+      accepted & $90$ & $\pm 2$ \\
+      surprise & $-13$ & $\pm 22$ \\
+      horizon & $24$ & $\pm 1$ \\
+      \midrule
+      total & $137$ & \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+\end{pacman}
+
+The surprise is $0$ within its uncertainty: nothing shows that the model of the
+ghosts is wrong. Pacman is not caught because he did not see the danger. Two
+thirds of his losses are small risks that he took knowingly, one after the
+other, to reach the cookies. About a quarter comes from the \emph{start}:
+while he has his power, the table is not used, and his power can end next to a
+ghost.
+
+\medskip
+So there are two ways to win more. The first is to prepare the end of the power.
+The second is to reach the same cookies with less risk: at a better moment, by a
+better way, or in a better order. The table cannot tell him how, since it knows
+nothing of the cookies. This is a task for learning.
+
+\begin{remark}{Lesson: solve exactly the part that can be solved}%
+  {lesson-exact-part}
+  The whole game has far too many states, and we had learnt everything from
+  samples. But the \emph{dangerous} part of the game has only four pieces, and
+  it fits in a table. Look for the variables that a sub-problem does not need.
+  Solve this sub-problem exactly, and let learning do the rest.
+\end{remark}
+
+\begin{remark}{Lesson: a plateau can hide a missing question}%
+  {lesson-missing-question}
+  Twenty trainings and a dozen searches stopped below $80\%$. They all asked:
+  what is the best move? The answer mixes the cookies and the danger, and each
+  method learnt this mixture. The jump came from another question, asked
+  separately: can I still escape?
+\end{remark}
+
+\section{The final player}
+\label{sec:v2-final}
+
+The project of \code{v2} ends with this player: run~20, taught by the search of
+\cref{ch:v2-search}, and the escape table. The command is
+\begin{center}
+  \code{pacman\_play.py -g v2 -{}-escape}
+\end{center}
+The table is too large for the repository, so it is computed at the first use.
+
+\medskip
+Three kinds of methods work together in him. The network was trained by
+\emph{model-free} reinforcement learning, from the rewards of millions of games.
+Its teacher was a \emph{search}. The ghosts' model was \emph{learnt} by watching
+them, and dynamic programming turned this model into a table.
+
+\medskip
+What could make him stronger? Run~20 was trained to survive by himself, without
+the table. He probably learnt to be careful where the table shows that he does
+not need to be; this was not measured. A network trained \emph{with} the table,
+from the beginning or from run~20, could learn what is left to learn: where to
+go, and when.
+
+\section{What did not work}
+\label{sec:v2-negative}
+
+Most of the ideas of these chapters did not make Pacman measurably stronger.
+\Cref{tab:v2-negative} gathers them, because a reader who starts a similar
+project will think of the same ones.
+
+\begin{table}[!htb]
+  \centering
+  \small
+  \begin{tabular}{@{}lllrl@{}}
+    \toprule
+    Idea & where & against & games & points gained \\
+    \midrule
+    \multicolumn{5}{@{}l}{\emph{Training the network, without a search}} \\
+    four frames instead of two & \cref{pac:four-frames} & run 4 & $3000$ &
+      $+1.2$ ($-1.2$ to $+3.7$) \\
+    death starts & \cref{pac:death-starts} & run 6 & $3000$ &
+      $-0.5$ ($-2.9$ to $+1.9$) \\
+    $15$ million steps more & \cref{pac:teacher-ppo} & run 6 & $3000$ &
+      $0.0$ ($-2.4$ to $+2.4$) \\
+    no reward for a power cookie & \cref{pac:power-reward-zero} & run 6 & $3000$ &
+      $-0.7$ ($-3.2$ to $+1.8$) \\
+    \midrule
+    \multicolumn{5}{@{}l}{\emph{Teaching the network}} \\
+    expert iteration & \cref{pac:expert-v2} & run 5 & $3000$ &
+      $+1.3$ ($-1.0$ to $+3.7$) \\
+    copying without playing & \cref{pac:teacher-offline} & run 6 & $3000$ &
+      $+0.4$ ($-2.0$ to $+2.8$) \\
+    a second round & \cref{pac:teacher-round2} & run 17 & $3000$ &
+      $-1.4$ ($-3.6$ to $+0.9$) \\
+    \midrule
+    \multicolumn{5}{@{}l}{\emph{The search}} \\
+    $400$ simulations, not $100$ & \cref{pac:search-variants} & fair search &
+      $1300$ & $+1.0$ ($-2.2$ to $+4.2$) \\
+    rollouts of $20$ moves, not $10$ & \cref{pac:search-variants} &
+      fair search & $1300$ & $+0.2$ ($-3.1$ to $+3.4$) \\
+    $50$ simulations, not $25$ & \cref{sec:v2-realtime} & real-time player &
+      $1300$ & $-2.3$ ($-5.4$ to $+0.8$) \\
+    a greater fear of the capture & \cref{pac:search-penalty} & real-time player &
+      $1300$ & $-0.2$ ($-3.3$ to $+3.0$) \\
+    a better judge & \cref{pac:judge} & real-time player & $2340$ &
+      $+0.6$ ($-1.7$ to $+3.0$) \\
+    the exit rule & \cref{sec:v2-exits} & real-time player & $4160$ &
+      $+0.5$ ($-0.9$ to $+2.0$) \\
+    \bottomrule
+  \end{tabular}
+  \caption{Ideas without a measurable gain, each against the player it was
+    meant to improve, on the same games, with the $95\%$ interval of the
+    difference.}
+  \label{tab:v2-negative}
+\end{table}
+
+\medskip
+Read the last column, not only its first number. An interval from $-1.2$ to
+$+3.7$ does not say that four frames are useless. It says that they do not
+bring $5$ points, and that $3000$ games cannot tell more.
+
+\medskip
+Four other changes were judged on the mean of several checkpoints, so they have
+no such interval. A longer horizon, distances given to the network and the
+KL-adaptive learning rate did not help. A larger network did worse
+(\cref{pac:deeper-net}). The reward shaping may help by one or two points, and
+the average of the last checkpoints is a steadier network, not a stronger one.
+
+\section{The agents and the methods}
+\label{sec:v2-methods}
+
+\Cref{tab:v2-methods} lists the agents of these four chapters with the share
+of games they won.
+\begin{table}[!htb]
+  \centering
+  \begin{tabular}{@{}lc@{}}
+    \toprule
+    Agent & Won \\
+    \midrule
+    run 1: PPO, curriculum, $30$M steps & $50\%$ \\
+    run 3: late starts, $+20$M & $54\%$ \\
+    run 4: new rewards and late starts, from scratch, $60$M & $60\%$ \\
+    run 5: $+15$M at the final learning rate & $65\%$ \\
+    expert iteration with the MCTS, $4$ iterations & $67\%$ \\
+    run 6: as run 4, $100$M steps & $64\%$ \\
+    \midrule
+    runs 7 to 13 and 15: frames, death starts, $\gamma$, shaping, inputs
+      & $60$--$64\%$ \\
+    run 14: a deeper and wider network & $53$--$55\%$ \\
+    run 21: as run 6, no reward for a power cookie & $62$--$63\%$ \\
+    run 17: run 6 $+15$M, PPO with the fair search as teacher & $68$--$69\%$ \\
+    run 19: run 17 $+15$M, a second round of the teacher & $68$--$70\%$ \\
+    run 20: run 6 $+15$M, a stronger teacher ($400$ simulations)
+      & $69$--$70\%$ \\
+    run 20 with the exit rule, if it hesitates & $70\%$ \\
+    run 6 copying the same teacher without playing & $65\%$ \\
+    \midrule
+    agent with the MCTS (slow, knows the ghosts' rules) & $78$--$82\%$ \\
+    agent with the MCTS, ghosts estimated (fair, $60$ games) & no gain \\
+    agent with the MCTS, ghost model learnt (fair, $310$ to $2000$
+      games) & $73$--$76\%$ \\
+    agent with the MCTS, ghost model learnt with routes (fair) & $79\%$ \\
+    the same, $25$ simulations, in real time ($14\,040$ games) & $75\%$ \\
+    \midrule
+    \textbf{the final player}: run 20 and the escape table ($10\,000$ games)
+      & $\mathbf{92.5\%}$ \\
+    \bottomrule
+  \end{tabular}
+  \caption{The agents of these chapters, each evaluated on $3000$ games that
+    played no part in its choice (the agents with the search on fewer
+    games, as noted; for runs 9 to 15, the mean of the last four
+    checkpoints; for runs 17, 19 and 20, their last three).}
+  \label{tab:v2-methods}
+\end{table}
+
+After all these games, eleven rules are worth keeping. Each one points to
+the box where it was learnt.
+\begin{enumerate}
+  \item \textbf{Measure precisely, on fresh games.} Thousands of games, an
+    interval with every number, and a confirmation on games that played no part
+    in the choice (\cref{rem:lesson-eval}, \cref{pac:lucky-games},
+    \cref{app:tests}).
+  \item \textbf{Measure the agent, not its training.} The training curve can
+    rise, or stay flat, whatever the best action does (\cref{rem:lesson-curve},
+    \cref{rem:lesson-entropy}).
+  \item \textbf{Find out how the agent loses, and watch it play.} The diagnosis
+    suggests the cure, and strange habits often come from the rewards
+    (\cref{rem:lesson-diagnose}, \cref{rem:lesson-rewards}). Prefer cures that
+    do not tell the answer (\cref{rem:lesson-neutral}).
+  \item \textbf{Know the ceiling, and say what the reference player knows}
+    (\cref{rem:lesson-ceiling}, \cref{rem:lesson-high-ceiling}).
+  \item \textbf{Test the tools.} A search that loses to its own network is a bug
+    (\cref{rem:lesson-check}); a new version of the code needs a control
+    (\cref{rem:lesson-control}); a seed fixes a game only on one device
+    (\cref{rem:lesson-device}).
+  \item \textbf{Decide before playing which result will stop the work}, and
+    check the reasoning behind this rule (\cref{rem:lesson-stopping}).
+  \item \textbf{A training is a sample.} The same settings, trained twice, gave
+    networks $4.4$ points apart: compare several checkpoints, and several
+    trainings (\cref{rem:lesson-checkpoint}).
+  \item \textbf{A plateau is the limit of the methods tried}, not that of the
+    network. Several trainings stopped at $65\%$; the search's choices, added to
+    the same training of the same network, went to $70\%$
+    (\cref{sec:v2-teacher-ppo}).
+  \item \textbf{Judge a part by the whole player.} A better network, a better
+    judge, a closer imitation of the teacher: each was better at its own task,
+    and none proved that Pacman wins more (\cref{rem:lesson-part},
+    \cref{rem:lesson-agreement}).
+  \item \textbf{Solve exactly the part that can be solved}, and let learning do
+    the rest (\cref{rem:lesson-exact-part}, \cref{rem:lesson-missing-question}).
+  \item \textbf{Pay for the cheap test first.} Give the agent for free what a
+    cure could bring at best, replay the lost games, compare an incentive with
+    the rewards that decide the game: two hours on a CPU can save a training
+    (\cref{pac:two-habits}, \cref{pac:teacher-round4},
+    \cref{rem:lesson-lost-games}, \cref{rem:lesson-incentive}).
+\end{enumerate}

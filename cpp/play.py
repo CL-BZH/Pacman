@@ -22,7 +22,8 @@ class CppPlayer:
                  batch=1, lanes=32, chunk=None, device="cpu", stochastic=True, max_moves=800,
                  threads=1, label=False, max_seconds=0, progress_seconds=0, choose="visits",
                  count_once=False, untried="zero", sparse=False, penalty=None,
-                 judge=None, judge_weights=None, exits="", clairvoyant=False):
+                 judge=None, judge_weights=None, exits="", clairvoyant=False,
+                 escape=None, tolerance=0., walk=0.001, network=0.002):
         '''
         agent: the A2C agent (its network and its environment).
         ghost_model: None (the agent alone), "exact" or "learned" (ghost_model_file: its .npz).
@@ -49,6 +50,9 @@ class CppPlayer:
         letters n (on the moves played without a search), r (on the agent's moves in the rollouts), both if
         the safe way has at least 0.3 times the probability of the agent's move; t (search also where a
         ghost can be at the end of the chosen way first and another way is safe). "": no rule.
+        escape: the file of the escape table (cpp/escape.py); every move played is then chosen with it:
+        tolerance > 0, a veto on the moves whose probability of escaping is more than 'tolerance' below the best
+        one; tolerance = 0, the prices 'walk' and 'network' (EscapeRule in src/escape.hpp).
         clairvoyant: the simulated ghosts make the real ghosts' coming moves (ghost_model "exact"): not a
         fair player, a measure of what a search of this size could gain at best.
         stochastic: the moves sampled when no ghost is in the game (pacman_play's default).
@@ -90,6 +94,11 @@ class CppPlayer:
         c = self.pc.PlayConfig()
         if "n" in exits:
             c.exits.where, c.exits.ratio = 1, 0.3
+        if escape:
+            from cpp.escape import load_table
+            self.escape_table = load_table(agent.pacman_envs[0], escape, ghost_model_file)
+            c.escape.table, c.escape.tolerance = self.escape_table, tolerance
+            c.escape.walk, c.escape.network = walk, network
         c.n_frames, c.stochastic, c.max_moves = agent.n_frames, stochastic, max_moves
         c.reward_scale = float(agent.A2C.reward_scale)
         c.chunk, c.lanes, c.threads = chunk or 0, lanes, threads
@@ -148,7 +157,7 @@ class CppPlayer:
                             "aborted": r["aborted"], "ghosts": r["n_ghosts_in_game"],
                             "power_cookies": r["n_eaten_power_cookies"], "cause": cause,
                             "moves": r["moves"], "actions": r["actions"],
-                            "searches": r["searches"], "changed": r["changed"],
+                            "searches": r["searches"], "changed": r["changed"], "exits": r["exits"],
                             "finished": r["finished"]})
                 if self.config.label:
                     out[-1].update(states=r["label_states"], targets=r["label_targets"],

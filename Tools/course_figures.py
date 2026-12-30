@@ -766,7 +766,7 @@ def attempts(out):
 
 def knowledge(out):
     '''Games won by run 20 according to what its search knows of the ghosts (95% Wilson intervals): no search,
-    a model learnt by watching (the final player), the rules (100 simulations), the coming random draws.'''
+    a model learnt by watching (the real-time player), the rules (100 simulations), the coming random draws.'''
     import glob
     folder = os.path.join(REPO, "Trainings/A2C/PPO_v2")
     net = "pacman_a2c_teacher_r3"
@@ -788,7 +788,7 @@ def knowledge(out):
                   and not (r.get("penalty") or r.get("judge") or r.get("exits"))):
                 final[r["seed"]] = r["won"]
     both = set(alone) & set(final)
-    rows = [("no search", [alone[s] for s in both]), ("a model learnt by watching\n(the final player)",
+    rows = [("no search", [alone[s] for s in both]), ("a model learnt by watching\n(the real-time player)",
             [final[s] for s in both]), ("the ghosts' rules", list(rules.values())),
             ("the coming dice", list(dice.values()))]
     fig, ax = plt.subplots(figsize=(6.4, 2.3))
@@ -803,6 +803,85 @@ def knowledge(out):
     ax.set_yticks(range(len(rows)), [r[0] for r in rows])
     ax.set_ylim(len(rows) - 0.5, -0.8)
     ax.set_xlim(60, 101)
+    ax.set_xlabel("games won (%)")
+    ax.tick_params(axis="y", length=0, labelcolor=INK)
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.savefig(out, dpi=200, bbox_inches="tight", pad_inches=0.03)
+    print("saved", out)
+
+
+def escape_map(out):
+    '''A decision of a game lost by run 20 alone. Left: for each cell, the probability that Pacman would be caught
+    from there, if he only tried to escape (cpp/escape.py). Right: the network's preferences and the table's.'''
+    sys.path.insert(0, os.path.join(REPO, "Tools"))
+    from escape import decision
+    from cpp.escape import TABLE, cells_of
+    env = board()
+    cells = cells_of(env)
+    N = len(cells)
+    table = np.memmap(TABLE, np.uint16, "r", shape=(N, N + 1, N + 1, N + 1))
+    index = {c: i for i, c in enumerate(cells)}
+    pacman, ghosts, wanted, escape, played, left = decision()
+    risk = np.full(env.map.map.shape, np.nan)
+    for c, i in index.items():
+        if c not in ghosts.values():
+            risk[c] = 100 * (1 - table[i, index[ghosts[1]], index[ghosts[2]], index[ghosts[0]]] / 65535.)
+    fig, (ax, bars) = plt.subplots(1, 2, figsize=(7.4, 3.5), gridspec_kw={"width_ratios": [1.25, 1], "wspace": 0.35})
+    numbers = risk.copy()
+    numbers[pacman] = np.nan
+    draw_maze(ax, env, np.nan_to_num(risk), "Reds", 0, 100, numbers=numbers, fontsize=5)
+    for k, (i, j) in ghosts.items():
+        ax.plot(j, i, "s", color=GHOST_COLOURS[k], ms=9, mec=INK, mew=0.8)
+        ax.text(j, i, str(k), ha="center", va="center", fontsize=6.5, color="white", weight="bold")
+    ax.plot(pacman[1], pacman[0], "o", color=PACMAN_COLOUR, ms=9, mec=INK, mew=0.8)
+    ax.text(pacman[1], pacman[0], "P", ha="center", va="center", fontsize=6.5, color=INK, weight="bold")
+    ax.set_axis_off()
+    ax.set_title("Caught from this cell (%)", loc="left")
+    names = ["right", "up", "left", "down", "stay"]       # (E, N, W, S, I)
+    cell = {0: (0, 1), 1: (-1, 0), 2: (0, -1), 3: (1, 0), 4: (0, 0)}
+    show = [m for m in (2, 0, 1, 4) if (pacman[0] + cell[m][0], pacman[1] + cell[m][1]) in index]
+    for y, m in enumerate(show):
+        for dy, v, color, label in ((-0.19, wanted[m], "#4c78a8", "the network wants it"),
+                                    (0.19, escape[m], "#2ca02c", "Pacman can escape after it")):
+            bars.barh(y + dy, 100 * v, 0.34, color=color, label=label if y == 0 else None)
+            bars.text(100 * v + 2, y + dy, f"{100 * v:.0f}", va="center", fontsize=8, color=INK)
+    bars.set_yticks(range(len(show)), [names[m] for m in show])
+    bars.invert_yaxis()
+    bars.set_xlim(0, 112)
+    bars.set_xticks([0, 50, 100])
+    bars.set_xlabel("%")
+    bars.tick_params(axis="y", length=0, labelcolor=INK)
+    bars.spines[["top", "right"]].set_visible(False)
+    bars.legend(frameon=False, fontsize=8, loc="lower center", bbox_to_anchor=(0.4, 1.0), ncol=1)
+    print("Pacman", pacman, "ghosts", ghosts, "network", wanted.round(3), "escape", escape.round(3), "played", names[played],
+          "moves before the end", left)
+    fig.savefig(out, dpi=220, bbox_inches="tight", pad_inches=0.03)
+    print("saved", out)
+
+
+def escape_results(out):
+    '''Games won on the same 10,000 games by run 20 alone, with the veto of the escape table and with the prices;
+    the real-time search on its own 14,040 games.'''
+    folder = os.path.join(REPO, "Trainings/A2C/PPO_v2")
+    won = {}
+    for line in open(os.path.join(folder, "escape_201001.jsonl")):
+        r = json.loads(line)
+        won.setdefault(r["player"], []).append(r["won"])
+    rows = [("network alone", np.mean(won["agent"]), len(won["agent"])),
+            ("network and real-time search", 10560 / 14040, 14040),
+            ("network and escape table: veto", np.mean(won["veto:0.01"]), len(won["veto:0.01"])),
+            ("network and escape table: prices", np.mean(won["prices:0.001:0.002"]), len(won["prices:0.001:0.002"]))]
+    fig, ax = plt.subplots(figsize=(6.4, 2.3))
+    for k, (label, w, n) in enumerate(rows):
+        h = 1.96 * (w * (1 - w) / n) ** 0.5
+        print(f"  {label}: {100 * w:.1f}% of {n} games (+/- {100 * h:.1f})")
+        color = "#4c78a8" if k < 2 else "#2ca02c"
+        ax.plot([100 * (w - h), 100 * (w + h)], [k, k], color=color, lw=2)
+        ax.plot(100 * w, k, "o" if k < 2 else "D", ms=7 if k < 2 else 6, color=color)
+        ax.text(100 * w, k - 0.27, f"{100 * w:.1f}%", ha="center", va="bottom", fontsize=9, color=INK)
+    ax.set_yticks(range(len(rows)), [r[0] for r in rows])
+    ax.set_ylim(len(rows) - 0.5, -0.8)
+    ax.set_xlim(60, 100)
     ax.set_xlabel("games won (%)")
     ax.tick_params(axis="y", length=0, labelcolor=INK)
     ax.spines[["top", "right"]].set_visible(False)
@@ -854,6 +933,8 @@ FIGURES = {"danger": ("v2_danger_map.png", danger), "planes": ("v2_distance_plan
            "exits": ("v2_exits.png", exits),
            "power_habit": ("v2_power_habit.png", power_habit),
            "attempts": ("v2_attempts.png", attempts),
+           "escape_map": ("v2_escape_map.png", escape_map),
+           "escape_results": ("v2_escape_results.png", escape_results),
            "knowledge": ("v2_knowledge.png", knowledge),
            "ceiling": ("v2_ceiling.png", ceiling), "signtest": ("stats_sign_test.png", signtest),
            "power": ("stats_power.png", power), "nested": ("stats_nested.png", nested),
