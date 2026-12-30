@@ -16,8 +16,13 @@ Usage (from the repository's root; the C++ engine is built at the first run):
     python3 Tools/search_nets.py NET1.pth NET2.pth [--games 1000] [--seed 16001] [--sims 100]
         [--group 26] [--threads 2] [--device auto] [--max-hours 4.5] [--out search_nets.jsonl]
     python3 Tools/search_nets.py NET1.pth NET2.pth --summary [--out search_nets.jsonl]
+
+--realtime: the search of pacman_play.py --realtime, on the CPU (25 simulations, rollouts of 10 moves, the
+ghost model with routes, visits counted once, an untried move worth its parent, the fast network).
+--power-rewards: for each network, the reward of a power cookie in the game and in its search (default: the
+game's, 1.3); a network trained with another reward (run 21: 0) has learnt its values with it.
 '''
-import sys, os, json, time, argparse, contextlib, io
+import sys, os, json, time, argparse, contextlib, io, dataclasses
 from math import comb
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -62,8 +67,12 @@ def summary(nets, path):
         if a in res and b in res:
             x = sum(res[a][s] and not res[b][s] for s in seeds)
             y = sum(res[b][s] and not res[a][s] for s in seeds)
+            n = len(seeds)
+            d = (x - y) / n
+            h = 1.96 * (((x + y) / n - d * d) / n) ** 0.5
             print(f"  {a[0]} {a[1]} against {b[0]} {b[1]}: {x} games won only by the first, "
-                  f"{y} only by the second, p = {sign_test(x, y):.3g}")
+                  f"{y} only by the second, p = {sign_test(x, y):.3g}; difference {100 * d:+.1f} points "
+                  f"(95%: {100 * (d - h):+.1f} to {100 * (d + h):+.1f})")
 
 
 def main():
@@ -78,11 +87,18 @@ def main():
     p.add_argument("--group", type=int, default=26, help="batches of 10 games played at once")
     p.add_argument("--threads", type=int, default=2)
     p.add_argument("--device", default="auto")
+    p.add_argument("--realtime", action="store_true")
+    p.add_argument("--power-rewards", type=float, nargs="+")
     p.add_argument("--max-hours", type=float, default=0)
     p.add_argument("--out", default="search_nets.jsonl")
     p.add_argument("--summary", action="store_true")
     a = p.parse_args()
     nets = [os.path.splitext(os.path.basename(c))[0] for c in a.checkpoints]
+    if a.realtime:
+        a.sims, a.horizon, a.device = 25, 10, "cpu"
+        a.ghost_model = os.path.join(ROOT, "Trainings/ghost_model_v3.npz")
+    if a.power_rewards and len(a.power_rewards) != len(nets):
+        p.error("--power-rewards: one value per network")
     if a.summary:
         summary(nets, a.out)
         return
@@ -97,8 +113,11 @@ def main():
     t0 = time.time()
 
     agents = {}
-    for name, ck in zip(nets, a.checkpoints):
-        env = PacmanEnvironment(GAMES["v2"])
+    for i, (name, ck) in enumerate(zip(nets, a.checkpoints)):
+        conf = GAMES["v2"]
+        if a.power_rewards:
+            conf = dataclasses.replace(conf, eat_power_cookie_reward=a.power_rewards[i])
+        env = PacmanEnvironment(conf)
         with contextlib.redirect_stdout(io.StringIO()):
             agent = A2C_PacmanAgent([env], n_frames=a.frames)
             agent.load(ck)
@@ -107,14 +126,21 @@ def main():
     def play(name, config, firsts):
         kind = "learned" if config == "search" else None
         player = CppPlayer(agents[name], ghost_model=kind, ghost_model_file=a.ghost_model, sims=a.sims,
-                           horizon=a.horizon, lanes=10 * len(firsts), threads=a.threads, device=device)
+                           horizon=a.horizon, lanes=a.threads if a.realtime else 10 * len(firsts),
+                           threads=a.threads, device=device, sparse=a.realtime, count_once=a.realtime,
+                           untried="parent" if a.realtime else "zero")
+        reward = agents[name].pacman_envs[0].eat_power_cookie_reward
+        settings = {"model": os.path.splitext(os.path.basename(a.ghost_model))[0] if kind else None,
+                    "sims": a.sims if kind else 0, "horizon": a.horizon if kind else 0,
+                    "count_once": a.realtime, "untried": "parent" if a.realtime else "zero",
+                    "sparse": a.realtime, "power_reward": reward}
         t = time.time()
         recs = player.play([range(k, min(k + 10, a.games)) for k in firsts], a.seed)
         with open(a.out, "a") as f:
             for r in recs:
                 f.write(json.dumps({"net": name, "config": config, "batch": (r["game"] - 1) // 10 * 10,
                                     "seed": r["seed"], "won": bool(not r["lost"] and not r["aborted"]),
-                                    "searches": r["searches"], "changed": r["changed"]}) + "\n")
+                                    "searches": r["searches"], "changed": r["changed"], **settings}) + "\n")
         won = sum(not r["lost"] and not r["aborted"] for r in recs)
         print(f"[{(time.time() - t0) / 60:.0f} min] {name} {config}, games {firsts[0] + 1}-"
               f"{min(firsts[-1] + 10, a.games)}: won {won}/{len(recs)}, "

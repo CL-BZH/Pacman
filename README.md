@@ -2049,7 +2049,8 @@ with one change: eating a power cookie pays 0 instead of 1.3. On the same 3000 g
 ![When the power cookies are eaten](Media/v2_power_habit.png)
 
 Pacman eats his last power cookie 18 moves later, but he does not win more: -0.7 point against run 6 (-3.2 to +1.8,
-p = 0.59). Its network is not kept.
+p = 0.59). Its network is `Trainings/A2C/PPO_v2/pacman_a2c_run21.pth`; whether the real-time search plays better on
+top of it than on top of run 20 is measured by `Tools/search_run21_kaggle_cpu.ipynb` (not run yet).
 
 #### What game v2 taught
 
