@@ -2136,6 +2136,7 @@ the other dangers, which the network may have learnt to weigh. Used as
 advice, when the network itself hesitates, the same rule brings a little
 more than one point, at almost no cost: it changes $1.4$ moves per game.
 
+\medskip
 The human player also looks further: is there a way out after the exit?
 Asking that a safe way go on to a second, a third or a fourth crossing did
 not bring measurably more ($+1.5$, $+1.1$ and $+0.9$ points on $5000$
@@ -2143,6 +2144,7 @@ games, against $+0.7$ for the next crossing alone on the same games). Run~15
 had received a map of the cells that Pacman reaches before any ghost, and
 had not played better either (\cref{pac:distance-planes}).
 
+\medskip
 Does the rule also help the real-time player? It was used in three places at
 once: on the moves played without a search, on the agent's moves inside the
 rollouts, and as one more reason to start a search. The decision was fixed
@@ -2168,6 +2170,7 @@ about $276$ moves: Pacman spends most of his games without this weapon. Why
 does he eat them so early? One reason may be the reward: eating one pays
 $1.3$, and with $\gamma = 0.99$ a reward is worth more now than later.
 
+\medskip
 How strong is this incentive? Eating a power cookie now rather than $100$
 moves later gains
 \[
@@ -2182,6 +2185,7 @@ weighs as much as a probability of winning larger by
 Pacman would therefore eat it at once unless waiting made him win at least
 $1.3$ games more out of $100$. The incentive is small, but real.
 
+\medskip
 First, a cheap test, without any training: run~20 is forbidden to eat his
 last $1$, $2$ or $4$ power cookies while no ghost is within $4$ to $10$
 moves. Six versions, on $3000$ games each, changed the games won by $-2.3$
@@ -2228,6 +2232,30 @@ a small effect, in either direction, is not excluded. The other networks do
 not support the idea either: run~20, the strongest, eats its last power
 cookie the earliest of the three.
 
+\medskip
+Could the search make better use of the power cookies that run~21 keeps? Two
+players were compared on the same $4160$ new games: the real-time search on
+top of run~20, and the same search on top of run~21, in which a power cookie
+also pays $0$, as in the training of run~21. The rule was fixed before the
+games: run~21 replaces run~20 if $p < 0.05$ in its favour.
+
+\begin{center}
+  \begin{tabular}{@{}lccl@{}}
+    \toprule
+    & run 20 & run 21 & run 21 against run 20 \\
+    \midrule
+    network alone & $68.9\%$ & $63.1\%$ & $-5.8$ ($-7.9$ to $-3.8$) \\
+    with the real-time search & $74.8\%$ & $69.4\%$ &
+      $-5.4$ ($-7.4$ to $-3.5$) \\
+    \bottomrule
+  \end{tabular}
+\end{center}
+
+\medskip
+The search adds about as much to the one ($+5.9$ points) as to the other
+($+6.3$ points), and the gap between the two networks remains. Nothing shows
+that the search uses the power cookies better. Run~20 stays.
+
 \begin{remark}{Lesson: weigh the incentive before the training}%
   {lesson-incentive}
   Before changing a reward, compare it with the rewards that decide the
@@ -2239,8 +2267,26 @@ cookie the earliest of the three.
 
 \paragraph{Where the real-time player stands.} All the games in which the
 real-time player and run~20 alone started from the same positions make
-$9880$ games: $75.4\%$ won against $69.3\%$, a gain of $6.1$ points ($4.9$
-to $7.3$). The gain of $8.5$ points measured at first was a little lucky.
+$14\,040$ games: $75.2\%$ won against $69.2\%$, a gain of $6.0$ points
+($5.0$ to $7.0$). The gain of $8.5$ points measured at first was a little
+lucky.
+
+\medskip
+\cref{fig:v2-attempts} gathers the last attempts at a stronger Pacman. One of
+them, the exit rule, helps the network alone, by about one point. None helps
+the real-time player measurably, and the project of \texttt{v2} ends with
+this player: run~20 and its search of $25$ simulations.
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=0.78\textwidth]{../Media/v2_attempts.png}
+  \caption{The points gained by the last attempts, with their $95\%$
+    intervals: top, against run~20 alone; bottom, against the real-time
+    player. Full circles: the interval does not contain $0$; empty circles:
+    it does. Each line has its own games ($1300$ to $15\,000$), so the
+    lengths of the intervals differ.}
+  \label{fig:v2-attempts}
+\end{figure}
 
 \begin{remark}{Lesson: a GPU and a CPU play different games}%
   {lesson-device}

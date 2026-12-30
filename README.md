@@ -1996,7 +1996,7 @@ Two runs, 2340 games played by all:
 The judge sees the danger better and wins no more games: the first 1300 games gave +2.2 points to "win", the
 next 1040 gave -1.2. The search keeps the network's value, which also costs less time (a search with the judge
 takes 1.2 to 1.4 times as long). Over all the games started from the same positions, the real-time player has
-now won 75.4% of 9880 games against 69.3% for run 20 alone, +6.1 points (+4.9 to +7.3).
+now won 75.2% of 14040 games against 69.2% for run 20 alone, +6.0 points (+5.0 to +7.0).
 
 #### Can Pacman be out of the corridor first?
 
@@ -2049,8 +2049,26 @@ with one change: eating a power cookie pays 0 instead of 1.3. On the same 3000 g
 ![When the power cookies are eaten](Media/v2_power_habit.png)
 
 Pacman eats his last power cookie 18 moves later, but he does not win more: -0.7 point against run 6 (-3.2 to +1.8,
-p = 0.59). Its network is `Trainings/A2C/PPO_v2/pacman_a2c_run21.pth`; whether the real-time search plays better on
-top of it than on top of run 20 is measured by `Tools/search_run21_kaggle_cpu.ipynb` (not run yet).
+p = 0.59). Its network is `Trainings/A2C/PPO_v2/pacman_a2c_run21.pth`.
+
+Does the real-time search use these power cookies better? It was compared on top of run 20 and on top of run 21, in
+which a power cookie then also pays 0 in the search (`Tools/search_run21_kaggle_cpu.ipynb`, 4160 new games,
+`search_run21_131001.jsonl`, `search_run21_141001.jsonl`):
+
+| | Run 20 | Run 21 | Run 21 against run 20 |
+|---|---|---|---|
+| Network alone | 68.9% | 63.1% | -5.8 (-7.9 to -3.8) |
+| With the real-time search | **74.8%** | 69.4% | **-5.4 (-7.4 to -3.5), p < 0.000001** |
+
+The search adds about as much to both (+5.9 and +6.3 points): run 20 stays.
+
+#### The last attempts, together
+
+![The last attempts at a stronger Pacman](Media/v2_attempts.png)
+
+The exit rule helps the network alone, by about one point. Nothing helped the real-time player measurably: the final
+player of `v2` is run 20 with its search of 25 simulations (`python pacman_play.py -g v2 --realtime`), 75.2% of
+14040 games.
 
 #### What game v2 taught
 

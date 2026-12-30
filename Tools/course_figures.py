@@ -12,6 +12,7 @@ summary charts, from the evaluation results reported in the README, copied below
     python3 Tools/course_figures.py judge       Media/v2_judge.png
     python3 Tools/course_figures.py exits       Media/v2_exits.png
     python3 Tools/course_figures.py power_habit Media/v2_power_habit.png
+    python3 Tools/course_figures.py attempts    Media/v2_attempts.png
     python3 Tools/course_figures.py ceiling     Media/v2_ceiling.png
     python3 Tools/course_figures.py signtest    Media/stats_sign_test.png
     python3 Tools/course_figures.py power       Media/stats_power.png
@@ -34,10 +35,12 @@ exits: the exit rule on a position, and the games won with it (Tools/exit_rule.p
     Trainings/A2C/PPO_v2/exit_rule.jsonl).
 power_habit: when the last power cookie is eaten, and the games won, with and without a reward for it
     (Tools/power_habit.py, Trainings/A2C/PPO_v2/power_habit.npz).
+attempts: the last attempts at a stronger Pacman, alone and with the real-time search (exit_rule.jsonl
+    and the search_*.jsonl files of Trainings/A2C/PPO_v2).
 signtest, power: the sign test and the games it needs (course, appendix A).
 nested: the nested Monte Carlo estimate of the mean entropy (course, appendix B).
 '''
-import sys, os
+import sys, os, json
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 import numpy as np
@@ -702,6 +705,65 @@ def power_habit(out):
     print("saved", out)
 
 
+def attempts(out):
+    '''Points gained by each of the last attempts, 95% intervals: top, against run 20 alone; bottom,
+    against the real-time player (run 20 and its search).'''
+    sys.path.insert(0, os.path.join(REPO, "Tools"))
+    import exit_rule
+    folder = os.path.join(REPO, "Trainings/A2C/PPO_v2")
+
+    def pairs(files, player, reference):
+        won = {True: {}, False: {}}
+        for name in files:
+            for line in open(os.path.join(folder, name)):
+                r = json.loads(line)
+                for which, chosen in ((True, player), (False, reference)):
+                    if chosen(r):
+                        won[which][r["seed"]] = r["won"]
+        seeds = sorted(set(won[True]) & set(won[False]))
+        return [np.array([won[w][s] for s in seeds]) for w in (True, False)]
+
+    def search(**kind):
+        return lambda r: r["config"] == "search" and all((r.get(k) or 0) == (v or 0) for k, v in kind.items())
+
+    rule = exit_rule.games(exit_rule.OUT)
+    run21 = ["search_run21_131001.jsonl", "search_run21_141001.jsonl"]
+    judges = ["search_judge_91001.jsonl", "search_judge_93001.jsonl"]
+    exits_ = ["search_exits_111001.jsonl", "search_exits_121001.jsonl"]
+    net = lambda n, c: lambda r: r["net"] == "pacman_a2c_" + n and r["config"] == c
+    alone = [("exit rule, if he hesitates", [np.concatenate([rule[s][v] for s in (940001, 980001)])
+                                            for v in ("1:1:1:0.3:1", exit_rule.NONE)])]
+    alone += [("run 21 in place of run 20", pairs(run21, net("run21", "agent"), net("teacher_r3", "agent")))]
+    penalty = ["search_penalty_cpu_1300.jsonl"]
+    player = [(f"capture costs {p}, not 35", pairs(penalty, search(penalty=p), search(penalty=0)))
+              for p in (70, 140)]
+    player += [(f"better judge ({j})", pairs(judges, search(judge=j), search(judge="")))
+               for j in ("return", "win")]
+    player += [("exit rule in the search", pairs(exits_, search(exits="nrt"), search(exits="")))]
+    player += [("run 21 in place of run 20", pairs(run21, net("run21", "search"), net("teacher_r3", "search")))]
+    fig, axes = plt.subplots(2, 1, figsize=(6.4, 4.0), sharex=True,
+                             gridspec_kw={"hspace": 0.45, "height_ratios": [len(alone), len(player)]})
+    for ax, rows, title in ((axes[0], alone, "Network alone"), (axes[1], player, "With the real-time search")):
+        print(title)
+        for k, (label, (a, b)) in enumerate(rows):
+            d, h, p = exit_rule.gain(a, b)
+            print(f"  {label:36s} {len(a)} games {d:+.1f} ({d - h:+.1f} to {d + h:+.1f}) p = {p:.2g}")
+            clear = abs(d) > h
+            ax.plot([d - h, d + h], [k, k], color="#4c78a8", lw=2)
+            ax.plot(d, k, "o", ms=7, mfc="#4c78a8" if clear else "white", mec="#4c78a8", mew=1.6)
+        ax.axvline(0, color=MUTED, lw=0.9, ls=":")
+        ax.set_yticks(range(len(rows)), [r[0] for r in rows])
+        ax.set_ylim(len(rows) - 0.4, -0.6)
+        ax.set_xlim(-9, 5)
+        ax.set_xticks(range(-8, 5, 2))
+        ax.set_title(title, loc="left")
+        ax.tick_params(axis="y", length=0, labelcolor=INK)
+        ax.spines[["top", "right"]].set_visible(False)
+    axes[1].set_xlabel("points gained")
+    fig.savefig(out, dpi=200, bbox_inches="tight", pad_inches=0.03)
+    print("saved", out)
+
+
 def posterior(out):
     """The posterior of a ghost's chase probability p (course, chapter 11,
     Proposition "Estimating a ghost's chase probability") after 0, 5, 20 and
@@ -745,6 +807,7 @@ FIGURES = {"danger": ("v2_danger_map.png", danger), "planes": ("v2_distance_plan
            "judge": ("v2_judge.png", judge),
            "exits": ("v2_exits.png", exits),
            "power_habit": ("v2_power_habit.png", power_habit),
+           "attempts": ("v2_attempts.png", attempts),
            "ceiling": ("v2_ceiling.png", ceiling), "signtest": ("stats_sign_test.png", signtest),
            "power": ("stats_power.png", power), "nested": ("stats_nested.png", nested),
            "posterior": ("ghost_posterior.png", posterior)}
