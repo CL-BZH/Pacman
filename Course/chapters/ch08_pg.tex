@@ -620,12 +620,14 @@ one update on the $N n$ collected transitions.
       \State compute $\hat A_t$ by the backward recursion
         $\hat A_t = \delta_t + \gamma \lambda (1 - d_{t+1}) \hat A_{t+1}$,
         bootstrapping the last step with $V_w$
+      \State compute the value targets $\hat G_t = \hat A_t + V_w(s_t)$
+        (they are fixed numbers in what follows)
       \State normalise the advantages (mean $0$, standard deviation $1$)
       \State one gradient step on the loss
         \begin{equation*}
           \mathcal{L} = -\frac{1}{Nn} \sum_t \hat A_t \log \pi_\theta(a_t
-          \mid s_t) + \frac{c_v}{2Nn} \sum_t \left( \hat A_t + V_{w,
-          \text{old}}(s_t) - V_w(s_t) \right)^2 - c_e\, \bar{\mathcal{H}}
+          \mid s_t) + \frac{c_v}{2Nn} \sum_t \left( \hat G_t - V_w(s_t)
+          \right)^2 - c_e\, \bar{\mathcal{H}}
         \end{equation*}
     \EndFor
   \end{algorithmic}
@@ -745,8 +747,14 @@ of a situation gets the mirrored policy and the same value.
 The symmetrised network is evaluated on each state and its mirror image (in
 a single batch), and trained as is. The agent can then never learn
 different behaviours on the two halves of the maze, and every game teaches
-it about both halves at once: this is equivalent to doubling the data. The
-same construction works for any group of symmetries of the board, by
+it about both halves at once: this is equivalent to doubling the data.
+
+The game itself is symmetric only up to a detail. When two shortest paths
+lead to Pacman, the ghosts' code always picks the same one, and its choice
+is not the mirror image of its choice in the mirrored position. This happens
+for about $1\%$ of the pairs (ghost's cell, Pacman's cell).
+
+The same construction works for any group of symmetries of the board, by
 averaging over the group.
 
 \begin{lstlisting}[caption={The symmetrised network (\code{neural\_net.py},

@@ -494,8 +494,10 @@ The estimate of the policy gradient is therefore
 with one sample at each of the three levels. At the first two levels it is
 unbiased (\cref{prop:nested-mean-var} with $M = 1$). At the third, GAE uses
 the critic's values, which are only estimates of $v_\pi$: the advantage
-estimate is biased unless $\lambda = 1$ (\cref{prop:gae-props}); a smaller
-$\lambda$ accepts that bias for a smaller noise.
+estimate is biased unless $\lambda = 1$ (\cref{prop:gae-props}) and the
+rollout reaches the end of the game (a rollout cut before the end is also
+completed by the critic); a smaller $\lambda$ accepts that bias for a
+smaller noise.
 
 \section{From an estimate to a loss}
 \label{sec:app-surrogate}
@@ -663,7 +665,8 @@ one noisy target per state teach the mean?
 The noise of the targets adds the constant $\E[\operatorname{Var}(Y \mid
 S)]$ to the loss and does not move its minimum. Two things do bias the
 critic: the $\lambda$-return contains the old critic's own values (the
-target is an unbiased sample of the return only for $\lambda = 1$), and the
+target is an unbiased sample of the return only for $\lambda = 1$, and if
+the rollout reaches the end of the game), and the
 states are those of the current policy, which keeps changing.
 
 \paragraph{Where the future is cut.} A trajectory stops for three reasons,
@@ -726,7 +729,7 @@ buf_dones[t, env_idx] = float(done or truncated)
 \end{figure}
 
 \paragraph{DQN's target.} The target $y = \sum_{k=0}^{m-1} \gamma^k
-r_{t+k} + \gamma^m (1 - d)\, Q_{\theta^-}(s_{t+m}, \arg\max_{a'} Q_\theta
+r_{t+k+1} + \gamma^m (1 - d)\, Q_{\theta^-}(s_{t+m}, \arg\max_{a'} Q_\theta
 (s_{t+m}, a'))$ ($m = 3$ in the repository, fewer if the game ended) is
 also one sampled future, taken from the replay memory and cut after $m$
 steps by the target network's value. It differs from PPO's critic in two

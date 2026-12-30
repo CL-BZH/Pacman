@@ -481,9 +481,10 @@ prior $0.1$, never tried. Their scores are
   0.25 + 1.5 \times 0.3 \times \frac{\sqrt{10}}{4} = 0.61, \qquad
   0 + 1.5 \times 0.1 \times \frac{\sqrt{10}}{1} = 0.47,
 \]
-and the next simulation goes to $b$. Before any simulation (all the means
-and counts at $0$), the scores are proportional to the priors, and the
-first simulation follows the network's favourite. The leaves are
+and the next simulation goes to $b$. Before any simulation, $N(s) = 0$ and
+all the scores are $0$: implementations break the tie with the prior, or
+replace $\sqrt{N(s)}$ by $\sqrt{N(s) + 1}$ as this repository does, so that
+the first simulation follows the network's favourite. The leaves are
 evaluated with $v$ instead of rollouts. The games of self-play provide the
 training data: the network is trained to predict the visit distribution of
 the search, $\boldsymbol{\pi}_t \propto N(s_t, \cdot)$, and the final
@@ -679,9 +680,11 @@ direction can both mislead a planner.
       \bottomrule
     \end{tabular}
   \end{center}
-  The models that do not know the ghosts' code do at least as well as the
-  exact one: the gain comes from seeing a trap a few moves ahead, not from
-  knowing the opponents' rules.
+  These estimates cannot separate the three ghost models: their differences
+  ($0.2$ to $0.6$ point) are no larger than the errors. In particular, the
+  models that do not know the ghosts' code are not seen to do worse than the
+  exact one: the gain seems to come from seeing a trap a few moves ahead,
+  more than from knowing the opponents' rules.
 \end{pacman}
 
 \section{Expert iteration}
@@ -738,10 +741,12 @@ each iteration also measures its progress.
       \bottomrule
     \end{tabular}
   \end{center}
-  Expert iteration and the search correct the same mistakes: without
-  search the expert agent recovers about $60\%$ of the search's gain (and
-  no longer loses games by the ``off-by-one'' of \cref{sec:game}), but with
-  the search both agents reach about $98\%$.
+  Without search, the expert agent wins $6$ games more than the PPO agent
+  out of $1000$ (and no longer loses games by the ``off-by-one'' of
+  \cref{sec:game}); with the search, both agents reach about $98\%$. This
+  is what one expects if expert iteration and the search correct the same
+  mistakes, but differences of a few games out of $1000$ are within the
+  noise: this table does not prove it.
 \end{pacman}
 
 \section{What is left?}
@@ -763,9 +768,10 @@ search and of the network over many more iterations.
 \label{sec:mcts-v2}
 
 On game \code{v2} (\cref{sec:v2}) the best PPO agent wins about $65\%$ of
-the games, and the short search of this chapter does not help: on $60$
-games, an earlier \code{v2} agent won about $53\%$ of them, with or
-without \code{-{}-search 20}.
+the games, and the short search of this chapter was not seen to help: on
+$60$ games, an earlier \code{v2} agent won about $53\%$ of them, with or
+without \code{-{}-search 20} (far too few games to exclude a gain of several
+points).
 Is $65\%$ good? Nothing so far tells what a strong player could do: with
 one life and three ghosts that never stop chasing, some games may be lost
 whatever Pacman does. A slow but strong player answers the question: if it
@@ -1000,8 +1006,8 @@ games it needs, and how it is misused.
   \end{center}
   The MCTS player wins $26$ games that the agent loses and loses $12$ that
   the agent wins: $p \approx 0.034$ (\cref{prop:sign-test}). All the
-  remaining losses are traps in the middle of the game. $82\%$ (about
-  $\pm 4$ points on $100$ games) is what a modest search achieves
+  remaining losses are traps in the middle of the game. $82\%$ ($95\%$
+  interval: $73\%$ to $89\%$, on $100$ games) is what a modest search achieves
   \emph{knowing the ghosts' rules}; a stronger search could do better, and
   a fair player, who must estimate the rules, may do less
   (\cref{pac:fair-mcts}).
@@ -1034,7 +1040,10 @@ chases Pacman along a shortest path with probability $p_{\mathrm{chase}}$,
 flees him with probability $p_{\mathrm{flee}}$ when he has power, and moves
 at random otherwise, the two probabilities being estimated for each ghost
 from its moves since the start of the game (\cref{prop:ghost-estimator}).
-Every game starts from no information.
+Every game starts from no information. Two rules are still taken from the
+game's code in the simulations: when a ghost leaves its house, and the return
+of an eaten ghost to the house. They could be learnt by watching as well;
+they were not.
 
 The model has a generic form, simpler than the real ghosts', which it does
 not reproduce: the real ghost $2$ chases by straight-line distance and can
@@ -1042,6 +1051,7 @@ be blocked by walls, and the real random moves prefer to keep their
 direction. Only its two parameters per
 ghost are learnt.
 
+\needspace{12\baselineskip}
 \begin{pacman}{The fair search}{fair-mcts}
   The run-6 agent (PPO only: the expert agent learnt from the search with
   the exact model), $100$ simulations one at a time, on the same $60$ games
@@ -1129,7 +1139,8 @@ predict.
   \includegraphics[width=0.92\textwidth]{../Media/v2_ghost_model.png}
   \caption{One move of a game played by the agent (left; the blue square is
     the zoomed region). Right: the cells ghost~$2$ can reach (blue outlines,
-    staying included), each with the probability of going there under the
+    staying included), each with the probability of going there (that of
+    staying is written to the right of the ghost) under the
     true rules (top, from $3000$ simulations of the game's code) and under
     the learnt model $Q$ (bottom).}
   \label{fig:ghost-model}
@@ -1141,9 +1152,10 @@ gap in log-likelihood between the true rules and the model, averaged over
 the real moves, estimates the divergence
 $\E_{X \sim P}[\ln p(X) - \ln q(X)] = \mathrm{KL}(P \,\|\, Q)$
 (\cref{def:kl}) of the next-cell laws, averaged over the boards met in real
-games (in \code{Tools/ghost\_fidelity.py}, $p$ and $q$ are themselves
-frequencies over $100$ simulations). A search uses the model over many
-moves, and the divergences add up.
+games. (In \code{Tools/ghost\_fidelity.py}, $p$ and $q$ are themselves
+frequencies over $100$ simulations, with one added to each count to avoid
+the logarithm of $0$: the values below are approximate.) A search uses the
+model over many moves, and the divergences add up.
 
 \begin{proposition}{Divergences add up along a trajectory}{kl-chain}
   Let a trajectory $X_1, \dots, X_T$ be generated step by step, each $X_t$

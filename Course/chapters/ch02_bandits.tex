@@ -455,7 +455,8 @@ handled by considering all their possible values.
   $0$ otherwise. Each round that plays $a$ after its first $\ell$ plays adds
   $1$ to the sum. The sum starts at round $K + 1$ because the first $K$
   rounds play each of the $K$ arms once, before the index is used (and in
-  those rounds $N_a(t-1) = 0 < \ell$, so their terms would be $0$ anyway).
+  each of those rounds either $A_t \neq a$ or $N_a(t-1) = 0 < \ell$, so
+  their terms would be $0$ anyway).
   $K$, the number of arms, and $\ell$, the number of plays after which the
   bonus of $a$ is small enough, are unrelated. The condition $N_a(t-1)
   \geq \ell$ in the indicator is what the rest of the proof needs: it
@@ -998,10 +999,11 @@ shows this effect.
   \begin{center}
     \includegraphics[width=0.85\textwidth]{../Media/bandit_regret.png}
     \captionof{figure}{The regrets of the table above (Bernoulli arms), on
-      logarithmic axes. The greedy and $\varepsilon$-greedy curves run
-      parallel to the dashed line of slope $1$: their regret grows in
-      proportion to $T$. Thompson sampling's curve is almost flat: its
-      regret grows like $\ln T$.}
+      logarithmic axes. The curves of the greedy and of the
+      $\varepsilon = 0.1$ algorithms run parallel to the dashed line of
+      slope $1$: their regret grows in proportion to $T$. The curve of
+      $\varepsilon = 0.01$ is still bending towards this slope. Thompson
+      sampling's curve is almost flat: its regret grows like $\ln T$.}
     \label{fig:bandit-regret}
   \end{center}
 

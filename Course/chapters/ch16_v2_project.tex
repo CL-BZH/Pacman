@@ -363,21 +363,25 @@ $65\%$ of the search's corrections on its own training data ($76\%$ on
   the search's corrections were simpler patterns, easier to learn.
 \end{intuition}
 
-A test separates the two explanations, noisy targets or a network too
-small. On $300$ dangerous positions of the agent's own games, the search
-was run twice, with different random numbers, with $100$ and with $400$
-simulations. Two searches chose the same move on $97\%$ and $93\%$ of the
-positions, but mostly because both followed the network: the search chose
-the network's move on $92\%$ to $96\%$ of them. On the few positions where
-it overrode the network, a second search made the same override only half
-and a third of the time ($6$ of $12$ with $100$ simulations, $9$ of $24$
-with $400$): more simulations did not make the overrides more
-consistent.
-The corrections that matter are close calls, decided by the random
-simulations; a network cannot learn a coin flip, however large it is.
+How noisy are these targets? A first test was made on $300$ dangerous
+positions of the agent's own games: the search was run twice, with different
+random numbers, with $100$ and with $400$ simulations. Two searches chose the
+same move on $97\%$ and $93\%$ of the positions, but mostly because both
+followed the network: the search chose the network's move on $92\%$ to $96\%$
+of them. On the few positions where it overrode the network, a second search
+made the same override only half and a third of the time ($6$ of $12$ with
+$100$ simulations, $9$ of $24$ with $400$).
 
-Several ways forward remain: a more consistent teacher (more simulations
-did not give one here), more data per iteration, a larger network; or keeping
+\medskip
+These are few positions. A larger test, made later on $89$ overrides
+(\cref{pac:planner-agreement}), found $64\%$ with $100$ simulations and
+$77.5\%$ with $400$. So a part of the corrections are close calls, decided by
+the random simulations: no network can learn them, however large it is. More
+simulations make this part smaller. Whether the size of the network also
+limits what is learnt was not tested here.
+
+Several ways forward remain: a more consistent teacher (more simulations),
+more data per iteration, a larger network; or keeping
 the PPO training on the game's rewards with a penalty for straying from the
 search's
 choices, as the KL penalty of RLHF keeps a policy close to a reference
@@ -447,6 +451,16 @@ network wins $82\%$ of the games when it can look ahead with a search
 that knows the ghosts' rules (\cref{pac:mcts-ceiling}); whether the
 look-ahead or the knowledge of the rules makes the difference is the
 question of \cref{sec:v2-fair}.
+
+\medskip
+This inference about the agent was wrong. The same network, with the same
+inputs, later won $69$ to $70\%$ of the games, when the search's choices were
+added to its training (\cref{sec:v2-teacher-ppo}). Three routes that stop at
+the same level show the limit of these three routes, not the limit of the
+network. We leave the reasoning as it was made, because it led to what
+follows.
+
+\medskip
 Two directions follow: planning at play time, fairly, with a search that
 estimates the ghosts' behaviour from their moves; or giving the network
 more to work with, a memory (a recurrent network, more images) or a larger
@@ -526,9 +540,9 @@ stopped one step too early.
   them; Pacman was mostly caught at the same move. The positions were not
   lost yet (with other draws of the ghosts' moves, Pacman survives three
   times out of four), but once he is $8$ moves from such a death, searching
-  hardly helps. The search's gain in whole games comes from earlier
-  decisions, which keep Pacman out of these risky situations: the foresight
-  the network does not learn by itself. A stronger search would add little
+  hardly helps. One reading, not tested, is that the search's gain in whole
+  games comes from earlier decisions, which keep Pacman out of these risky
+  situations. A stronger search would add little
   here, an indication only ($30$ positions; the stronger search was run only
   where the first one lost).
 \end{pacman}
@@ -656,8 +670,9 @@ stopped one step too early.
   runs without; but a (Welch) $t$-test on the four run means (a test of
   whether two groups of numbers have the same mean, from their means and
   their spreads) gives $p \approx 0.3$.
-  The shaping probably helps by a point or two; showing it would take three
-  or four more runs on each side.
+  The shaping may help by a point or two, but these four runs cannot tell.
+  Showing a gain of $1.7$ points would take about five to nine runs on each
+  side (the means of two identical runs differ by one or two points).
 \end{pacman}
 
 \begin{pacman}{A deeper network}{deeper-net}
@@ -673,8 +688,10 @@ stopped one step too early.
   start, and it ate $2.4$ ghosts per game against $1.4$: with the same
   number of steps and the same learning rate, the larger network learnt
   more slowly and settled on a riskier strategy. More capacity may need more
-  data or a smaller learning rate; at this budget, capacity is not what
-  limits Pacman.
+  data or a smaller learning rate. At this budget and with these settings,
+  this larger network did worse; whether capacity limits Pacman is not
+  settled: this is one run, with one learning rate, and most of the added
+  parameters are in the dense layer.
 \end{pacman}
 
 \begin{remark}{Lesson: a final checkpoint is a sample}{lesson-checkpoint}
@@ -719,7 +736,7 @@ stopped one step too early.
 \end{pacman}
 
 \begin{pacman}{Averaging the last checkpoints}{swa}
-  The last checkpoints of a run differ by up to $4$ points, so which one is
+  The last checkpoints of a run differ by up to $5$ points, so which one is
   kept is partly luck. Their average, the weights averaged one by one
   (stochastic weight averaging, Izmailov et al., 2018;
   \code{Tools/average\_checkpoints.py}), does not depend on that choice; the
@@ -891,6 +908,44 @@ during the game.
   training tried so far changed the strategy itself.
 \end{pacman}
 
+\paragraph{Is it a bad strategy?} Two habits look like mistakes when we watch
+the games. Both can be tested without training a network.
+
+\begin{pacman}{Two habits, tested without training}{two-habits}
+  \emph{The last cells.} Run~20 (the strongest agent of this chapter,
+  \cref{sec:v2-teacher-ppo}) played $1400$ games. In the $1205$ games that
+  reached $25$ cookies left, the end was played again from the same position,
+  with these $25$ cookies moved by hand (\code{Tools/leftover\_test.py}).
+  \begin{center}
+    \begin{tabular}{@{}lcc@{}}
+      \toprule
+      The last $25$ cookies & on the usual last cells & won \\
+      \midrule
+      where the agent left them & $8.9$ & $81.6\%$ \\
+      moved onto the usual last cells & $14.1$ & $79.1\%$ \\
+      moved elsewhere & $0$ & $81.4\%$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  These cells are a little worse to have left at the end ($+2.2$ points for
+  elsewhere, $0.4$ to $4.0$). But the agent, with his own leftovers, wins as
+  often as with none of them there ($-0.2$ point for elsewhere, $-2.0$ to
+  $+1.5$).
+
+  \medskip
+  \emph{The cookies left alone.} Pacman often passes next to a single cookie,
+  leaves it, and comes back much later: $5.5$ times per game. The test
+  is the best that a cure could bring: these cookies disappear, at no cost
+  (\code{Tools/lone\_cookies.py}, $1200$ games). The games won become shorter
+  ($276$ moves instead of $304$), but the gain in games won is not significant:
+  $+2.2$ points ($-1.1$ to $+5.4$, $p = 0.21$).
+\end{pacman}
+
+\medskip
+So these two habits cost moves, and few games if any. This is why no training
+was made against them. The method is general: before paying for a cure, give
+the agent for free what the cure could bring at best, and count the games.
+
 \section{The search as teacher, inside PPO}
 \label{sec:v2-teacher-ppo}
 
@@ -977,9 +1032,8 @@ iterating is the next box.
 The training curve pointed the other way. In training, where the moves are
 sampled, run~17 won $49.5\%$ of the games started from the beginning,
 against $57.1\%$ for run~18 (about $48\,000$ games each), and ate fewer
-ghosts ($1.6$ against $2.0$ per game); the evaluation plays the most likely
-move while a ghost is in the game, and samples only once all the ghosts
-are eaten. Why the sampled play got worse while the
+ghosts ($1.6$ against $2.0$ per game); the evaluation always plays the most
+likely move. Why the sampled play got worse while the
 greedy play got better was not tested; the curve alone would have rejected
 the network that scored highest on its own (\cref{rem:lesson-curve}).
 
@@ -990,7 +1044,10 @@ training. On a held-out position $s_i$, the \emph{agreement} is the event
 that the policy's most likely move is the search's most visited one,
 $\arg\max_a p_\theta(a \mid s_i) = \arg\max_a \pi_i(a)$; the held-out
 KL is the weighted mean of \eqref{eq:teacher-loss} without its constant
-$H(\boldsymbol{\pi}_i)$.
+$H(\boldsymbol{\pi}_i)$. (The code compares the numbers of the moves. In a few
+positions two moves lead to the same cell, staying and walking into a wall;
+they then count as different, so the agreement is very slightly
+underestimated.)
 
 \begin{pacman}{A second round of the teacher}{teacher-round2}
   Run~17 played $400$ new games; the search labelled $19\,495$ positions of
@@ -1033,8 +1090,9 @@ $0.41$). The second round did not: on the unseen positions the KL and the
 agreement stay where run~17 left them, and run~19 reproduces $29\%$ of the
 search's corrections there, against $90\%$ on the positions it trained on,
 which it learnt by heart. (Run~17 agrees with the search on $4\%$ of the
-overrides, positions where by definition it chose another move, because
-its move was sampled when no ghost was in the game, or by ties.) A likely
+overrides, positions where by definition it chose another move: only $6$
+positions, probably near-ties that go the other way when the stored state,
+rounded to $16$ bits, is evaluated again; this was not checked.) A likely
 reason, not tested: what generalises from these targets was learnt in the
 first round, and the corrections that remain are particular to their
 positions; part of them is also the noise of a $100$-simulation search,
@@ -1178,6 +1236,42 @@ identical runs of PPO have already ended $4.4$ points apart
 
 \section{The taught network inside the search}
 \label{sec:v2-search-nets}
+
+This section compares many searches. \Cref{tab:v2-searches} gives each of them
+a name, its settings and its result; come back to it when a number seems to
+contradict another one.
+
+\begin{table}[!htb]
+  \centering
+  \small
+  \begin{tabular}{@{}lcccccl@{}}
+    \toprule
+    Search on top of run 20 & sim. & ghosts & count & untried & games &
+      points gained \\
+    \midrule
+    with the exact rules & $100$ & rules & earlier & $0$ & $1300$ &
+      $+10.2$ ($+6.8$ to $+13.5$) \\
+    fair search & $100$ & v2 & earlier & $0$ & $2000$ &
+      $+6.2$ ($+3.4$ to $+9.0$) \\
+    & $400$ & v2 & earlier & $0$ & $1300$ & $+7.4$ ($+4.0$ to $+10.7$) \\
+    search with routes & $100$ & v3 & earlier & $0$ & $2000$ &
+      $+9.8$ ($+7.1$ to $+12.4$) \\
+    & $25$ & v3 & earlier & $0$ & $1300$ & $+8.2$ ($+5.0$ to $+11.5$) \\
+    & $10$ & v3 & earlier & $0$ & $1300$ & $+6.2$ ($+2.8$ to $+9.5$) \\
+    real-time player & $25$ & v3 & once & parent & $14\,040$ &
+      $\mathbf{+6.0}$ ($+5.0$ to $+7.0$) \\
+    \bottomrule
+  \end{tabular}
+  \caption{The main searches of this section, each against run~20 alone on
+    the same games ($95\%$ intervals). \emph{Sim.}: simulations per search.
+    \emph{Ghosts}: the model of the ghosts in the simulations: the game's
+    rules, the model learnt by watching (v2), or the same with the ghosts'
+    routes (v3). \emph{Count}: how the visits are counted (the earlier count
+    had an error, \cref{pac:count-once}). \emph{Untried}: the value given to
+    a move not yet tried, $0$ or the mean value of its parent. The intervals
+    overlap: this table does not rank the fair searches.}
+  \label{tab:v2-searches}
+\end{table}
 
 A search uses its network three times: as prior (the probabilities that
 PUCT uses to decide which moves to explore first, \cref{ch:model-based}),
@@ -1637,9 +1731,10 @@ The corrected search does not win more. With $25$ simulations it won
 fewer games, but the difference is not significant, and with $10$ there
 is none; the two counts choose the same move about as often as one search
 repeated. The earlier results therefore stand, as measurements of the
-search as it was coded, and nothing suggests that the correction would
-have changed their conclusions; the searches of $100$ simulations were
-compared on the positions only ($95\%$ the same move), not on games.
+search as it was coded. These $650$ games do not separate the variants: at
+$25$ simulations, the earlier count may even have been as good or better,
+since it explores more. The searches of $100$ simulations were compared on
+the positions only ($95\%$ the same move), not on games.
 
 The numbers point to something else. When a search tries only the
 network's move, it cannot change it: its simulations are wasted. This
@@ -1827,6 +1922,14 @@ games (\cref{pac:teacher-round2}). The GPU round was not run: what is
 left of the search's advantage seems to be computation, done for one
 position at a time, more than knowledge that a network could keep.
 
+\medskip
+This is a decision, not a proof. Two things changed at once between the lines
+of the table: the student (run~20 instead of run~6) and the teacher ($25$
+simulations instead of $400$). A search of $25$ simulations repeats fewer of
+its own corrections, and this alone lowers the share that can be learnt. A
+round with a strong teacher, for instance the search with routes and $100$
+simulations, remains untested.
+
 \paragraph{When is a lost game lost?} The player of
 \code{pacman\_play.py -{}-realtime} (run~20 and its search of $25$
 simulations) still loses about one game in four or five. To know what to
@@ -1916,9 +2019,10 @@ such a rise in the games he loses. Second, small gains add up. If the best
 move could be found at each of the last $40$ moves, the savings of the last
 column, added over these moves, make about $23$ points per lost game; with
 $21\%$ of the games lost, this is $0.21 \times 23 \approx 5$ points of
-games won ($2$ to $8$ with the uncertainty of the sum). This is only an
-order of magnitude: a capture avoided for $40$ moves can still come later,
-and a better move changes the positions that follow. Third, only one move
+games won. Read it as ``a few points'', an order of magnitude only: the
+windows of $40$ moves overlap, so their savings do not simply add up; a
+capture avoided for $40$ moves can still come later; and a better move
+changes the positions that follow. Third, only one move
 was changed at a time: another \emph{route} through the maze was not tried.
 
 \begin{remark}{Lesson: a game is not lost by one move}{lesson-lost-games}
@@ -2048,8 +2152,12 @@ second.
   The real-time search was given twice as many simulations, a greater fear
   of the capture and a better judge. Each change was reasonable, the judge
   was measurably better at its own task, and none won measurably more
-  games. The quality of a
-  part has to be measured, and then the whole player too.
+  games. The quality of a part has to be measured, and then the whole player
+  too.
+
+  With $1300$ to $4000$ games, ``not measurably more'' means ``less than
+  about $2$ to $4$ points more''. Any of these changes may still be worth one
+  point.
 \end{remark}
 
 \paragraph{Can Pacman be out of the corridor first?} A human player looks at
@@ -2218,7 +2326,8 @@ power cookie in reserve. The full test is to train an agent for it.
   \includegraphics[width=\textwidth]{../Media/v2_power_habit.png}
   \caption{Left: the share of the $3000$ games in which the last power
     cookie has been eaten, move after move (some games are lost before).
-    Without a reward (dashed), it is eaten a little later. Right: the games
+    Without a reward (dashed), it is eaten a little later than by run~6
+    (solid) and run~20 (dotted). Right: the games
     won by the checkpoints of the two trainings, with their $95\%$
     intervals.}
   \label{fig:v2-power-habit}
@@ -2352,7 +2461,9 @@ From $50\%$ to $65\%$, the progress came from understanding the problem
 and from training longer. Run 2's $35$ million extra steps brought
 nothing; at the same budget, the diagnosis of the losses (late starts,
 about $4$ points) and a second look at the rewards (about $2$ points)
-brought about $6$ points; most of the rest came from longer training at a
+brought about $6$ points. Each of these two gains was measured on one run
+and not repeated, while two identical runs ended $4.4$ points apart
+(\cref{pac:two-runs}). Most of the rest came from longer training at a
 small learning rate (runs 4 to 6). After that, every change of the training
 stopped at the same level (\cref{fig:v2-plateau}), and only a search, with
 the ghosts' rules or with a model of them learnt by watching, went beyond it.
@@ -2408,9 +2519,10 @@ The methods, in the order they were needed:
     into a network only as far as it is knowledge rather than computation,
     and its targets only as far as they are consistent.
   \item \textbf{Recognise a plateau}: when several different routes stop
-    at the same level (\cref{fig:v2-plateau}), look at the agent's design,
-    not at more training; what first moved the agent alone clearly was the
-    search's choices, added to the PPO training.
+    at the same level (\cref{fig:v2-plateau}), try another \emph{kind} of
+    route, not more of the same. The plateau does not say that the network
+    has reached its limit: what first moved the agent alone clearly was the
+    search's choices, added to the PPO training of the same network.
   \item \textbf{Measure fairly}: credit a search only with what a fair
     player could know; with the ghosts' rules estimated within a game, the
     search's gain disappeared; with a model learnt from watched games, its

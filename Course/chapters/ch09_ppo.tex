@@ -392,13 +392,14 @@ where the KL divergence to a reference model is part of the objective
         $\pi_{\theta_{\mathrm{old}}} = \pi_\theta$; store $s, a, r, d$,
         $\log \pi_{\theta_{\mathrm{old}}}(a \mid s)$ and $V_{\mathrm{old}}(s)$
       \State compute the GAE advantages $\hat A$ ($\gamma = 0.99$,
-        $\lambda = 0.95$) and the value targets $\hat A + V_{\mathrm{old}}$
+        $\lambda = 0.95$) and the value targets
+        $\hat G = \hat A + V_{\mathrm{old}}$
       \For{$K = 4$ epochs (passes over the batch)}
         \For{each of $4$ mini-batches of $512$ of the $128 \times 16 =
           2048$ transitions, in a random order}
           \State normalise the advantages of the mini-batch
           \State gradient step on $-\overline{\ell^{\mathrm{CLIP}}} + c_v
-            \overline{(\hat A + V_{\mathrm{old}} - V_\theta)^2} / 2 - c_e
+            \overline{(\hat G - V_\theta)^2} / 2 - c_e
             \bar{\mathcal{H}}$, with gradient norm clipped to $0.5$
         \EndFor
       \EndFor
@@ -546,8 +547,10 @@ temperature does the same for the entropy rather than the KL
 (\cref{ch:continuous}).
 
 \begin{definition}{KL-adaptive learning rate}{kl-adaptive-lr}
-  After each PPO iteration, with $d$ the average KL between the policies
-  before and after the iteration and $d^\ast$ a target (say $0.01$):
+  After each PPO iteration, let $d$ be a measure of the KL between the
+  policies before and after the iteration, and $d^\ast$ a target (say
+  $0.01$) for this measure (in the repository, $d$ is the logged KL, an
+  average over the mini-batches of the iteration):
   \begin{equation}
     \eta \leftarrow
     \begin{cases}
@@ -578,11 +581,15 @@ temperature does the same for the entropy rather than the KL
   a short test, it reached it within a few hundred thousand steps); the
   games started from the beginning were won $17\%$ of the time after $4$
   million steps, then $4\%$ after $8$ million, and the training never caught
-  up. A likely reason, not tested: the logged KL is an average over the
-  minibatches of an update, smaller than the change of the policy over the
-  whole update, so a target taken from the logged values lets the rate grow
-  too much. A KL target is only as good as the measure it is compared
-  with.
+  up. The cause was not isolated. Two candidates:
+  \begin{itemize}[nosep]
+    \item at the start of a training the policy is almost uniform and the
+      logged KL is small whatever the rate, so the rule pushes the rate to
+      its ceiling before the agent has learnt anything;
+    \item the rule reacts to one noisy update at a time.
+  \end{itemize}
+  A cheap test would be the same run with the ceiling at the usual start,
+  $2.5 \cdot 10^{-4}$.
 \end{pacman}
 
 \section{Results on Pacman}

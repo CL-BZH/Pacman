@@ -387,6 +387,11 @@ class PacmanEnvironment:
         if self.end == True:
             self.cumulated_reward += reward
             return reward
+        # A ghost that moves onto Pacman when he has power is removed from this list during the loop,
+        # and the next ghost then misses its move. This never happens in the games (a fleeing ghost
+        # does not go to Pacman's cell), but it can happen in the simulations of a search with a
+        # learned ghost model. The C++ engine does the same, and the results of the searches were
+        # measured with it: change both together, and measure again.
         for ghost in self.ghosts:
             assert ghost not in self.dead_ghosts
             if ghost.id == 0:

@@ -310,7 +310,10 @@ Game \code{v2} makes the whole game matter: a bigger maze
 power cookies, a power of $10$ moves, a reward of $5$ for eating a ghost,
 ghosts that start in a \emph{ghost house} in the middle of the maze and
 \emph{come back} to it when eaten (once Pacman's power has ended, each
-ghost in the house leaves it with probability $0.1$ at each move), and
+ghost in the house leaves it with probability $0.1$ at each move, if the
+cell of the door is free, so that at most one ghost leaves per move; this
+happens at the very start of the step, and the ghost that has left moves in
+the same step), and
 ghosts whose random moves prefer their current direction
 (\cref{rem:ghost-heading}). Since there is always a ghost left, three rewards
 of \cref{tab:rewards} change: a cookie eaten with power keeps its reward
@@ -321,9 +324,12 @@ path: when it chases, it moves to a neighbouring cell drawn with weights
 proportional to
 $1/d^2$, $d$ being the straight-line distance from that cell to Pacman,
 multiplied by $1.5$ for the cell that keeps its direction, and it never
-stays in place; walls can therefore block it. Unless stated
-otherwise, the examples of this course use game \code{v1}, on which all the
-results were obtained.
+stays in place; walls can therefore block it.
+
+Unless stated otherwise, the examples of \cref{ch:pacman} to
+\cref{ch:rlhf} use game \code{v1}. The results on game \code{v2} are those
+of \cref{ch:v2-project} and of the passages, mainly in
+\cref{ch:model-based}, that name it.
 
 \section{Plan of the course}
 

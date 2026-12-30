@@ -354,6 +354,36 @@ run~6, from which runs 17 and 20 started (run 19 continued run 17), while
 the trainings without it, from scratch or continuing run~6, stayed at or
 below $65\%$ (\cref{fig:v2-plateau}).
 
+\section{Looking at the results before the end}
+\label{sec:app-stopping}
+
+It is tempting to play $1000$ games, look, and play more only if the result
+is promising. The p-value of all the games together is then no longer valid.
+
+\begin{pacman}{Playing until it is significant}{app-stopping}
+  Two agents are equally strong. We test at the level $5\%$ after a first set
+  of games, and, if the test is not significant, again after a second set of
+  the same size, on the two sets together. The first test is wrong in $5\%$ of
+  the cases, and the second one adds errors of its own: in all, about
+  $8\%$. With ten looks, about $19\%$ (Armitage, McPherson and Rowe, 1969).
+\end{pacman}
+
+\medskip
+Two rules follow.
+\begin{itemize}
+  \item The number of games is fixed before playing. If the games were
+    extended because of a first result, the test is made on the \emph{added}
+    games alone.
+  \item All the games together still give the best estimate of the
+    \emph{size} of the difference. They do not give its test.
+\end{itemize}
+
+\medskip
+In \cref{ch:v2-project}, the routes of the ghosts were first tried on $1300$
+games, and $700$ more were played because the result was promising. The test
+to read is the one on the $700$ added games ($p = 0.028$), not the one on the
+$2000$ games together ($p = 0.007$).
+
 \section{The procedure of this course}
 \label{sec:app-procedure}
 

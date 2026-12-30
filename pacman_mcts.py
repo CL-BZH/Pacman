@@ -155,7 +155,12 @@ class MCTS:
         return sim
 
     def _evaluate(self, frame_lists):
-        '''Policy (probabilities) and value (in rewards) of a batch of frame stacks.'''
+        '''
+        Policy (probabilities) and value (in rewards) of a batch of frame stacks.
+        Do not search with a network trained with heat-map shaping (runs 12, 13 and 15): its
+        critic estimates the shaped return, V(s) - Phi(s), and the rewards added here are not
+        shaped, so the values of the leaves would not be on the scale of these rewards.
+        '''
         states = np.stack([np.concatenate(list(f), axis=0) for f in frame_lists])
         with torch.no_grad():
             logits, values = self.agent.A2C.a2c_net(torch.from_numpy(states).to(self.agent.A2C.device))

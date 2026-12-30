@@ -802,12 +802,13 @@ $\varepsilon$-soft policies:
     \sum_a \pi'(a \mid s)\, q_\pi(s, a) = \frac{\varepsilon}{m} \sum_a
     q_\pi(s, a) + (1 - \varepsilon) \max_a q_\pi(s, a) .
   \]
-  Now consider the numbers $w_a = (\pi(a \mid s) - \varepsilon / m) / (1 -
-  \varepsilon)$. They are nonnegative, because $\pi$ is
-  $\varepsilon$-soft, and they sum to $1$, because $\sum_a (\pi(a \mid s)
-  - \varepsilon/m) = 1 - \varepsilon$. A weighted average with such weights
-  is at most the maximum: $\sum_a w_a\, q_\pi(s, a) \le \max_a q_\pi(s,
-  a)$. Therefore
+  If $\varepsilon = 1$, both policies are uniform and there is nothing to
+  prove. If $\varepsilon < 1$, consider the numbers $w_a = (\pi(a \mid s) -
+  \varepsilon / m) / (1 - \varepsilon)$. They are nonnegative, because $\pi$
+  is $\varepsilon$-soft, and they sum to $1$, because $\sum_a (\pi(a \mid s) -
+  \varepsilon/m) = 1 - \varepsilon$. A weighted average with such weights is
+  at most the maximum: $\sum_a w_a\, q_\pi(s, a) \le \max_a q_\pi(s, a)$.
+  Therefore
   \begin{align*}
     \sum_a \pi'(a \mid s)\, q_\pi(s, a)
     &\geq \frac{\varepsilon}{m} \sum_a q_\pi(s, a) + (1 - \varepsilon)

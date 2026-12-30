@@ -479,12 +479,13 @@ states.
 \subsection{Beyond Rainbow}
 
 Recurrent networks (R2D2, Kapturowski et al., 2019) handle partial
-observability, as in game \code{v2} (\cref{rem:pomdp}), by giving the
-agent a memory; distributed actors (Ape-X) collect experience at a much
-larger scale; Agent57 (2020) adds learnt exploration bonuses
-(\cref{ch:exploration}) and surpassed the human benchmark on all $57$
-Atari games. MuZero (\cref{ch:model-based}) chooses its moves by planning
-with a learnt model, itself trained on replayed real trajectories.
+observability, as in the first version of game \code{v2}, with its hidden
+respawn timer (\cref{rem:pomdp}), by giving the agent a memory; distributed
+actors (Ape-X) collect experience at a much larger scale; Agent57 (2020) adds
+learnt exploration bonuses (\cref{ch:exploration}) and surpassed the human
+benchmark on all $57$ Atari games. MuZero (\cref{ch:model-based}) chooses its
+moves by planning with a learnt model, itself trained on replayed real
+trajectories.
 
 \section{The DQN agent of the repository}
 \label{sec:dqn-repo}
@@ -632,11 +633,11 @@ with torch.no_grad():                      # Polyak averaging
   \emph{Run 1} ($60$ million steps) used a learning rate decreasing
   linearly from $2.5 \times 10^{-4}$ to $5 \times 10^{-5}$. The reward
   improved while $\varepsilon$ was large, then \emph{collapsed} when
-  $\varepsilon$ reached its floor, and the agent won no game for $55$
-  million steps; it took off only at the very end, once the learning rate
-  was below about $7 \times 10^{-5}$. \emph{Run 2} resumed run 1 for $50$
-  million steps at a learning rate of $5 \times 10^{-5}$ and reached about
-  $50\%$ of games won.
+  $\varepsilon$ reached its floor, and the agent won no game during the
+  first $55$ million steps; it took off only at the very end, once the
+  learning rate was below about $7 \times 10^{-5}$. \emph{Run 2} resumed run 1
+  for $50$ million steps at a learning rate of $5 \times 10^{-5}$ and reached
+  about $50\%$ of games won.
 
   \emph{Run 3} started again from scratch with exactly the same settings
   as run 1, except a learning rate decreasing from $10^{-4}$ to $2.5 \times

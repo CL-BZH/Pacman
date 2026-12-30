@@ -12,11 +12,12 @@ the folder `Course` ([PDF](Course/rl_with_pacman.pdf)).
 Two games are played. On the original game (`v1`, 2 ghosts), the A2C agent trained with PPO wins
 about 96% of the games, and a short look-ahead search on top of it about 97.5% to 98%. Game `v2`
 (3 ghosts that come back, a larger maze; see "Game v2") is much harder. The win rates below are on
-thousands of games for the agents alone, on 100 to 2000 games for the searches (see the sections
-for the exact numbers and the tests):
+thousands of games for the agents alone, on 100 to 2000 games for the searches, and on 14,040 games
+for the final player (see the sections for the exact numbers and the tests):
 
 | Game `v2` | Won |
 |---|---|
+| **the final player, in real time** (`pacman_play.py -g v2 --realtime`): run 20 with a fair search of 25 simulations | **75.2%** (run 20 alone on the same 14,040 games: 69.2%) |
 | first PPO agent (curriculum, 30M steps) | 50% |
 | better diagnosis and rewards, late starts, longer training (runs 3 to 6) | 54% to 66% |
 | every other change of the training (runs 7 to 15 and 21: frames, death starts, γ, reward shaping, a larger network, distance inputs, no reward for a power cookie) | 53% to 64% |
@@ -32,13 +33,14 @@ What came out of it:
   and from training longer; after that, every way of training without the search stopped at the
   same level (the figure above, left; and "Do all the agents play alike?": they all learned the
   same strategy).
-* **A search goes beyond it.** Simulating the ghosts before a dangerous move adds 10 points or more.
+* **A search goes beyond it.** Simulating the ghosts before a dangerous move adds 6 to 10 points
+  (6 for the real-time player, on 14,040 games).
   Taught to the network, it lifts the agent alone by 1 to 4 points: pure imitation (expert
   iteration) gained a little, and keeping the PPO training with a term that pulls the policy
   towards the fair search's choices gained 4 points over the same training without it (run 17,
   the figure above, right); a second round of it gained nothing more (run 19), and a stronger
-  teacher (400 simulations, eight times more positions) reached 70.3%, not shown better than
-  run 17 (run 20).
+  teacher (400 simulations, eight times more positions) reached 69% to 70%, not shown better
+  than run 17 (run 20).
 * **A fair search needs a good model, judged by the planner.** A ghost model estimated within one
   game gave no gain; a model learned from 1000 watched games predicts the ghosts almost as well as
   their code, and the search's decisions with it match those made with the rules within the
@@ -293,7 +295,7 @@ Three runs show how much the learning rate matters. All of them decrease epsilon
 over the first 15M steps.
 
 Run 1 (60M steps, learning rate decreasing from 2.5e-4 to 5e-5): the reward collapsed when
-exploration ended, and the agent won no game for 55M steps; it only took off at the very end,
+exploration ended, and the agent won no game during the first 55M steps; it only took off at the very end,
 once the learning rate had become small.
 
 ![dqn_training_run1](./Media/dqn_training_run1.png)
@@ -2097,7 +2099,8 @@ tells the story in detail.
 5. **Watch the agent play, and read the rewards it is given.** Pacman hunting ghosts with his power
    was not a mistake of the agent but what the rewards of `v1` asked for in a game where the ghosts
    come back. Fixing them was worth about 2 points at the same training budget (run 4 against
-   run 3 at 50 million steps); run 2's 35 million extra steps had brought nothing.
+   run 3 at 50 million steps). This is one run on each side, and two identical runs ended 4.4
+   points apart: the size of this gain, and that of the late starts, is uncertain. Run 2's 35 million extra steps had brought nothing.
 6. **Prefer changes that do not encode the answer.** The late starts (exploring starts: practise
    the states where the agent's own games are lost) were preferred to a reward for the cookies of
    the top corners, which would have worked on this maze only.
@@ -2111,8 +2114,9 @@ tells the story in detail.
    (3 of 20 games against 14): the value of a move did not include its own reward, so walking into a
    ghost looked best.
 9. **Recognise a plateau.** When several independent routes (more training, a teacher, a longer
-   schedule) stop at the same level, look at the agent's design rather than at more training. What
-   first moved the agent alone clearly was the search's choices, kept as a second target inside the
+   schedule) stop at the same level, try another kind of route rather than more of the same. The
+   plateau does not say that the network has reached its limit: the same network later won 69% to
+   70%. What first moved the agent alone clearly was the search's choices, kept as a second target inside the
    PPO training rather than replacing it (run 17: +4 points against the same training without it).
 10. **Check a faster version against the slow one.** The waves made the search twice as fast, and
     were not compared with one simulation at a time on enough games before being used; when a
@@ -2275,41 +2279,12 @@ y = \sum_{k=0}^{m-1}\gamma^k r_{t+k} + \gamma^m (1-d)\, Q_{target}\big(s_{t+m}, 
 with the Huber loss, and updates the target network with $`\theta' \leftarrow \tau\theta + (1-\tau)\theta'`$.
 
 ## TODO
-<ul>
-<li> The search as teacher inside PPO, further (run 17 gained 4 points with one set of 20,404
-positions of run 6's games and a coefficient of 1; a second round on run 17's games gained
-nothing, run 19): a stronger teacher (400 simulations, whose corrections a second search repeats
-more often), a smaller coefficient, and a repeated run. A stronger teacher (400 simulations,
-eight times more positions, run 20) carried over better but did not win clearly more (70.3%
-against 69.1%). The fair search on top of the taught network was not measurably stronger than on
-run 6 (75.0% against 73.5% of 2000 games, p = 0.29), and the taught network alone is still 4.7
-points below it. A next round labelled by the search on run 20 was only tried on the CPU, without
-playing: it promises little ("A fourth round?"). Untried: a closed-loop
-search, or the search itself at play time. 400 simulations instead of 100 did not make the fair search
-measurably stronger (+1.0 point on 1300 games, at most about 4): the limit is in the search itself
-(ghost model, open-loop tree or short rollouts), not in its budget; nor did rollouts of 20 moves.
-The ghosts' real rules in the search added 3.8 points (p = 0.026): the limit is the learnt ghost
-model. Its error is mostly at crossings where a chasing ghost has two equally short moves; the
-routes learnt from watched games remove three quarters of it (`ghost_model_v3.npz`). The fair
-search with them won 78.6% of 2000 games (+3.5 points, p = 0.007). A search of 25 simulations keeps
-about nine tenths of the gain (76.7% on 1300 games) at 0.25 s per search on one CPU core, 10
-simulations two thirds (74.6%) at 0.11 s. In waves (one network call for the simulations of a wave)
-on 2 cores, 25 simulations take 77 ms, but in one wave the search gains nothing (68.0%): the
-most visited move ignores the results; choosing by mean value instead is far worse (6.0%, the
-winner's curse). The real-time candidate is the search of 10 simulations one at a time (74.6%,
-0.11 s per search on one core). An error in the search's visit count was found and corrected
-(`count_once=True`); the corrected search does not win more ("The visits counted once"), so the
-earlier results stand. A move not yet tried now gets the mean value of its parent instead of 0
-(`untried="parent"`): 74.8% with 10 simulations and 76.2% with 25, against 68.6% for the network alone on
-the same games. On 1300 new games: 77.0% with 25, 74.7%
-with 50, 68.5% alone. `pacman_play.py --realtime` plays with this search, up to 25 simulations if the computer
-can do them between two moves </li>
-<li> A KL-adaptive learning rate for PPO (raise it when the KL between successive policies is well
-below a target, lower it when well above) instead of the fixed linear decay (see the course,
-chapter 9, "Choosing the learning rate"). Implemented (`KL_TARGET` in the training notebooks); with
-a target of 0.005 and a ceiling of 1e-3 it did much worse than the linear decay (run 16); a lower
-target or a ceiling at 2.5e-4 is untried </li>
-</ul>
 
-
-
+What was not tried, or not settled:
+* a closed-loop search (a tree whose nodes also depend on where the ghosts went);
+* a round of teaching on run 20's own games with a strong teacher (the search with the ghosts'
+  routes, 100 simulations or more); the test without a GPU used the search of 25 simulations;
+* a KL-adaptive learning rate with a ceiling of 2.5e-4 (`KL_TARGET` in the training notebooks): with
+  a ceiling of 1e-3 it did much worse than the linear decay (run 16);
+* repeated runs with and without the reward shaping (runs 12 and 13), five to nine on each side;
+* ghosts that learn.
