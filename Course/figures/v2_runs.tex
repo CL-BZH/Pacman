@@ -1,0 +1,53 @@
+% The family tree of the trainings on game v2 (chapters 16 to 18)
+\begin{figure}[!htb]
+  \centering
+  \begin{tikzpicture}[
+      run/.style={draw=black!60, rounded corners=2pt, fill=black!4, align=center,
+        font=\scriptsize, inner sep=2.4pt, minimum height=8.5mm},
+      best/.style={run, draw=pacgreen, fill=pacgreen!12, very thick},
+      cont/.style={-{Stealth[length=2mm]}, thick, black!75},
+      same/.style={-{Stealth[length=2mm]}, dashed, black!55},
+      x=1mm, y=1mm]
+    % the first trainings
+    \node[run] (r1) at (0,0) {\textbf{1}: first agent\\30M \;50\%};
+    \node[run] (r2) at (0,-16) {\textbf{2}: longer\\+35M \;51\%};
+    \node[run] (r3) at (32,0) {\textbf{3}: late starts\\+20M \;54\%};
+    \node[run] (r4) at (66,0) {\textbf{4}: new rewards\\60M \;60\%};
+    \node[run] (r5) at (100,0) {\textbf{5}: longer\\+15M \;65\%};
+    \node[run] (ex) at (131,0) {expert iteration\\67\%};
+    % variants of run 4
+    \node[run] (r7) at (33,-16) {\textbf{7}: 4 frames\\60M \;61\%};
+    \node[run] (r9) at (66,-16) {\textbf{9}, \textbf{11}: 1 frame\\60M \;61--63\%};
+    \node[run] (r6) at (106,-16) {\textbf{6}: as run 4, longer\\100M \;64\%};
+    % variants of run 9
+    \node[run] (r10) at (33,-32) {\textbf{10}: longer horizon\\60M \;60\%};
+    \node[run] (r12) at (66,-32) {\textbf{12}, \textbf{13}: shaping\\60M \;63\%};
+    \node[run] (r14) at (10,-48) {\textbf{14}: larger network\\60M \;53--55\%};
+    \node[run] (r15) at (43,-48) {\textbf{15}: distances\\60M \;62\%};
+    \node[run] (r16) at (73,-48) {\textbf{16}: KL rule\\60M \;(\cref{ch:ppo})};
+    % from run 6
+    \node[run] (r8) at (133,-16) {\textbf{8}: death starts\\100M \;64\%};
+    \node[run] (r21) at (133,-32) {\textbf{21}: no reward for a\\power cookie\\100M \;63\%};
+    \node[run] (r18) at (102,-32) {\textbf{18}: no teacher\\+15M \;65\%};
+    \node[run] (r17) at (117,-48) {\textbf{17}: teacher\\+15M \;68\%};
+    \node[run] (r19) at (139,-48) {\textbf{19}: again\\+15M \;68\%};
+    \node[best] (r20) at (110,-64) {\textbf{20}: stronger teacher\\+15M \;69--70\%};
+    \node[best] (rt) at (62,-64) {\textbf{final player}: run 20\\and its search \;75\%};
+    \draw[cont] (r1) -- (r2); \draw[cont] (r1) -- (r3);
+    \draw[same] (r3) -- (r4); \draw[cont] (r4) -- (r5); \draw[cont] (r5) -- (ex);
+    \draw[same] (r4) -- (r7); \draw[same] (r4) -- (r9); \draw[same] (r4) -- (r6);
+    \draw[same] (r9) -- (r10); \draw[same] (r9) -- (r12);
+    \draw[same] (r12) -- (r14); \draw[same] (r12) -- (r15); \draw[same] (r12) -- (r16);
+    \draw[same] (r6) -- (r8); \draw[same] (r6) -- (r21); \draw[cont] (r6) -- (r18);
+    \draw[cont] (r6.south east) to[out=-75,in=90] (r17);
+    \draw[cont] (r17) -- (r19);
+    \draw[cont] (r6.south west) to[out=-105,in=110] (r20.north west);
+    \draw[cont] (r20) -- (rt);
+  \end{tikzpicture}
+  \caption{The runs on game \code{v2}, with their number of training steps (M:
+    millions) and the games they win alone. Solid arrow: the training goes on
+    from the network of the other run (or, for the final player, uses it).
+    Dashed arrow: a new training from the beginning, with the settings of the
+    other run and one change. Green: the final network and the final player.}
+  \label{fig:v2-runs}
+\end{figure}

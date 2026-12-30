@@ -227,6 +227,7 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         .def_readwrite("exits", &SearchConfig::exits)
         .def_readwrite("trigger", &SearchConfig::trigger)
         .def_readwrite("extra_penalty", &SearchConfig::extra_penalty)
+        .def_readwrite("clairvoyant", &SearchConfig::clairvoyant)
         .def_readwrite("c_puct", &SearchConfig::c_puct)
         .def_readwrite("value_scale", &SearchConfig::value_scale)
         .def_readwrite("virtual_loss", &SearchConfig::virtual_loss)

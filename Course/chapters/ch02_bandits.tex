@@ -2,10 +2,12 @@
 \label{ch:bandits}
 
 Before facing sequential decisions, we study the exploration problem in its
-purest form. A \emph{multi-armed bandit} is an MDP with a single state:
-each action (``arm'') gives a random reward drawn from an unknown
-distribution, and the agent must find the best arm while collecting as much
-reward as possible along the way. Every reward spent trying an arm is a
+purest form. In a \emph{multi-armed bandit}, there is a single situation, met
+again and again: each action (``arm'') gives a random reward drawn from an
+unknown distribution, and nothing else changes. (In the vocabulary of
+\cref{ch:mdp}, it is a Markov decision process with a single state.) The agent
+must find the best arm while collecting as much reward as possible along the
+way. Every reward spent trying an arm is a
 reward not collected from the best one; every arm not tried may be the
 best. This \emph{exploration--exploitation dilemma} reappears in all of RL
 (the $\varepsilon$-greedy policy of DQN, the entropy bonus of PPO,

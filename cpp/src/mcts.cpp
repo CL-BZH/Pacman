@@ -178,7 +178,7 @@ Steps<std::vector<MoveStats>> Search::search(Game real, Frames frames) {
         std::vector<Sim> wave;
         for (int k = done; k < std::min(done + c.batch, n); ++k) {
             Sim s{real, frames, {0}, {}};
-            s.game.rng.seed_with(seeds[k]);
+            if (!c.clairvoyant) s.game.rng.seed_with(seeds[k]);   // (else the copy keeps the real state)
             s.game.set_ghost_model(model_);
             int node = 0;
             while (!s.game.end && tree[node].count > 0) {

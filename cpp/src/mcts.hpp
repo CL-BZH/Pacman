@@ -64,6 +64,10 @@ struct SearchConfig {
     // Added to the penalty of a capture in the simulations (0: the game's own, lose_reward, as
     // pacman_mcts.py; C++ only). The real game's rewards do not change.
     double extra_penalty = 0.;
+    // Every simulation starts with the real game's random state, so that (with the exact ghosts) the
+    // simulated ghosts make the moves that the real ones are about to make. Not a player: it measures how
+    // much any search of this size could gain at best by knowing the ghosts better (C++ only).
+    bool clairvoyant = false;
     ExitRule exits;             // the exit rule on the agent's moves in the rollouts
     ExitRule trigger;           // search also where this rule would change the agent's move
 };

@@ -4,7 +4,7 @@
 The player of the repository that wins the most games of game \code{v2} is
 not a network alone: it is the network with a Monte Carlo tree search (MCTS)
 that simulates the next moves before each dangerous move (first course,
-chapter 11). It wins about $73\%$ of the games with a model of the ghosts
+chapters 11 and 17). It wins about $73\%$ of the games with a model of the ghosts
 learnt by watching them, against about $68\%$ for the network alone. Its
 weakness is its speed. This chapter measures where its time goes, shows with
 Amdahl's law why speeding up one part is not enough, and sets out the plan of
@@ -61,7 +61,7 @@ of a Kaggle session.
 The first idea was to keep Python and to make the network calls cheaper: a
 call of one position costs about as much as a call of several, so playing
 many games at once and evaluating their positions together removes most of
-the network's time (\code{pacman\_batch.py}, README section ``Making the
+the network's time (\code{pacman\_batch.py}, logbook, ``Making the
 search faster''). Amdahl's law says how much that can give.
 
 \begin{proposition}{Amdahl's law}{amdahl}

@@ -1,12 +1,12 @@
 \chapter{Deciding whether a difference is real}
 \label{app:tests}
 
-Every result of \cref{ch:v2-project} is a count of games won, and a count
-of games is noisy: the ghosts draw their moves at random, so the same agent
-wins a different number of the same $1000$ games each time it plays them.
-This appendix gathers the tools the course used to decide whether a
-difference between two agents is real or luck, with their proofs, the
-examples of the project, and the ways they are misused.
+Every result of \cref{ch:v2-project,ch:v2-search,ch:v2-player} is a count of
+games won, and a count of games is noisy: the ghosts draw their moves at
+random, so the same agent wins a different number of the same $1000$ games
+each time it plays them. This appendix gathers the tools the course used to
+decide whether a difference between two agents is real or luck, with their
+proofs, the examples of the project, and the ways they are misused.
 
 \section{The precision of one win rate}
 \label{sec:app-one-rate}
@@ -324,7 +324,7 @@ With $\alpha = 0.05$: $1 - 0.95^3 = 0.14$ for $3$ tests, $1 - 0.95^{10} =
   for agents chosen on a set of games and measured on the same games: the
   chosen one is likely to be one that was lucky on them
   (\cref{pac:lucky-games}). The remedy used throughout
-  \cref{ch:v2-project}: fix the comparisons before playing, and confirm a
+  the project: fix the comparisons before playing, and confirm a
   choice on games that played no part in it.
 \end{pacman}
 
@@ -346,7 +346,7 @@ therefore says nothing yet about the methods that produced them.
 \end{pacman}
 
 A claim about a method rests on repetitions: several checkpoints of a
-training, and better, several trainings. In \cref{ch:v2-project}, the
+training, and better, several trainings. In \cref{ch:v2-search}, the
 evidence that the search as teacher helps is not one p-value but its
 repetition: the three trainings with the search as teacher (runs 17, 19
 and 20) all ended at $68$ to $70\%$, each of their last checkpoints above
@@ -379,7 +379,7 @@ Two rules follow.
 \end{itemize}
 
 \medskip
-In \cref{ch:v2-project}, the routes of the ghosts were first tried on $1300$
+In \cref{pac:search-routes}, the routes of the ghosts were first tried on $1300$
 games, and $700$ more were played because the result was promising. The test
 to read is the one on the $700$ added games ($p = 0.028$), not the one on the
 $2000$ games together ($p = 0.007$).

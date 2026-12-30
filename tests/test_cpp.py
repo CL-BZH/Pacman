@@ -544,3 +544,40 @@ def test_exit_rule(pc, env):
             game.set_state(state)
             assert all(pc.exit_rule(game, a, probs, rule) == a for a in range(5))
     assert changed > 100
+
+
+def test_clairvoyant(pc):
+    '''
+    The clairvoyant search knows the ghosts' real coming moves: with one simulation and no rollout, the value
+    of the move tried is the reward of the real move plus the discounted value of the real next position.
+    '''
+    import torch
+    import pacman_play as pp
+    from cpp import bridge
+    from cpp.play import CppPlayer
+    env, agent = _agent("v2", "Trainings/A2C/PPO_v2/pacman_a2c_teacher_r3.pth")
+    net = agent.A2C.a2c_net
+    cnet = pc.Network({k: v.detach() for k, v in net.state_dict().items()}, "cpu")
+    cfg = pc.SearchConfig()
+    cfg.n_simulations, cfg.horizon, cfg.gamma, cfg.count_once, cfg.clairvoyant = 1, 0, agent.A2C.gamma, True, True
+    blind = pc.SearchConfig()
+    blind.n_simulations, blind.horizon, blind.gamma, blind.count_once = 1, 0, agent.A2C.gamma, True
+    n = differ = 0
+    pp.new_game(agent, 7)
+    while not env.end and n < 60:
+        game, frames = bridge.game_from_env(pc, env), [f.copy() for f in agent.frame_stacks[0]]
+        stats, other = (pc.search(cnet, game, frames, c, None, agent.A2C.reward_scale, 0) for c in (cfg, blind))
+        move, (_, q, _) = next((m, v) for m, v in stats.items() if v[0] == 1)
+        reward = env.step(agent.actions[move])
+        agent.observe(0)
+        state, value = np.concatenate(agent.frame_stacks[0], axis=0), 0.
+        if not env.end:
+            with torch.no_grad():
+                value = net(torch.from_numpy(state[None]).float())[1].item() / agent.A2C.reward_scale
+        assert q == pytest.approx(reward + agent.A2C.gamma * value, abs=1e-3)
+        differ += abs(other[move][1] - q) > 1e-3
+        n += 1
+    assert n > 20 and differ > n / 4        # (without it, the ghosts of the simulation move otherwise)
+    with pytest.raises(ValueError):
+        CppPlayer(agent, ghost_model="learned", ghost_model_file=os.path.join(REPO, "Trainings/ghost_model_v3.npz"),
+                  clairvoyant=True)

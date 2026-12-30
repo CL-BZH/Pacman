@@ -19,6 +19,9 @@ Usage (from the repository's root; the C++ engine is built at the first run):
 
 --realtime: the search of pacman_play.py --realtime, on the CPU (25 simulations, rollouts of 10 moves, the
 ghost model with routes, visits counted once, an untried move worth its parent, the fast network).
+--clairvoyant: as --realtime (with --sims and --horizon as given, 25 and 10 by default), but the simulated
+ghosts make the moves that the real ones are about to make. Not a fair player: what a search of this size
+could gain at best by predicting the ghosts better.
 --power-rewards: for each network, the reward of a power cookie in the game and in its search (default: the
 game's, 1.3); a network trained with another reward (run 21: 0) has learnt its values with it.
 '''
@@ -80,7 +83,7 @@ def main():
     p.add_argument("checkpoints", nargs="+")
     p.add_argument("--games", type=int, default=1000)
     p.add_argument("--seed", type=int, default=16001)
-    p.add_argument("--sims", type=int, default=100)
+    p.add_argument("--sims", type=int)
     p.add_argument("--horizon", type=int, default=10)
     p.add_argument("--frames", type=int, default=2)
     p.add_argument("--ghost-model", default=os.path.join(ROOT, "Trainings/ghost_model_v2.npz"))
@@ -88,14 +91,18 @@ def main():
     p.add_argument("--threads", type=int, default=2)
     p.add_argument("--device", default="auto")
     p.add_argument("--realtime", action="store_true")
+    p.add_argument("--clairvoyant", action="store_true")
     p.add_argument("--power-rewards", type=float, nargs="+")
     p.add_argument("--max-hours", type=float, default=0)
     p.add_argument("--out", default="search_nets.jsonl")
     p.add_argument("--summary", action="store_true")
     a = p.parse_args()
     nets = [os.path.splitext(os.path.basename(c))[0] for c in a.checkpoints]
+    if a.clairvoyant:
+        a.realtime = True
+    a.sims = a.sims or (25 if a.realtime else 100)
     if a.realtime:
-        a.sims, a.horizon, a.device = 25, 10, "cpu"
+        a.device = "cpu"
         a.ghost_model = os.path.join(ROOT, "Trainings/ghost_model_v3.npz")
     if a.power_rewards and len(a.power_rewards) != len(nets):
         p.error("--power-rewards: one value per network")
@@ -124,13 +131,14 @@ def main():
         agents[name] = agent
 
     def play(name, config, firsts):
-        kind = "learned" if config == "search" else None
+        kind = ("exact" if a.clairvoyant else "learned") if config == "search" else None
         player = CppPlayer(agents[name], ghost_model=kind, ghost_model_file=a.ghost_model, sims=a.sims,
                            horizon=a.horizon, lanes=a.threads if a.realtime else 10 * len(firsts),
                            threads=a.threads, device=device, sparse=a.realtime, count_once=a.realtime,
-                           untried="parent" if a.realtime else "zero")
+                           untried="parent" if a.realtime else "zero", clairvoyant=bool(a.clairvoyant and kind))
         reward = agents[name].pacman_envs[0].eat_power_cookie_reward
-        settings = {"model": os.path.splitext(os.path.basename(a.ghost_model))[0] if kind else None,
+        settings = {"model": ("clairvoyant" if a.clairvoyant else
+                              os.path.splitext(os.path.basename(a.ghost_model))[0]) if kind else None,
                     "sims": a.sims if kind else 0, "horizon": a.horizon if kind else 0,
                     "count_once": a.realtime, "untried": "parent" if a.realtime else "zero",
                     "sparse": a.realtime, "power_reward": reward}

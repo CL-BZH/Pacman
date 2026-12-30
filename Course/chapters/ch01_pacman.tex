@@ -328,7 +328,7 @@ stays in place; walls can therefore block it.
 
 Unless stated otherwise, the examples of \cref{ch:pacman} to
 \cref{ch:rlhf} use game \code{v1}. The results on game \code{v2} are those
-of \cref{ch:v2-project} and of the passages, mainly in
+of \cref{ch:v2-project,ch:v2-search,ch:v2-player} and of the passages, mainly in
 \cref{ch:model-based}, that name it.
 
 \section{Plan of the course}
@@ -350,9 +350,10 @@ of \cref{ch:v2-project} and of the passages, mainly in
   \item \textbf{Further topics.} \cref{ch:exploration} returns to
     exploration in large environments, \cref{ch:multiagent} to several
     agents, \cref{ch:rlhf} to learning from human preferences.
-  \item \textbf{A project.} \cref{ch:v2-project} follows game \code{v2}
-    from start to finish: evaluation, diagnosis, rewards, curricula,
-    search, and the lessons of a real RL project.
+  \item \textbf{A project.} The last three chapters follow game \code{v2}
+    from start to finish. \cref{ch:v2-project} measures the agents and finds
+    out why they lose, \cref{ch:v2-search} builds a fair search and makes it a
+    teacher, \cref{ch:v2-player} makes the final player.
 \end{itemize}
 Two appendices support the whole course: \cref{app:tests} explains how to
 decide whether a difference between two agents is real, and

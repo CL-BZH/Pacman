@@ -23,7 +23,9 @@ results quoted were obtained with it.
 | 13. Exploration | Why dithering fails, R-max and bonuses, pseudo-counts, RND, curiosity, Go-Explore, posterior sampling |
 | 14. Multi-agent RL | Markov games, Shapley's theorem, minimax-Q, self-play, CTDE (MADDPG, MAPPO), VDN/QMIX |
 | 15. RL from human feedback | Bradley–Terry reward models, KL-regularised PPO, GRPO, DPO (with derivation), RLAIF |
-| 16. Game v2: an RL project from start to finish | Measuring an agent, looking at its losses, late and death starts, rewards, the search's ceiling, expert iteration, a fair search with a ghost model learnt by watching, the search as teacher inside PPO, the methods |
+| 16. Game v2: measuring and diagnosing an agent | Precision of a win rate, looking at the losses, late starts, rewards, the search's ceiling, expert iteration, the plateau, what all the agents have in common |
+| 17. Game v2: a fair search, as a player and as a teacher | A ghost model learnt by watching, judging a model by its planner, the search as teacher inside PPO, copying without playing |
+| 18. Game v2: the final player | The taught network inside the search, the ghosts' routes, a search in real time, lost games replayed, exits and power cookies, Pacman knowing the dice, what did not work, ten methods |
 | Appendix A. Deciding whether a difference is real | Standard errors, p-values (with proofs), the sign test on the same games, what pairing gains, games needed (power), many comparisons and the Bonferroni correction, game noise against training noise |
 | Appendix B. From an expectation to the code | Monte Carlo estimates, nested Monte Carlo and why one action per state is enough (with proofs), the inner sum computed exactly (the entropy), a control variate (the KL estimate), the three levels of the policy gradient, losses whose gradient is the estimate, the critic's regression on one noisy target, where the future is cut, the teacher's weighted mean, the search's averages |
 

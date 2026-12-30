@@ -9,7 +9,7 @@ by the C++ engine, with as many simulations as this computer can do between two 
     move = search.select_action(env, agent.frame_stacks[0], agent_move)     # as MCTS
 
 The simulations run one at a time: each uses the results of the ones before. (In waves, 25 simulations
-won no more games than 10 one at a time: see README.md, "How many simulations for real time?".) The
+won no more games than 10 one at a time: see LOGBOOK.md, "How many simulations for real time?".) The
 network is evaluated by src/sparse_net.cpp, which skips the zeros and the cells that did not change.
 '''
 import os

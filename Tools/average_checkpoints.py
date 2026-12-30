@@ -6,7 +6,7 @@ Average the weights of several checkpoints of one training (stochastic weight av
 The last checkpoints of a run differ by up to 4 points of games won (on 3000 games), so which one
 is kept is partly luck. Their average (the parameters averaged one by one; other entries taken from
 the last checkpoint) is close to all of them in weight space (the 57M and final checkpoints of the
-v2 runs differ by about 5% of the weights' norm) and plays at least as well as their mean (README,
+v2 runs differ by about 5% of the weights' norm) and plays at least as well as their mean (LOGBOOK,
 "Averaging the last checkpoints"). Use checkpoints of the same run, with the same network.
 '''
 import sys

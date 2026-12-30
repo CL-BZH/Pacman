@@ -1,0 +1,723 @@
+\chapter[Game v2: a fair search]%
+  {Game v2: a fair search, as a player and as a teacher}
+\label{ch:v2-search}
+
+Every way of training of \cref{ch:v2-project} stopped at the same level, and a
+search with the same network inside went beyond it. But this search read the
+ghosts' code. This chapter asks two questions.
+\begin{itemize}
+  \item How strong is a search that knows only what a player can see? The
+    answer depends on its model of the ghosts, which can be learnt by watching
+    games.
+  \item Can the network learn the choices of this search? Imitation alone
+    fails; imitation \emph{while playing} succeeds.
+\end{itemize}
+
+\section{A fair search}
+\label{sec:v2-fair}
+
+The search of \cref{sec:mcts-v2} wins about $80\%$ of the games, but it moves
+the simulated ghosts with the game's own code. This is not fair: a player
+cannot read this code; he can only watch the ghosts.
+
+\medskip
+A fair search needs a model of the ghosts that comes from watching them. The
+simplest is the \code{estimated} model of \cref{sec:ghost-models}, used here in
+the MCTS (option \code{-{}-mcts-ghosts estimated}). In the simulations, each
+ghost chases Pacman along a shortest path with probability
+$p_{\mathrm{chase}}$, flees him with probability $p_{\mathrm{flee}}$ when he
+has power, and moves at random otherwise. The two probabilities are estimated
+for each ghost from its moves since the start of the game
+(\cref{prop:ghost-estimator}).
+Every game starts from no information. Two rules are still taken from the
+game's code in the simulations: when a ghost leaves its house, and the return
+of an eaten ghost to the house. They could be learnt by watching as well;
+they were not.
+
+The model has a generic form, simpler than the real ghosts', which it does
+not reproduce: the real ghost $2$ chases by straight-line distance and can
+be blocked by walls, and the real random moves prefer to keep their
+direction. Only its two parameters per
+ghost are learnt.
+
+Before running this search, a rule was fixed. If it stays near the agent's
+level, a model of the ghosts learnt from many games (a \emph{world model}) is
+not worth building, since the estimated model already knows the form of the
+ghosts' behaviour.
+
+\needspace{12\baselineskip}
+\begin{pacman}{The fair search}{fair-mcts}
+  The run-6 agent (PPO only: the expert agent learnt from the search with
+  the exact model), $100$ simulations one at a time, on the same $60$ games
+  (\code{Tools/mcts\_eval.py}):
+  \begin{center}
+    \begin{tabular}{@{}lc@{}}
+      \toprule
+      Same $60$ games & Won \\
+      \midrule
+      PPO agent alone & $71.7\%$ \\
+      MCTS, estimated ghosts & $66.7\%$ \\
+      MCTS, exact ghosts & $80.0\%$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  The fair search wins $9$ games that the agent loses and loses $12$ that
+  it wins ($p = 0.66$); an earlier test (another agent, $100$ games, with
+  the waves of $16$ simulations) gave $17$ against $14$. The exact search
+  wins $16$ games that the fair search loses and loses $8$ ($p = 0.15$),
+  and against the agent alone $16$ against $11$ ($p = 0.44$). Sixty games
+  are too few to separate these players: the standard error of a paired
+  difference is about $8$ points. The results are consistent with the
+  search's gain coming from knowing the ghosts' rules rather than from
+  looking ahead (the exact search's gain over the agent was significant on
+  the $100$ games of \cref{pac:mcts-ceiling}), but they do not establish it.
+\end{pacman}
+
+\begin{remark}{Lesson: a search is only as good as its model}{}
+  Within one game the estimates rest on few observed moves, and the generic
+  chase differs from the real ghosts' in the close encounters that decide
+  the game. A search trusts its model more than the network does: where the
+  model is wrong, it overrides good moves. Before crediting a search with a
+  gain, measure it with the model a fair player could have.
+\end{remark}
+
+The search stayed at the agent's level: by the rule fixed beforehand, the learnt
+model was set aside.
+
+How wrong is the model? Simulating each move $100$ times with the game's
+code and $100$ times with the estimated model gives, for each ghost, two
+distributions of its next cell, which can be compared with the real move
+(\code{Tools/ghost\_fidelity.py}, $100$ games). For the ghosts within $6$
+cells of Pacman, the mean log-likelihood of the real move is $-0.750$ with
+the true rules, $-0.776$ with the estimated model and $-1.211$ for a uniform
+choice: per move, the model captures about $94\%$ of what can be predicted
+(on another sample, $95\%$: \cref{pac:learned-ghosts}).
+Ghosts $0$ and $1$ are well predicted (total-variation distance $0.07$ and
+$0.09$ between the two distributions), ghost $2$ is not ($0.17$; the model
+is barely better than a uniform choice for it; $39\%$ of what can be
+predicted, in \cref{pac:learned-ghosts}). Small errors per move compound
+over the simulated moves of three ghosts, and may be why the search gained
+nothing (the games cannot tell). A model of the ghosts learnt from many
+games, as MuZero learns its model, would not be limited to a fixed form, and
+would still be fair; but it would have to be very accurate to help.
+
+But the argument behind the rule was wrong. The rule supposed that the
+estimated model has the form of the ghosts' behaviour. The measurement above
+shows that it does not: one of the three ghosts chases by straight-line
+distance. A learnt model would not be limited to a fixed form, so the question
+of a fair planner was still open.
+
+\begin{remark}{Lesson: fix the stopping rule before the experiment}%
+  {lesson-stopping}
+  Deciding beforehand what result would stop a line of work (here: a fair
+  search near the agent's level) lets the result decide, instead of being
+  read to fit a plan. It also tells how precise the measurement must be:
+  enough to tell $70\%$ from $80\%$. If the two players disagree on about
+  a fifth of the games, the power formula of \cref{prop:app-power} gives
+  $n = (2.8 / 0.10)^2 \times 0.2 \approx 160$ games played by both
+  players; the $60$ that one Kaggle session allowed were too few, and
+  the rule was applied on weaker evidence than it asked for. And the rule
+  is only as good
+  as the reasoning behind it: check the assumptions (here, that the
+  estimated model had the right form) by measuring them directly.
+\end{remark}
+
+The measurement itself went wrong once. The search had been made twice as
+fast by running its simulations in waves (\cref{sec:mcts-v2}). The exact
+search of the first, slower implementation had won $64$ of $75$ games; a
+control with the faster code that ran the fair search, the exact model
+again, won $56$ of the same $75$. That difference of about $10$ points
+(not significant by itself: $16$ against $8$ disagreements) came from the
+implementation, not from the ghost model, and comparing the fair search
+with the first implementation would have credited it to the model. The
+question was then asked again, one simulation at a time, on a machine with
+more cores.
+
+\begin{remark}{Lesson: change one thing at a time, and control it}%
+  {lesson-control}
+  Two measurements made with two versions of the code differ by the
+  question \emph{and} by the code. A control (the old question with the new
+  code) separates the two; without it, a difference of about $10$ points
+  between two implementations ($64$ against $56$ of the same $75$ games) was
+  nearly reported as an effect of the ghost model. And decide on the
+  complete set of games: one simulation at a time against waves, $42$
+  against $34$ on the first $50$ games, became $57$ against $52$ once $20$
+  more were played (not significant, $p = 0.44$).
+\end{remark}
+
+\section{A learnt model of the ghosts}
+\label{sec:ghost-world-model}
+
+A fair player may also learn from the games he has watched, as MuZero and
+Dreamer learn their models from experience. \code{ghost\_model.py} gives,
+for each ghost, the probability of each cell it can reach next, from the
+board before and after Pacman's move (he sees the board once per step, and
+knows his own move). Let $C$ be the set of the cells the ghost can reach in
+one move (staying included) and, for each $c \in C$, let $x_c$ be a vector
+of generic features of $c$: staying, keeping or reversing the last
+direction, getting nearer to or farther from Pacman (maze distance, before
+and after his move), the logarithm of the straight-line distance to him,
+landing on his cell. The model is a mixture of $K = 3$ log-linear choices,
+with weight vectors $w_1, \dots, w_K$ and mixture weights
+$\rho_1, \dots, \rho_K \ge 0$, $\sum_k \rho_k = 1$:
+\begin{equation}
+  Q(c) = \sum_{k=1}^{K} \rho_k\,
+  \frac{\exp(w_k \cdot x_c)}{\sum_{c' \in C} \exp(w_k \cdot x_{c'})},
+  \qquad c \in C.
+\end{equation}
+The weights $w_k$ and $\rho_k$ depend on the ghost and on Pacman's power
+before and after the move.
+A mixture can say ``chase with some probability, otherwise wander'', and a
+log-linear choice can weigh distances and directions in any way; the model
+is told neither the weights nor which feature matters for which ghost. It is
+fitted by maximum likelihood on the $722{,}414$ ghost moves of $1000$
+recorded games (\code{Tools/ghost\_model\_train.py}). \Cref{fig:ghost-model}
+shows it on one move of ghost~$2$, the ghost the estimated model could not
+predict.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.92\textwidth]{../Media/v2_ghost_model.png}
+  \caption{One move of a game played by the agent (left; the blue square is
+    the zoomed region). Right: the cells ghost~$2$ can reach (blue outlines,
+    staying included), each with the probability of going there (that of
+    staying is written to the right of the ghost) under the
+    true rules (top, from $3000$ simulations of the game's code) and under
+    the learnt model $Q$ (bottom).}
+  \label{fig:ghost-model}
+\end{figure}
+
+Let $P$ be the law of the next cell under the true rules, with
+probabilities $p(c)$, and $q(c) = Q(c)$ those of the model. Per move, the
+gap in log-likelihood between the true rules and the model, averaged over
+the real moves, estimates the divergence
+$\E_{X \sim P}[\ln p(X) - \ln q(X)] = \mathrm{KL}(P \,\|\, Q)$
+(\cref{def:kl}) of the next-cell laws, averaged over the boards met in real
+games. (In \code{Tools/ghost\_fidelity.py}, $p$ and $q$ are themselves
+frequencies over $100$ simulations, with one added to each count to avoid
+the logarithm of $0$: the values below are approximate.) A search uses the
+model over many moves, and the divergences add up.
+
+\begin{proposition}{Divergences add up along a trajectory}{kl-chain}
+  Let a trajectory $X_1, \dots, X_T$ be generated step by step, each $X_t$
+  drawn from $P(\cdot \mid h_{t-1})$ given the history
+  $h_{t-1} = (X_1, \dots, X_{t-1})$, let $Q$ be another such process, and
+  let $P_{1:T}$, $Q_{1:T}$ be the laws of $(X_1, \dots, X_T)$ under each.
+  Then the divergence between the laws of the whole trajectory is
+  \begin{equation}
+    \mathrm{KL}(P_{1:T} \,\|\, Q_{1:T}) = \sum_{t=1}^{T}
+    \E_{h_{t-1} \sim P}\bigl[\mathrm{KL}\bigl(P(\cdot \mid h_{t-1})
+    \,\|\, Q(\cdot \mid h_{t-1})\bigr)\bigr].
+  \end{equation}
+  A step whose conditional law is the same under $P$ and $Q$ for every
+  history (a move of the agent, chosen by the same policy in both)
+  contributes zero.
+\end{proposition}
+
+\begin{proof}
+  The probability of a trajectory is the product of the probabilities of
+  its steps, $P_{1:T}(x_{1:T}) = \prod_t p(x_t \mid h_{t-1})$, and likewise
+  for $Q$, so the logarithm of the ratio of the two laws is the sum
+  $\sum_t \ln[p(X_t \mid h_{t-1}) / q(X_t \mid h_{t-1})]$. By the
+  definition of the KL divergence, $\mathrm{KL}(P_{1:T} \,\|\, Q_{1:T})$
+  is the mean of this sum under $P$, that is the sum of the means of its
+  terms. For the term $t$, condition on the history $h_{t-1}$ (tower
+  property): given $h_{t-1}$, $X_t$ is drawn from $p(\cdot \mid h_{t-1})$,
+  and the mean of $\ln[p(X_t \mid h_{t-1}) / q(X_t \mid h_{t-1})]$ is
+  $\mathrm{KL}(P(\cdot \mid h_{t-1}) \,\|\, Q(\cdot \mid h_{t-1}))$; then
+  average over $h_{t-1}$. A step whose law is the same
+  in $P$ and $Q$ (a move of the agent) has a zero divergence. This is the
+  chain rule of the KL divergence, applied $T - 1$ times (see, e.g.,
+  Murphy, \emph{Probabilistic Machine Learning: Advanced Topics},
+  Section~5.1.2.5).
+\end{proof}
+
+\begin{pacman}{The learnt ghost model}{learned-ghosts}
+  Fidelity (\code{Tools/ghost\_fidelity.py}, $10$ games, ghost moves made
+  while Pacman has no power): the share of the
+  predictable log-likelihood, from a uniform choice ($0\%$) to the true
+  rules ($100\%$), that each model captures:
+  \begin{center}
+    \begin{tabular}{@{}lcc@{}}
+      \toprule
+      Ghosts & Estimated model & Learnt model \\
+      \midrule
+      all & $90\%$ & $97\%$ \\
+      within $6$ cells of Pacman$^*$ & $95\%$ & $98\%$ \\
+      ghost $2$, within $6$ cells & $39\%$ & $97\%$ \\
+      \bottomrule
+    \end{tabular}
+
+    \smallskip
+    {\footnotesize $^*$ Manhattan distance.}
+  \end{center}
+  The run-6 agent, $100$ simulations one at a time, on the same $310$ games:
+  \begin{center}
+    \begin{tabular}{@{}lc@{}}
+      \toprule
+      Same $310$ games & Won \\
+      \midrule
+      PPO agent alone & $68.1\%$ \\
+      MCTS, learnt ghosts (fair) & $72.9\%$ \\
+      MCTS, exact ghosts & $78.4\%$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  The exact search wins $77$ games that the agent loses and loses $45$
+  ($p = 0.005$); the fair search with the learnt model $75$ against $60$
+  ($p = 0.23$), and the exact search against it $66$ against $49$
+  ($p = 0.14$). The fair search gains less than the exact one, but is
+  significantly different from neither: the games cannot tell whether the
+  model costs half of the gain or nothing. On $2000$ other games, the same
+  fair search added $9.3$ points to this agent, a clear gain ($p = 1.5
+  \times 10^{-10}$, \cref{pac:search-nets}).
+\end{pacman}
+
+Per move near Pacman, the learnt model is $0.010$ nat from the true rules
+($0.022$ for the estimated model); a \emph{nat} is the unit of a KL
+divergence computed with the natural logarithm. A simulation (the walk
+down the tree,
+then $10$ moves of the agent) holds some $30$ ghost moves: by
+\cref{prop:kl-chain}, about $0.3$ nat between the simulated futures and the
+real ones, if the simulated boards resemble the real ones. That is not small
+(Pinsker's inequality, $D_{TV} \le \sqrt{\mathrm{KL}/2}$, only bounds the
+total variation between the simulated and the real futures by $\sqrt{0.3 /
+2} = \sqrt{0.15} \approx 0.39$: the probability of any set of futures may
+differ by up to $0.39$); only the search's decisions can say whether it
+matters. Does it change them? The search is itself random: two searches
+with different random numbers do not always choose the same move. The
+model's effect must be compared with that noise.
+
+\begin{pacman}{The planner's decisions}{planner-agreement}
+  On $990$ positions where the search is used ($5$ drawn in each of $198$
+  games played by the agent alone, \code{Tools/planner\_agreement.py}), the
+  exact search is run twice with different random numbers, and the search
+  with the learnt model with the second ones. Share of the positions where
+  each chooses the move of the first exact search:
+  \begin{center}
+    \begin{tabular}{@{}lccc@{}}
+      \toprule
+      & all & the first exact & it keeps \\
+      & & search overrides & the agent's move \\
+      & & the agent ($89$) & ($901$) \\
+      \midrule
+      exact search again & $94.1\%$ & $64.0\%$ & $97.1\%$ \\
+      learnt model & $93.3\%$ & $67.4\%$ & $95.9\%$ \\
+      agent alone & $91.0\%$ & $0\%$ & $100\%$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  The learnt model (\cref{fig:planner-agreement}, left) agrees about as
+  often as a second exact search ($24$
+  positions where only it agrees, $32$ where only the second exact search
+  does, $p = 0.35$, \cref{prop:sign-test}): its agreement is within about
+  $2$ points of a second exact search's ($95\%$ interval $-2.3$ to $+0.7$
+  points). For the search's decisions at $100$ simulations, no cost of the
+  model can be detected; the divergence of the simulated futures matters
+  less than the search's own random numbers, with which two exact searches
+  disagree on a third of the positions where the first overrides the agent.
+\end{pacman}
+
+\begin{figure}[!b]
+  \centering
+  \includegraphics[width=0.9\textwidth]{../Media/v2_planner_agreement.png}
+  \caption{Left: on the $990$ positions of \cref{pac:planner-agreement},
+    how often a second exact search (blue) and the search with the learnt
+    model (orange) choose the move of the first exact search, with $95\%$
+    intervals. Right: two exact searches on the $89$ positions where the
+    first overrides the agent, with $100$ and with $400$ simulations.}
+  \label{fig:planner-agreement}
+\end{figure}
+
+The $5.5$ points between the two searches in won games are consistent with
+chance, and the decisions point the same way; the fair search's gain over
+the agent probably lies between the two measured gains.
+
+More simulations do not remove that noise. With $400$ simulations instead of
+$100$ (on $302$ of the positions: the $89$ overrides and $213$ of the
+others, reweighted), the exact search overrides the agent more often
+($12\%$ of the positions instead of $9\%$). On the $89$ positions where it
+overrides with $100$ simulations, two searches with $400$ choose the same
+move in $77.5\%$ of them, against $64.0\%$ with $100$ ($17$ positions
+against $5$, $p = 0.02$). Overall they do not agree more ($92.9\%$ against
+$95.1\%$ on these positions, a difference within the noise): many positions
+are close calls (where two exact searches disagree, the second move
+received a median $75\%$ of the visits of the first, against $3\%$ where
+they agree), decided by the random simulations however many there are;
+they probably matter little. With $400$ simulations, the learnt model
+agrees a little less often than a second exact search ($10$ positions
+against $21$, $p = 0.07$, less after reweighting): a hint that its errors
+may show once the search is less noisy, not an established difference.
+
+Agreement counts a close call as a full disagreement. The value lost is a
+sharper measure. On the $158$ positions where these searches do not all
+choose the same cell, a long exact search ($1000$ simulations) estimates the
+mean return of each move, and the \emph{regret} of a choice is the return
+lost against the best of them (in game reward units: a lost game costs
+$-35$ and misses the $+30$ of a win); elsewhere every search has the same
+regret. On the same positions, the agent's choices lose $1.21$ more than the
+exact search's ($95\%$ interval $0.67$ to $1.94$, Wilcoxon $p < 0.001$;
+the Wilcoxon signed-rank test compares paired differences through their
+ranks, without assuming a normal law):
+the search's gain is clear. The learnt model's choices lose $0.14$ more
+($-0.14$ to $+0.43$, $p = 0.51$): at most about a third of the search's
+gain, as far as these positions can tell. With $400$ simulations, the
+exact search does not choose measurably better moves ($-0.09$, $-0.27$ to
+$+0.09$), and the learnt model's choices are no worse than the exact
+search's ($-0.34$, $-0.84$ to $+0.10$): the hint of the agreement counts
+was close calls.
+
+\begin{remark}{Lesson: judge a model by its planner}{}
+  The one-step likelihood cannot say whether a model's errors matter, and
+  won games need hundreds of games to say it. Comparing the planner's
+  decisions with the model and with the true rules, against the agreement
+  of the planner with itself, gives a much sharper answer on a thousand
+  positions. A first
+  version of this section explained the $5.5$-point gap by the model's
+  errors: a difference that the test does not establish should not be
+  explained.
+\end{remark}
+
+So a fair search can come close to the search that reads the code. The rule
+fixed beforehand would have stopped the work one step too early.
+
+\section{Where does the gain come from?}
+
+Does the search save Pacman at the last moment, or does it keep him out of
+trouble earlier? We can look at his last moves.
+
+\begin{pacman}{Were the agent's losses already lost?}{ceiling}
+  The agent played alone until it had lost $30$ games; in each, the
+  position $8$ moves before Pacman was caught was kept, and each player
+  played on from it $4$ times, with other random numbers for the ghosts
+  (the same for every player). Pacman counted as saved if he survived $25$
+  more moves or won (\code{Tools/ceiling.py}, \cref{fig:v2-ceiling}). The
+  agent alone saved $91$ of
+  the $120$ playouts, the agent with the search ($100$ simulations, horizon
+  $10$) $93$: the search changed the outcome of $6$ playouts only ($4$
+  saved, $2$ lost, $p = 0.69$). A much stronger search ($400$ simulations,
+  horizon $30$), given the $27$ playouts the first one lost, saved $5$ of
+  them; Pacman was mostly caught at the same move. The positions were not
+  lost yet (with other draws of the ghosts' moves, Pacman survives three
+  times out of four), but once he is $8$ moves from such a death, searching
+  hardly helps. One reading, not tested, is that the search's gain in whole
+  games comes from earlier decisions, which keep Pacman out of these risky
+  situations. A stronger search would add little
+  here, an indication only ($30$ positions; the stronger search was run only
+  where the first one lost).
+\end{pacman}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.95\textwidth]{../Media/v2_ceiling.png}
+  \caption{Left: share of the $120$ playouts (from $30$ positions, $8$ moves
+    before the agent was caught) in which Pacman survives $25$ more moves,
+    for the agent alone and for the agent with the search, with $95\%$
+    intervals. Right: the $27$ playouts lost with the search, played again
+    with a much stronger search: $5$ saved (blue), $22$ lost (grey).}
+  \label{fig:v2-ceiling}
+\end{figure}
+
+\section{The search as teacher, inside PPO}
+\label{sec:v2-teacher-ppo}
+
+The fair search is also a teacher that a player may use. In
+\cref{ch:v2-project}, expert iteration gained little: it replaces the PPO
+training by imitation. The other way,
+as the KL penalty of RLHF keeps a policy close to a reference model
+(\cref{eq:rlhf-objective}), keeps PPO on the game's rewards and adds a term
+that pulls the policy towards the search's choices. The teacher is the fair
+search: the MCTS with the learnt ghost model
+(\cref{sec:ghost-world-model}), $100$ simulations, horizon $10$. Run~6
+played $400$ games alone (\code{Tools/teacher\_data.py}), and at a quarter
+of the positions where the
+search would be used (a ghost near, and more than one move possible), the
+search's visit distribution over the moves (the fraction of its
+simulations that started with each move) was kept:
+$20\,404$ positions of $399$ games, on
+$1663$ of which ($8.2\%$) the search's most visited move differs from the
+agent's. Write $s_i$ for such a position, $\boldsymbol{\pi}_i$ for the
+search's visit distribution on it, $\mathbf{p}_\theta(s_i)$ for the
+policy's distribution over the moves, and $w_i$ for a weight, $5$ where the
+search overrides the agent and $1$ elsewhere. To the PPO loss of each
+minibatch ($L^{\mathrm{CLIP}}$ with the value and entropy terms,
+\cref{eq:ppo-clip}) the training adds, for a set $B$ of $256$ teacher
+positions drawn at random,
+\begin{equation}
+  \label{eq:teacher-loss}
+  c\, \frac{\sum_{i \in B} w_i\, H\big(\boldsymbol{\pi}_i,
+  \mathbf{p}_\theta(s_i)\big)}{\sum_{i \in B} w_i},
+  \qquad
+  H(\boldsymbol{\pi}, \mathbf{p}) = -\sum_a \pi(a) \log p(a)
+  = H(\boldsymbol{\pi}) + \mathrm{KL}(\boldsymbol{\pi} \,\|\, \mathbf{p}),
+\end{equation}
+with $c = 1$. The entropy $H(\boldsymbol{\pi})$ of a target does not
+depend on $\theta$, so the term pulls the policy towards the search's
+distribution by the KL divergence, as the cross-entropy of expert
+iteration does; here it is added to PPO's loss instead of replacing it.
+
+\begin{pacman}{The search as teacher inside PPO}{teacher-ppo}
+  Run~17 continues run~6 ($100$M steps) for $15$M steps with the term
+  \eqref{eq:teacher-loss}, at run~6's final learning rate ($2.5 \times
+  10^{-5}$). Run~18 is the control: the same continuation without the term.
+  On the same $3000$ games:
+  \begin{center}
+    \begin{tabular}{@{}lc@{}}
+      \toprule
+      Same $3000$ games & Won \\
+      \midrule
+      run~6 ($100$M steps) & $64.9\%$ \\
+      run~18: $+15$M steps, no teacher & $64.9\%$ \\
+      run~17: $+15$M steps with the teacher, at $13$M, $14$M, $15$M
+        & $68.2\%$, $68.0\%$, $69.1\%$ \\
+      the expert iteration agent (\cref{pac:expert-v2}) & $67.2\%$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  Run~17's final network wins $707$ games that run~6 loses and loses $583$
+  that it wins ($p = 0.0006$, \cref{prop:sign-test}), and $732$ against
+  $607$ with run~18 ($p = 0.0007$); its $13$M and $14$M checkpoints are
+  also above run~6 ($p = 0.008$ and $0.013$). Without the teacher, the
+  $15$M steps changed nothing ($687$ against $688$). Against the expert
+  iteration agent, $682$ against $625$ ($p = 0.12$): not significant.
+\end{pacman}
+
+The control isolates the teacher: the same continuation without it gained
+nothing (\cref{rem:lesson-control}), so the $3$ to $4$ points come from
+the search's choices. Run~17 is also above the best checkpoint of all the
+runs without a teacher, chosen after the fact (run~13 at $59$M, $66.0\%$:
+$711$ against $619$, $p = 0.013$), and above the plateau of
+\cref{fig:v2-plateau}. Whether it is better than the expert iteration agent
+this measure cannot say; the two did not start from the same agent (run~5
+for expert iteration) nor learn from the same teacher (the search with the
+ghosts' rules for expert iteration, the fair one here).
+
+On the teacher's positions, the weighted KL divergence from the search's
+distribution to the policy fell from $0.34$ nat (run~6) to $0.010$. The
+policy's most likely move is the search's most visited one on $98.8\%$ of
+the positions ($91.1\%$ for run~6) and on $93\%$ of those where the search
+overrides the agent ($1.6\%$ for run~6), against about $65\%$ of its
+teacher's corrections for expert iteration. The network learnt the
+$20\,404$ positions almost by heart, drawn again and again for $15$M steps;
+the gain on new games shows that part of what it learnt carried over to
+other positions. Another coefficient $c$ and a second run were not tried;
+the next step is to iterate.
+
+The training curve pointed the other way. In training, where the moves are
+sampled, run~17 won $49.5\%$ of the games started from the beginning,
+against $57.1\%$ for run~18 (about $48\,000$ games each), and ate fewer
+ghosts ($1.6$ against $2.0$ per game); the evaluation always plays the most
+likely move. Why the sampled play got worse while the
+greedy play got better was not tested; the curve alone would have rejected
+the network that scored highest on its own (\cref{rem:lesson-curve}).
+
+As expert iteration does, the loop can be repeated: run~17 plays new games,
+the search labels them, and the training continues with the new targets.
+To see what carries over, part of the new games is kept out of the
+training. On a held-out position $s_i$, the \emph{agreement} is the event
+that the policy's most likely move is the search's most visited one,
+$\arg\max_a p_\theta(a \mid s_i) = \arg\max_a \pi_i(a)$; the held-out
+KL is the weighted mean of \eqref{eq:teacher-loss} without its constant
+$H(\boldsymbol{\pi}_i)$. (The code compares the numbers of the moves. In a few
+positions two moves lead to the same cell, staying and walking into a wall;
+they then count as different, so the agreement is very slightly
+underestimated.)
+
+\begin{pacman}{A second round of the teacher}{teacher-round2}
+  Run~17 played $400$ new games; the search labelled $19\,495$ positions of
+  $399$ of them, $1260$ ($6.5\%$) where its most visited move differs from
+  run~17's. Run~19 continues run~17 for $15$M steps with the targets of both
+  rounds, $40$ of the new games ($1991$ positions, $149$ overrides) held
+  out. On the same $3000$ games:
+  \begin{center}
+    \begin{tabular}{@{}lcccc@{}}
+      \toprule
+      Same $3000$ games & $13$M & $14$M & $15$M & mean \\
+      \midrule
+      run~17 (first round) & $68.2\%$ & $68.0\%$ & $69.1\%$ & $68.4\%$ \\
+      run~19 (second round) & $69.6\%$ & $67.8\%$ & $67.7\%$ & $68.4\%$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  Final networks: $588$ games won only by run~19, $629$ only by run~17
+  ($p = 0.25$). On the held-out positions:
+  \begin{center}
+    \begin{tabular}{@{}lccc@{}}
+      \toprule
+      Network & KL (nat) & agreement & on the overrides \\
+      \midrule
+      run~6 & $0.41$ & $87.3\%$ & $23.5\%$ \\
+      run~17 (first round) & $0.16$ & $92.8\%$ & $4.0\%$ \\
+      run~19 (second round) & $0.15$ & $92.3\%$ & $28.9\%$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  On the second round's positions it trained on, run~19 reaches a KL of
+  $0.012$ nat and an agreement of $98.5\%$ ($89.8\%$ on the overrides).
+\end{pacman}
+
+The second round gained nothing: the means of the last three checkpoints
+are equal, and the final networks differ within the noise. The held-out
+positions say why. The first round carried over: on positions new to both,
+run~17 is much closer to the search than run~6 (KL $0.16$ against
+$0.41$). The second round did not: on the unseen positions the KL and the
+agreement stay where run~17 left them, and run~19 reproduces $29\%$ of the
+search's corrections there, against $90\%$ on the positions it trained on,
+which it learnt by heart. (Run~17 agrees with the search on $4\%$ of the
+overrides, positions where by definition it chose another move: only $6$
+positions, probably near-ties that go the other way when the stored state,
+rounded to $16$ bits, is evaluated again; this was not checked.) A likely
+reason, not tested: what generalises from these targets was learnt in the
+first round, and the corrections that remain are particular to their
+positions; part of them is also the noise of a $100$-simulation search,
+whose overrides a second search repeats only about two times in three
+(\cref{pac:planner-agreement}).
+
+The teacher can be made stronger without giving it the ghosts' rules: more
+simulations make its advice less noisy, and labelling every position where
+the search would be used, from more games, gives the network more positions
+to learn from. The C++ engine of the second course (\emph{Pacman in C++})
+makes both affordable: on a GPU, a search of $400$ simulations takes about
+$0.12$ s there, against several seconds in Python.
+
+\begin{pacman}{A stronger teacher}{teacher-round3}
+  Run~6 played new games, and the fair search, with $400$ simulations,
+  labelled every position where it would be used: $165\,166$ positions of
+  $885$ games, collected in $4.8$ hours on a Kaggle GPU ($757$ games
+  finished, the others stopped by the deadline and kept as far as they
+  went), eight times the first round's. On $18\,782$ of them ($11.4\%$,
+  against $8.2\%$ in the first round) the search's most visited move
+  differs from run~6's. Run~20 continues run~6 for $15$M steps with these
+  targets, run~17's settings otherwise, $88$ of the games ($16\,531$
+  positions) held out. On the same $3000$ games:
+  \begin{center}
+    \begin{tabular}{@{}lcccc@{}}
+      \toprule
+      Same $3000$ games & $13$M & $14$M & $15$M & mean \\
+      \midrule
+      run~17 ($100$ simulations) & $68.2\%$ & $68.0\%$ & $69.1\%$ & $68.4\%$ \\
+      run~20 ($400$ simulations) & $69.3\%$ & $69.3\%$ & $70.3\%$ & $69.6\%$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  Final networks: $632$ games won only by run~20, $595$ only by run~17
+  ($p = 0.30$); against the expert iteration agent, $679$ and $585$
+  ($p = 0.009$). On the held-out positions, the overrides being those where
+  the search differs from run~6, which played these games:
+  \begin{center}
+    \begin{tabular}{@{}lccc@{}}
+      \toprule
+      Network & KL (nat) & agreement & on the overrides \\
+      \midrule
+      run~6 & $0.49$ & $88.3\%$ & $0.1\%$ \\
+      run~17 (first round) & $0.29$ & $90.5\%$ & $40.4\%$ \\
+      run~20 & $0.19$ & $91.6\%$ & $52.6\%$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  On $20\,000$ of the positions it trained on, run~20 reaches a KL of
+  $0.039$ nat and an agreement of $97.5\%$ ($90.4\%$ on the overrides).
+\end{pacman}
+
+More of this teacher carried over: on positions it never trained on, run~20
+makes $53\%$ of the search's corrections, where run~17, taught by the
+weaker search, makes $40\%$, and the KL falls from $0.29$ to $0.19$ nat.
+The gap with the trained positions ($90\%$ of the corrections) is still
+large: part of the targets was learnt by heart. The closer imitation did
+not show as a clearly larger gain: run~20's final network, at $70.3\%$, is
+the best agent alone measured, but the difference with run~17 is within the
+noise ($p = 0.30$), and the means of the last three checkpoints differ by
+$1.2$ points, less than the spread between two identical runs, whose final
+networks ended $4.4$ points apart (\cref{pac:two-runs}). Unlike run~17,
+it is clearly above the expert iteration agent. A likely reading, not
+tested: the agent alone is now close to its teacher's own level (the
+fair search with $100$ simulations, on top of run~6, won $73\%$ of $310$
+games), and the corrections it does not carry over are particular to their
+positions.
+
+\paragraph{Copying the search is not enough.} In run~20 the network does
+two things at once: it plays, and learns from its rewards by PPO, and it
+copies the search's choices. PPO alone gained nothing (run~18,
+\cref{pac:teacher-ppo}). What does copying alone bring?
+
+\begin{pacman}{The teacher without the game}{teacher-offline}
+  A copy of run~6, the \emph{copying network}, learns from the targets of
+  \cref{pac:teacher-round3} without playing any game
+  (\code{Tools/teacher\_offline.py}). Its loss has two terms: the
+  weighted cross-entropy \eqref{eq:teacher-loss} on the search's positions,
+  and, on positions with no ghost near, where the search is not used, the
+  cross-entropy with run~6's own policy, which keeps the rest of the play
+  as it was. The training goes three times through the positions and takes
+  half an hour on one CPU core. On the same $16\,531$ held-out positions as
+  for run~20:
+  \begin{center}
+    \begin{tabular}{@{}lccc@{}}
+      \toprule
+      Network & KL (nat) & agreement & on the overrides \\
+      \midrule
+      run~6 & $0.49$ & $88.3\%$ & $0.1\%$ \\
+      the copying network & $0.21$ & $92.4\%$ & $54.0\%$ \\
+      run~20 (copies and plays) & $0.19$ & $91.6\%$ & $52.6\%$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  By these three measures the copying network and run~20 imitate the search
+  about equally well. On $3000$ new games, the same for the three networks,
+  run~6 won $64.6\%$, the copying network $65.0\%$ and run~20 $70.4\%$. The
+  copying network wins $672$ games that run~6 loses and loses $659$ that run~6
+  wins ($p = 0.74$); against run~20, $555$ and $715$
+  ($p = 8 \times 10^{-6}$).
+\end{pacman}
+
+Neither ingredient shows a gain alone, and the two together gain $5.8$
+points ($3.4$ to $8.2$, \cref{fig:v2-copying}).
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=0.95\textwidth]{../Media/v2_copying.png}
+  \caption{Left: the share of the search's corrections made on the held-out
+    positions. Right: the points gained over run~6, with their $95\%$
+    intervals (for run~18, on another set of $3000$ games).}
+  \label{fig:v2-copying}
+\end{figure}
+
+Why does copying alone not win more games? Two possible reasons, neither
+tested:
+\begin{itemize}
+  \item \emph{The positions.} The targets come from games played by run~6.
+    Once the copying network plays differently, it reaches positions that
+    run~6 did not, for which it has no target: this is the drift of
+    behaviour cloning (\cref{thm:bc}, \cref{fig:bc-drift}). Run~20 also
+    trains on the positions of its own games.
+  \item \emph{The moves that follow.} A correction can be the first step
+    of an escape. Suppose that the search turns left because the corridor
+    on the left leads out in four moves; a network that copies the turn and
+    then hesitates is caught in the corridor. The agreement counts the turn
+    as a success. PPO is paid for the whole escape: when the copied turn
+    ends badly, its rewards say so.
+\end{itemize}
+One reservation: this is one copying network, trained once, and two
+identical runs of PPO have already ended $4.4$ points apart
+(\cref{pac:two-runs}).
+
+\begin{remark}{Lesson: agreement is not strength}{lesson-agreement}
+  The share of the teacher's moves that a network reproduces says how well
+  it imitates, not how well it plays. Two networks that agree with the
+  search equally often can differ by $5$ points in games won. The agreement
+  is cheap to measure and tells whether something was learnt; only games
+  tell what it is worth.
+\end{remark}
+
+\section{Summary}
+
+\begin{itemize}
+  \item A search is fair when its model of the ghosts comes from watching
+    them. Estimated within one game, the model gave no gain on $60$ games;
+    learnt from $1000$ games, it gave the network $9.3$ points on $2000$ games.
+  \item A model is judged by the decisions of the planner that uses it, against
+    the planner's own noise.
+  \item Neither PPO alone nor imitation alone took the network above the
+    plateau. The two together did: $4$ points over the same training without
+    the teacher (run~17), and $69$ to $70\%$ of the games with a stronger
+    teacher (run~20). A second round of teaching gained nothing.
+\end{itemize}

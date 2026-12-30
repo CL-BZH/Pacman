@@ -21,7 +21,7 @@ import pathlib
 from pathlib import Path
 
 
-# Game "v1": the original game (all the results of the README before the section "Game v2" were
+# Game "v1": the original game (all the results of "Game v1" in LOGBOOK.md were
 # obtained on it, and the agents in Trainings/ were trained on it).
 pacman_conf_v1 = PacmanConf(playground = pacman_map3,
                             ghost_aggressiveness_levels = [0.74, 0.64], #, 0.52, 0.42],

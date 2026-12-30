@@ -1,6 +1,6 @@
 '''
-Figures of the course and the README for game v2, made from the repository's data (and, for the
-summary charts, from the evaluation results reported in the README, copied below).
+Figures of the course, the README and the logbook for game v2, made from the repository's data (and, for the
+summary charts, from the evaluation results reported in the logbook, copied below).
 
     python3 Tools/course_figures.py danger      Media/v2_danger_map.png
     python3 Tools/course_figures.py planes      Media/v2_distance_planes.png
@@ -248,7 +248,7 @@ def ghostmodel(out, K=3000):
 
 # ---------------------------------------------------------------------------------------------
 def agreement(out):
-    '''Results of Tools/planner_agreement.py (README, "A ghost model learned from watched games").'''
+    '''Results of Tools/planner_agreement.py (LOGBOOK, "A ghost model learned from watched games").'''
     from scipy.stats import binomtest
     # (agreeing positions, positions) with the first exact search, 100 simulations
     groups = ["all positions\n(990)", "the first exact search\noverrides the agent (89)",
@@ -288,7 +288,7 @@ def agreement(out):
 
 
 def plateau(out):
-    '''The last four checkpoints of runs 9 to 15 on the same 3000 games (README tables), and the
+    '''The last four checkpoints of runs 9 to 15 on the same 3000 games (LOGBOOK tables), and the
     fine-tuning of run 6 with the search as teacher (run 17) and without it (run 18), the
     second round of the teacher (run 19, run 17 + 15M steps) and the stronger teacher (run 20,
     run 6 + 15M steps).'''
@@ -299,8 +299,8 @@ def plateau(out):
             ("run 13\nshaping ×3", [62.7, 61.8, 66.0, 63.7]),
             ("run 14\ndeeper net", [52.8, None, None, 55.1]),
             ("run 15\ndistances", [61.1, 62.3, 62.6, 61.0])]
-    swa = {3: 63.9, 4: 64.3, 6: 63.5}   # runs 12, 13, 15 (README, "Averaging the last checkpoints")
-    # Run 6 fine-tuned for 15M steps (README, "The search as teacher inside PPO"): 13M, 14M, 15M
+    swa = {3: 63.9, 4: 64.3, 6: 63.5}   # runs 12, 13, 15 (LOGBOOK, "Averaging the last checkpoints")
+    # Run 6 fine-tuned for 15M steps (LOGBOOK, "The search as teacher inside PPO"): 13M, 14M, 15M
     tuned = [("run 18\nno teacher", [64.9]), ("run 17\nsearch as\nteacher", [68.2, 68.0, 69.1]),
              ("run 19\nsecond\nround", [69.6, 67.8, 67.7]),   # run 17 + 15M steps, new targets
              ("run 20\nstronger\nteacher", [69.3, 69.3, 70.3])]   # run 6 + 15M, 400 simulations
@@ -340,7 +340,7 @@ def plateau(out):
 
 
 def ceiling(out):
-    '''Results of Tools/ceiling.py (README, "Were the agent's losses already lost?").'''
+    '''Results of Tools/ceiling.py (LOGBOOK, "Were the agent's losses already lost?").'''
     from scipy.stats import binomtest
     fig, (ax0, ax1) = plt.subplots(1, 2, figsize=(8.6, 3.0), gridspec_kw={"width_ratios": [1.3, 1]})
     names = ["agent alone", "agent with the search\n(100 simulations, horizon 10)"]
@@ -373,7 +373,7 @@ def ceiling(out):
 
 
 def signtest(out):
-    '''The sign test on two comparisons of the README: the law of the number of games won only by
+    '''The sign test on two comparisons of the logbook: the law of the number of games won only by
     the first player when the two are equally strong, Bin(m, 1/2), with the observed split and the
     two tails that make the p-value (course, appendix A).'''
     from scipy.stats import binom
@@ -764,6 +764,52 @@ def attempts(out):
     print("saved", out)
 
 
+def knowledge(out):
+    '''Games won by run 20 according to what its search knows of the ghosts (95% Wilson intervals): no search,
+    a model learnt by watching (the final player), the rules (100 simulations), the coming random draws.'''
+    import glob
+    folder = os.path.join(REPO, "Trainings/A2C/PPO_v2")
+    net = "pacman_a2c_teacher_r3"
+    alone, final, rules, dice = {}, {}, {}, {}
+    for path in sorted(glob.glob(os.path.join(folder, "search_*.jsonl"))):
+        for line in open(path):
+            r = json.loads(line)
+            if r.get("net") != net or "won" not in r or "config" not in r:
+                continue
+            if r["config"] == "agent":
+                if r.get("sparse") or "cpu" in path:
+                    alone[r["seed"]] = r["won"]
+            elif r.get("model") == "clairvoyant":
+                dice[r["seed"]] = r["won"]
+            elif r.get("model") == "exact":
+                rules[r["seed"]] = r["won"]
+            elif (r.get("model") == "ghost_model_v3" and r.get("sims") == 25 and r.get("count_once")
+                  and r.get("untried") == "parent" and r.get("batch_size", 1) == 1
+                  and not (r.get("penalty") or r.get("judge") or r.get("exits"))):
+                final[r["seed"]] = r["won"]
+    both = set(alone) & set(final)
+    rows = [("no search", [alone[s] for s in both]), ("a model learnt by watching\n(the final player)",
+            [final[s] for s in both]), ("the ghosts' rules", list(rules.values())),
+            ("the coming dice", list(dice.values()))]
+    fig, ax = plt.subplots(figsize=(6.4, 2.3))
+    for k, (label, won) in enumerate(rows):
+        n, w, z = len(won), np.mean(won), 1.96
+        mid, half = (w + z * z / 2 / n) / (1 + z * z / n), z * (w * (1 - w) / n + z * z / 4 / n / n) ** 0.5 / (1 + z * z / n)
+        print(f"  {label!r}: {sum(won)}/{n} = {100 * w:.1f}% ({100 * (mid - half):.1f} to {100 * (mid + half):.1f})")
+        color = "#e45756" if k == 3 else "#4c78a8"
+        ax.plot([100 * (mid - half), 100 * (mid + half)], [k, k], color=color, lw=2)
+        ax.plot(100 * w, k, "s" if k == 3 else "o", ms=7, color=color)
+        ax.text(100 * w, k - 0.27, f"{100 * w:.1f}%", ha="center", va="bottom", fontsize=9, color=INK)
+    ax.set_yticks(range(len(rows)), [r[0] for r in rows])
+    ax.set_ylim(len(rows) - 0.5, -0.8)
+    ax.set_xlim(60, 101)
+    ax.set_xlabel("games won (%)")
+    ax.tick_params(axis="y", length=0, labelcolor=INK)
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.savefig(out, dpi=200, bbox_inches="tight", pad_inches=0.03)
+    print("saved", out)
+
+
 def posterior(out):
     """The posterior of a ghost's chase probability p (course, chapter 11,
     Proposition "Estimating a ghost's chase probability") after 0, 5, 20 and
@@ -808,6 +854,7 @@ FIGURES = {"danger": ("v2_danger_map.png", danger), "planes": ("v2_distance_plan
            "exits": ("v2_exits.png", exits),
            "power_habit": ("v2_power_habit.png", power_habit),
            "attempts": ("v2_attempts.png", attempts),
+           "knowledge": ("v2_knowledge.png", knowledge),
            "ceiling": ("v2_ceiling.png", ceiling), "signtest": ("stats_sign_test.png", signtest),
            "power": ("stats_power.png", power), "nested": ("stats_nested.png", nested),
            "posterior": ("ghost_posterior.png", posterior)}
