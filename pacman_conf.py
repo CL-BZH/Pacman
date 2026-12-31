@@ -44,6 +44,9 @@ class PacmanConf:
     ghost_house_exit_prob: float = 0.1  # When Pacman has no power, a ghost in the house leaves it
                                         # with this probability at each move (memoryless: the time
                                         # spent in the house is not hidden information)
+    pacman_blocks_door: bool = False    # False: a ghost that leaves the house while Pacman stands on its
+                                        # door catches him. True: no ghost can leave meanwhile (the rule
+                                        # of the results measured before January 2027)
     cookie_reward_with_power: bool = False   # A cookie eaten while Pacman has power gives its reward
                                              # (False in game v1: only once no ghost is left, so that
                                              # with power the ghosts are hunted first)

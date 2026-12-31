@@ -47,7 +47,13 @@ double Game::step(int action) {
     ++n_steps;
     double reward = 0;
     if (cf.ghost_respawn_delay > 0) respawn_ghosts();
-    if (!house_ghosts.empty()) release_ghosts();
+    if (!house_ghosts.empty()) {
+        reward = release_ghosts();
+        if (end) {                           // Pacman was on the door
+            cumulated_reward += reward;
+            return reward;
+        }
+    }
     for (std::size_t k = 0; k < ghosts.size(); ++k) {
         ghosts[k].age += 1;
         if (ghosts[k].id == 0) {             // the ghost 0 moves before Pacman
@@ -314,14 +320,14 @@ void Game::respawn_ghosts() {
 }
 
 // PacmanEnvironment._release_ghosts: each ghost of the house leaves it with a probability
-// (drawn even when the door is taken).
-void Game::release_ghosts() {
-    if (power_credit > 0) return;
+// (drawn even when the door is taken). It catches Pacman if he is on the door.
+double Game::release_ghosts() {
+    if (power_credit > 0) return 0;
     const Cell door = board_->door();
     const std::vector<Ghost> waiting = house_ghosts;
     for (const Ghost& w : waiting) {
         if (rng.next_double() >= config_->ghost_house_exit_prob) continue;
-        bool taken = door == pacman;
+        bool taken = config_->pacman_blocks_door && door == pacman;
         for (const Ghost& g : ghosts) taken = taken || g.pos == door;
         if (taken) continue;
         auto it = std::find_if(house_ghosts.begin(), house_ghosts.end(),
@@ -333,7 +339,13 @@ void Game::release_ghosts() {
         g.age = n_steps - 1;
         ghosts.push_back(g);
         sort_by_id(ghosts);
+        if (door == pacman) {
+            std::size_t k = 0;
+            while (ghosts[k].id != w.id) ++k;
+            return check_collision(k);
+        }
     }
+    return 0;
 }
 
 void Game::feature_image(float* out) const {

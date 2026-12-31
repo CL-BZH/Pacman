@@ -310,10 +310,11 @@ Game \code{v2} makes the whole game matter: a bigger maze
 power cookies, a power of $10$ moves, a reward of $5$ for eating a ghost,
 ghosts that start in a \emph{ghost house} in the middle of the maze and
 \emph{come back} to it when eaten (once Pacman's power has ended, each
-ghost in the house leaves it with probability $0.1$ at each move, if the
-cell of the door is free, so that at most one ghost leaves per move; this
+ghost in the house leaves it with probability $0.1$ at each move, if there is
+no ghost on the door, so that at most one ghost leaves per move; this
 happens at the very start of the step, and the ghost that has left moves in
-the same step), and
+the same step; if Pacman is on the door, it catches him, a rule added at the
+end of the project, \cref{sec:v2-door}), and
 ghosts whose random moves prefer their current direction
 (\cref{rem:ghost-heading}). Since there is always a ghost left, three rewards
 of \cref{tab:rewards} change: a cookie eaten with power keeps its reward

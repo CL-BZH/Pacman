@@ -35,6 +35,7 @@ struct GameConfig {
     bool ghost_keep_direction = true;
     bool respawn_in_house = true;        // ghost_respawn == "house"
     double ghost_house_exit_prob = 0.1;
+    bool pacman_blocks_door = false;
 };
 
 // A ghost. Its heading is the direction of its last move (0 to 3 for E, N, W, S, as
@@ -111,7 +112,7 @@ private:
     void ghost_move(Ghost& g);
     void model_move(Ghost& g);
     void respawn_ghosts();
-    void release_ghosts();
+    double release_ghosts();
     Cell house_cell(int id) const;
     static void sort_by_id(std::vector<Ghost>& v);
 

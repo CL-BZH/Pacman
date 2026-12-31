@@ -25,7 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, REPO)
 GHOST_MODEL = os.path.join(REPO, "Trainings", "ghost_model_v3.npz")
-TABLE = os.path.join(HERE, "build", "escape_v2.bin")       # (too large for the repository)
+TABLE = os.path.join(HERE, "build", "escape_v2_door.bin")       # (too large for the repository)
 GAMMA = 0.99        # the game goes on with this probability after each move: 100 moves on average
 SWEEPS = 60
 
@@ -40,6 +40,8 @@ def transitions(env, model):
     moves[p]: the cells that Pacman can reach from cell p (-1: fewer than 5).
     next[g, p, s], probability[g, p, s]: where ghost g can go from its place s when Pacman is on cell p. The
     place N (the number of cells) is the house.
+    Ghosts 1 and 2 move after Pacman, but they leave the house before his move: if he was on the door, they catch
+    him wherever he goes. The solver knows it (escape_solve.cpp, 'door').
     '''
     import ghost_model as gm
     from pacman_search import neighbour_cells
@@ -65,9 +67,12 @@ def transitions(env, model):
             for place in cells:
                 for k, (c, v) in enumerate(distribution(g, place, p).items()):
                     nxt[g, index[p], index[place], k], prob[g, index[p], index[place], k] = index[c], v
-            leaves = env.ghost_house_exit_prob if p != door else 0.     # then it moves from the door
+            leaves = env.ghost_house_exit_prob
             nxt[g, index[p], N, 0], prob[g, index[p], N, 0] = N, 1. - leaves
-            for k, (c, v) in enumerate(distribution(g, door, p).items()):
+            if p == door:                                  # it comes out onto Pacman: he is caught
+                nxt[g, index[p], N, 1], prob[g, index[p], N, 1] = index[door], leaves
+                continue
+            for k, (c, v) in enumerate(distribution(g, door, p).items()):      # it comes out, then moves
                 nxt[g, index[p], N, k + 1], prob[g, index[p], N, k + 1] = index[c], leaves * v
     moves = np.full((N, 5), -1, np.int32)
     for i, c in enumerate(cells):
@@ -87,11 +92,14 @@ def build_table(path=TABLE, ghost_model_file=GHOST_MODEL, sweeps=SWEEPS, threads
     from ghost_model import GhostModel
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     print("The ghosts' moves, from the model...", flush=True)
-    moves, nxt, prob = transitions(PacmanEnvironment(GAMES["v2"]), GhostModel.load(ghost_model_file))
+    env = PacmanEnvironment(GAMES["v2"])
+    assert not env.pacman_blocks_door, "the table is for the game in which a ghost can come out onto Pacman"
+    moves, nxt, prob = transitions(env, GhostModel.load(ghost_model_file))
+    door = cells_of(env).index(tuple(int(v) for v in env.map.house_door))
     with tempfile.TemporaryDirectory() as tmp:
         program, data = os.path.join(tmp, "escape_solve"), os.path.join(tmp, "transitions.bin")
         with open(data, "wb") as f:
-            np.array([len(moves), nxt.shape[-1]], np.int32).tofile(f)
+            np.array([len(moves), nxt.shape[-1], door], np.int32).tofile(f)
             for x in (moves, nxt, prob):
                 x.tofile(f)
         subprocess.run([os.environ.get("CXX", "c++"), "-O3", "-march=native", "-ffast-math", "-std=c++17", "-pthread",

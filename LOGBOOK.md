@@ -1880,7 +1880,7 @@ eaten. The code counted this as a capture. The player hardly changed, but the ac
 same 2000 games (138 lost), start 12.3 (+/- 2.0), accepted 89.8 (+/- 1.9), surprise 11.9 (+/- 21.7), horizon 24.0
 (+/- 1.3). The bad positions at the end of the power are 0.6% of the games, not 1.8%.
 
-### The final player: the end of the power, patience, hunting
+### The end of the power, patience, hunting
 
 **The two rules of the house** are taken from the game's settings, not learnt: without power and with the door free, a
 ghost leaves the house with probability 0.1 per move, and an eaten ghost goes back to it at once. Can they be seen by
@@ -1923,7 +1923,7 @@ Hunting has no measurable effect on the losses. Patience 500 and hunting 0.003 w
 | Same 10,000 games | Won | Lost | More than 800 moves | Moves per game |
 |---|---|---|---|---|
 | first version | 92.1% | 691 | 100 | 368 |
-| **the final player** | **93.3%** | 514 | 156 | 428 |
+| **with the three changes** | **93.3%** | 514 | 156 | 428 |
 
 +1.2 points (0.5 to 1.9), p = 0.0005. Per-game results: `Trainings/A2C/PPO_v2/escape_301001.jsonl`.
 
@@ -1943,7 +1943,7 @@ is above 0 is then confirmed on 10,000 games.
 
 | With the table, same 3000 games | Won | Lost | Not finished | Lost, without the luck | Moves | Ghosts eaten |
 |---|---|---|---|---|---|---|
-| **run 20 (the final player)** | **93.8%** | 147 | 38 | 5.12% | 425 | 1.82 |
+| **run 20** | **93.8%** | 147 | 38 | 5.12% | 425 | 1.82 |
 | run 22 | 90.7% | 264 | 16 | 8.41% | 306 | 1.52 |
 | run 23 | 90.1% | 282 | 16 | 8.73% | 309 | 1.37 |
 
@@ -1953,7 +1953,8 @@ ruler. The training did its work: the reward per game of run 22 went from 114 to
 
 **The reward asks Pacman to hurry.** With G the discounted rewards to come (15 on average in games of the final player), a
 lost step costs (1 - 0.99) G + 0.15 = 0.30, and being caught 0.99 G + 35 = 49.9: a step is worth a risk of 0.6%, against
-0.1% in the rule of the final player (`Tools/reward_price.py`). This should have been computed before the training.
+0.025% to 0.16% in the player's rule, 0.05% on average, since most moves are played early (`Tools/reward_price.py`). The
+same 0.6% had been seen earlier, in run 20; it should have been checked before these trainings.
 
 | gamma | Living cost | Lost game | Price of a step |
 |---|---|---|---|
@@ -1969,7 +1970,7 @@ lost step costs (1 - 0.99) G + 0.15 = 0.30, and being caught 0.99 G + 35 = 49.9:
 
 | Network | walk, network, patience | Lost | Not finished | Sum | Gain on the first line |
 |---|---|---|---|---|---|
-| run 20 | 0.001, 0.002, 500 (the final player) | 4.99% | 2.0% | 6.99% | |
+| run 20 | 0.001, 0.002, 500 (as above) | 4.99% | 2.0% | 6.99% | |
 | run 20 | 0.001, 0.002, 700 | 4.64% | 3.0% | 7.64% | -0.7 (+/- 0.8) |
 | run 20 | 0.001, 0.001, 500 | 4.74% | 5.6% | 10.34% | -3.4 (+/- 1.4) |
 | run 22 | 0.001, 0.0005, 500 | 5.32% | 1.3% | 6.62% | +0.4 (+/- 0.8) |
@@ -1983,6 +1984,35 @@ lost step costs (1 - 0.99) G + 0.15 = 0.30, and being caught 0.99 G + 35 = 49.9:
 With a weight four times smaller, the new networks do as well as run 20, not better. Files, in `Trainings/A2C/PPO_v2`:
 `pacman_a2c_run22.pth`, `pacman_a2c_run23.pth`, `escape_training.csv`, `escape_risks_320001.jsonl`,
 `escape_weights_331001.jsonl`.
+
+### The trap of the door, and a new rule: the final player
+
+What happens in the games that are not finished? 37 of them were replayed (among the first 2500 games of seeds 301001 on).
+In 27, Pacman stands until the end on the door of the ghosts' house, with ghosts inside. A ghost could leave only if the
+door was free, so the table gave 1 for staying and 0.914 for leaving: he never left. It also happened at the start of a
+game, before the first cookie.
+
+**First cure, in the player** (commit 6b8a71f): the probability of escaping of a move that puts Pacman on the door without
+power, or leaves him there, multiplied by 0.914^(k/3) with k ghosts in the house. On 10,000 new games (seeds 401001 on,
+`escape_401001.jsonl`): 94.6% won against 93.6%, 100 games won only with it, 0 only without; 38 games not finished instead
+of 152.
+
+**Second cure, in the game, the one that was kept.** Pacman no longer blocks the door: a ghost that leaves the house while
+he stands on it catches him (`pacman_blocks_door = False` in `PacmanConf`; True gives the old rule). The table was computed
+again with this rule (`cpp/build/escape_v2_door.bin`), and the player needs no correction. On the door with three ghosts
+inside, it gives 0.67 for leaving (0.9^3 x 0.914) and 0.49 for staying. On 10,000 new games (seeds 501001 on):
+
+| Same 10,000 games | Won | Lost | Not finished | Moves per game |
+|---|---|---|---|---|
+| run 20 alone, old rule | 69.7% | 3031 | 0 | 273 |
+| run 20 alone, new rule | 69.5% | 3049 | 0 | 272 |
+| **the final player, new rule** | **93.9%** (+/- 0.5) | 570 | 36 | 421 |
+
+The new rule changes the network alone by -0.2 point (-0.3 to -0.1). **All the results above this section were measured with
+the old rule**, and were not measured again. Per-game results: `Trainings/A2C/PPO_v2/escape_501001.jsonl`.
+
+A detail of the table: two ghosts cannot leave the house at the same step (the door takes one), and the table lets each of
+them leave with probability 0.1. It sees a little more danger than there is.
 
 ### What game v2 taught
 

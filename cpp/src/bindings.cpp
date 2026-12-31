@@ -151,7 +151,8 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         .def_readwrite("ghost_respawn_min_distance", &GameConfig::ghost_respawn_min_distance)
         .def_readwrite("ghost_keep_direction", &GameConfig::ghost_keep_direction)
         .def_readwrite("respawn_in_house", &GameConfig::respawn_in_house)
-        .def_readwrite("ghost_house_exit_prob", &GameConfig::ghost_house_exit_prob);
+        .def_readwrite("ghost_house_exit_prob", &GameConfig::ghost_house_exit_prob)
+        .def_readwrite("pacman_blocks_door", &GameConfig::pacman_blocks_door);
 
     py::class_<Game>(m, "Game")
         .def(py::init([](std::shared_ptr<Board> b, std::shared_ptr<GameConfig> c) {
@@ -220,7 +221,6 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
             return std::make_shared<EscapeTable>(file, to_cells(cells), model);
         }))
         .def("escape", &EscapeTable::escape, py::arg("game"), py::arg("power_moves") = 1)
-        .def("leave_door", [](const EscapeTable& t, const Game& g) { return t.leave_door(g.board()); })
         .def("value", &EscapeTable::value);
     py::class_<EscapeRule>(m, "EscapeRule")
         .def(py::init<>())
@@ -231,8 +231,7 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         .def_readwrite("network", &EscapeRule::network)
         .def_readwrite("power_moves", &EscapeRule::power_moves)
         .def_readwrite("patience", &EscapeRule::patience)
-        .def_readwrite("hunt", &EscapeRule::hunt)
-        .def_readwrite("door", &EscapeRule::door);
+        .def_readwrite("hunt", &EscapeRule::hunt);
     m.def("escape_guide", &escape_guide);
     m.def("escape_rule", [](const Game& g, int action, const std::vector<float>& probs, const EscapeRule& rule) {
         return escape_rule(g, action, probs.data(), rule);

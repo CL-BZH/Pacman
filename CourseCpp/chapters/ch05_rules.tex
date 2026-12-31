@@ -68,12 +68,14 @@ caught or has eaten the last cookie.
       {Pacman moves:\\ power $-1$,\\ ghosts, cookie};
     \node[box, fill=thmred!8, right=of e] (f) {ghosts $1$, $2$\\ move};
     \foreach \x/\y in {a/b, b/c, c/d, d/e, e/f} \draw[->] (\x) -- (\y);
+    \node[font=\scriptsize, below=0.25cm of c] (c2) {end?};
     \node[font=\scriptsize, below=0.25cm of d] (d2) {end?};
     \node[font=\scriptsize, below=0.25cm of e] (e2) {end?};
-    \draw[->] (d) -- (d2); \draw[->] (e) -- (e2);
+    \draw[->] (c) -- (c2); \draw[->] (d) -- (d2); \draw[->] (e) -- (e2);
   \end{tikzpicture}
-  \caption{The events of one move (\code{Game::step}), left to right. After
-    the ghost $0$'s move and after Pacman's, the move stops if the game has
+  \caption{The events of one move (\code{Game::step}), left to right. A ghost
+    that leaves the house while Pacman is on its door catches him. After the
+    ghosts leave, after the ghost $0$'s move and after Pacman's, the move stops if the game has
     ended (Pacman caught, or the last cookie eaten).}
   \label{fig:step}
 \end{figure}

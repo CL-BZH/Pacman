@@ -7,6 +7,8 @@
 // where q is the cell of Pacman after his move. In one step of the game, ghost 0 moves first (it sees p), then
 // Pacman goes to q, then ghosts 1 and 2 move (they see q). Given p and q the three ghosts move independently, so
 // the expectation is computed one ghost at a time: about 110 products per state become about 31.
+// A ghost leaves the house at the start of a step. If Pacman is then on the door, it catches him: from p = door, only
+// the first move of a ghost in the house, to stay there (k = 0), leaves him alive.
 //
 //     escape_solve transitions.bin table.bin gamma sweeps threads
 #include <algorithm>
@@ -24,9 +26,9 @@ int main(int argc, char** argv) {
     const float gamma = std::atof(argv[3]);
     const int sweeps = std::atoi(argv[4]), threads = std::max(1, std::atoi(argv[5]));
     std::FILE* f = std::fopen(argv[1], "rb");
-    int head[2];
-    if (!f || std::fread(head, 4, 2, f) != 2) return 3;
-    const int N = head[0], K = 6;                        // cells; moves of a ghost (at most)
+    int head[3];
+    if (!f || std::fread(head, 4, 3, f) != 3) return 3;
+    const int N = head[0], K = 6, door = head[2];        // cells; moves of a ghost (at most); door of the house
     const std::size_t S = N + 1, B = S * S * S;          // S: a ghost's places (N: in the house)
     std::vector<int> moves(N * 5), next(3 * N * S * K);  // moves: the cells q Pacman can reach (-1: none)
     std::vector<float> prob(next.size());                // of a ghost's move, by ghost, Pacman's cell, its place
@@ -51,7 +53,7 @@ int main(int argc, char** argv) {
                 for (std::size_t g2 = 0; g2 < S; ++g2) {
                     if (static_cast<int>(g2) == q) continue;
                     float* out = &w.after2[(g1 * S + g2) * S];
-                    for (int k = 0; k < K; ++k) {
+                    for (int k = 0; k < (p == door && g2 == S - 1 ? 1 : K); ++k) {
                         const std::size_t i = at(2, q, g2) + k;
                         if (prob[i] == 0.f || next[i] == q) continue;
                         const float c = prob[i], *v = Vq + (g1 * S + next[i]) * S;
@@ -63,7 +65,7 @@ int main(int argc, char** argv) {
             for (std::size_t g1 = 0; g1 < S; ++g1) {
                 if (static_cast<int>(g1) == q) continue;
                 float* out = &w.after1[g1 * S * S];
-                for (int k = 0; k < K; ++k) {
+                for (int k = 0; k < (p == door && g1 == S - 1 ? 1 : K); ++k) {
                     const std::size_t i = at(1, q, g1) + k;
                     if (prob[i] == 0.f || next[i] == q) continue;
                     const float c = prob[i], *v = &w.after2[next[i] * S * S];

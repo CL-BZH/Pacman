@@ -53,7 +53,7 @@ def make_config(pc, env):
                  "cookie_reward_with_power", "power_cookie_ghost_bonus", "eat_ghost_reward",
                  "living_cost", "lose_reward", "win_reward", "penalty_per_ghost",
                  "ghost_respawn_delay", "ghost_respawn_min_distance", "ghost_keep_direction",
-                 "ghost_house_exit_prob"):
+                 "ghost_house_exit_prob", "pacman_blocks_door"):
         setattr(c, name, getattr(env, name))
     c.respawn_in_house = env.ghost_respawn == "house"
     return c

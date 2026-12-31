@@ -52,6 +52,7 @@ class PacmanEnvironment:
         self.ghost_start = config.ghost_start
         self.ghost_respawn = config.ghost_respawn
         self.ghost_house_exit_prob = config.ghost_house_exit_prob
+        self.pacman_blocks_door = config.pacman_blocks_door
         assert self.ghost_start in ("random", "house"), "ghost_start must be 'random' or 'house'"
         assert self.ghost_respawn in ("random", "house"), "ghost_respawn must be 'random' or 'house'"
         if "house" in (self.ghost_start, self.ghost_respawn) and not self.map.house:
@@ -370,7 +371,10 @@ class PacmanEnvironment:
         if self.ghost_respawn_delay > 0:
             self._respawn_ghosts()
         if self.house_ghosts:
-            self._release_ghosts()
+            reward = self._release_ghosts()
+            if self.end:                   # Pacman was on the door
+                self.cumulated_reward += reward
+                return reward
         #assert self.end == False
         # Update ghosts ages
         for ghost in self.ghosts:
@@ -463,17 +467,20 @@ class PacmanEnvironment:
     def _release_ghosts(self):
         '''
         When Pacman has no power, each ghost in the ghost house leaves it with probability
-        ghost_house_exit_prob, through the door, if the door is free (so at most one ghost
-        leaves at each move). The exit time is memoryless: how long a ghost has already waited
+        ghost_house_exit_prob, through the door, if no ghost is on it (so at most one ghost
+        leaves at each move). If Pacman is on the door, the ghost catches him (unless
+        pacman_blocks_door: then no ghost can leave). The exit time is memoryless: how long a ghost has already waited
         tells nothing about when it will leave, so the board shows all there is to know.
         '''
         if self.power_credit > 0:
-            return
+            return 0
         door = self.map.house_door
         for ghost in list(self.house_ghosts):
             if np.random.random() >= self.ghost_house_exit_prob:
                 continue
-            if door == self.current_pacman_pos or any(tuple(g.pos) == door for g in self.ghosts):
+            if any(tuple(g.pos) == door for g in self.ghosts):
+                continue
+            if self.pacman_blocks_door and door == tuple(self.current_pacman_pos):
                 continue
             ghost.pos = door
             ghost.heading = None
@@ -481,6 +488,9 @@ class PacmanEnvironment:
             self.house_ghosts.remove(ghost)
             self.ghosts.append(ghost)
             self.ghosts.sort(key=lambda g: g.id)
+            if door == tuple(self.current_pacman_pos):
+                return self._check_collision(ghost)
+        return 0
 
     def clone(self):
         '''

@@ -24,7 +24,7 @@ class CppPlayer:
                  count_once=False, untried="zero", sparse=False, penalty=None,
                  judge=None, judge_weights=None, exits="", clairvoyant=False,
                  escape=None, tolerance=0., walk=0.001, network=0.002,
-                 power_moves=4, patience=500., hunt=0.003, door=True):
+                 power_moves=4, patience=500., hunt=0.003):
         '''
         agent: the A2C agent (its network and its environment).
         ghost_model: None (the agent alone), "exact" or "learned" (ghost_model_file: its .npz).
@@ -53,7 +53,7 @@ class CppPlayer:
         ghost can be at the end of the chosen way first and another way is safe). "": no rule.
         escape: the file of the escape table (cpp/escape.py); every move played is then chosen with it:
         tolerance > 0, a veto on the moves whose probability of escaping is more than 'tolerance' below the best
-        one; tolerance = 0, the prices 'walk' and 'network' (with power_moves, patience, hunt, door: EscapeRule in
+        one; tolerance = 0, the prices 'walk' and 'network' (with power_moves, patience and hunt: EscapeRule in
         src/escape.hpp).
         clairvoyant: the simulated ghosts make the real ghosts' coming moves (ghost_model "exact"): not a
         fair player, a measure of what a search of this size could gain at best.
@@ -102,7 +102,6 @@ class CppPlayer:
             c.escape.table, c.escape.tolerance = self.escape_table, tolerance
             c.escape.walk, c.escape.network, c.escape.power_moves = walk, network, power_moves
             c.escape.patience, c.escape.hunt = patience, hunt
-            c.escape.door = door
         c.n_frames, c.stochastic, c.max_moves = agent.n_frames, stochastic, max_moves
         c.reward_scale = float(agent.A2C.reward_scale)
         c.chunk, c.lanes, c.threads = chunk or 0, lanes, threads

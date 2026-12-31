@@ -24,7 +24,7 @@ larger, and 3 ghosts come back after they are eaten.
 
 | Game `v2` | Games won |
 |---|---|
-| **the final player**: the network below with the escape table | **93.3%** (10,000 games) |
+| **the final player**: the network below with the escape table | **93.9%** (10,000 games) |
 | the same network with a search of 25 simulations, in real time | 75.2% (14,040 games) |
 | the same network with a search of 100 simulations, too slow for real time | 78.6% (2000 games) |
 | the best network alone, taught by a search (run 20) | 69% (the same games) |
@@ -43,7 +43,7 @@ What came out of it:
   Copying the search without playing brings nothing.
 * **Solve exactly the part that can be solved.** Without the cookies, the game has only four pieces: Pacman and three
   ghosts, 719 million positions. Dynamic programming gives, for each of them, the probability of escaping. Pacman weighs
-  this risk against the opinion of his network: from 69% to 93% of the games won. The table is fair too: it is
+  this risk against the opinion of his network: from 69% to 94% of the games won. The table is fair too: it is
   computed with the model of the ghosts learnt by watching.
 * **Measuring is most of the work.** Two identical trainings gave networks 4.4 points apart. Every comparison here
   has an interval, and several ideas that looked good did not survive more games.
@@ -121,16 +121,17 @@ that the games of `v1` do not change.
 (\*\*) With the rewards of `v1`, Pacman hunted the ghosts instead of clearing the maze: these ghosts come back.
 
 In `v2`, the ghosts start in a house in the middle of the maze, and an eaten ghost goes back to it. When Pacman has no
-power, each ghost in the house leaves it with probability 0.1 at each move. The settings of both games are in
+power, each ghost in the house leaves it with probability 0.1 at each move, and catches him if he stands on the door (a
+rule of January 2027: before, no ghost could leave meanwhile, and Pacman sometimes waited there for ever). The settings of both games are in
 `pacman_training.py`, and the list of all the possible settings is in `pacman_conf.py`.
 
 ## Check the results
 
 The results of the games are in `Trainings/A2C/PPO_v2/*.jsonl`, one line per game, with its seed. For example, the
-escape table against its network alone, then the final player against the first version of the rule:
+escape table against its network alone, then the final player against his network alone:
 ```bash
 python Tools/escape.py summary Trainings/A2C/PPO_v2/escape_201001.jsonl
-python Tools/escape.py summary Trainings/A2C/PPO_v2/escape_301001.jsonl
+python Tools/escape.py summary Trainings/A2C/PPO_v2/escape_501001.jsonl
 ```
 `python Tools/escape.py play` plays such games. The tests run with `python -m pytest tests -q`.
 
@@ -194,8 +195,9 @@ with the Huber loss, and updates the target network with $`\theta' \leftarrow \t
 ## What is open
 
 * A network trained with the escape table and a reward that asks for care. The first two (`Tools/train_escape.py`) won
-  90% to 91% of the games, less than the final player: their reward made a move worth a risk of 0.6%, against 0.1% in the
-  final player's rule (`Tools/reward_price.py`).
+  90% to 91% of the games, less than run 20 with the same table: their reward made a move worth a risk of 0.6%, against
+  0.05% on average in the player's rule (`Tools/reward_price.py`).
+* A short search at play time, with the escape table as the judge of the danger: the rule looks one move ahead only.
 * A closed-loop search (a tree whose nodes also depend on where the ghosts went).
 * A round of teaching on run 20's own games with a strong teacher (the search with the ghosts' routes, 100
   simulations or more).

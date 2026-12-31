@@ -2,13 +2,13 @@
 The network of run 20 with the escape table (cpp/escape.py), on game v2.
 
     python3 -m cpp.escape                                   # first: the table
-    python3 Tools/escape.py play --players agent prices:0.001:0.002:4:500:0.003:1 [--games 1000] [--seed 1] [--out F.jsonl]
+    python3 Tools/escape.py play --players agent prices:0.001:0.002:4:500:0.003 [--games 1000] [--seed 1] [--out F.jsonl]
     python3 Tools/escape.py summary F.jsonl [G.jsonl ...]   # paired comparisons with the first player
     python3 Tools/escape.py risks [--games 600] [--checkpoint A.pth B.pth]  # where the losses come from
     python3 Tools/escape.py survive [--games 400]           # Pacman only escapes: is the table right?
 
-Players: agent (the network alone), veto:TOLERANCE, prices:WALK:NETWORK[:POWER_MOVES[:PATIENCE[:HUNT[:DOOR]]]] (EscapeRule
-in cpp/src/escape.hpp).
+Players: agent (the network alone), veto:TOLERANCE, prices:WALK:NETWORK[:POWER_MOVES[:PATIENCE[:HUNT]]] (EscapeRule in
+cpp/src/escape.hpp).
 Results by game: "player", "seed", "won", "aborted" (more than 800 moves), "moves", "changed" (moves changed by the
 table), "cause" (of a loss).
 '''
@@ -18,7 +18,7 @@ sys.path[:0] = [ROOT, os.path.join(ROOT, "Tools")]
 import numpy as np
 CHECKPOINT = os.path.join(ROOT, "Trainings/A2C/PPO_v2/pacman_a2c_teacher_r3.pth")
 TERMS = ("start", "accepted", "surprise", "horizon")
-PRICES = "prices:0.001:0.002:4:500:0.003:1"    # the final player (without the last four: 1, 0, 0 and 0)
+PRICES = "prices:0.001:0.002:4:500:0.003"      # the final player (without the last three: 1, 0 and 0)
 
 
 def make_player(name, checkpoint=CHECKPOINT, threads=2):
@@ -37,7 +37,7 @@ def make_player(name, checkpoint=CHECKPOINT, threads=2):
     rule = {"agent": lambda: {}, "veto": lambda: dict(escape=TABLE, tolerance=x[0]),
             "prices": lambda: dict(escape=TABLE, walk=x[0], network=x[1],
                                    power_moves=int(x[2]) if len(x) > 2 else 1, patience=x[3] if len(x) > 3 else 0.,
-                                   hunt=x[4] if len(x) > 4 else 0., door=len(x) > 5 and x[5] > 0)}[kind]()
+                                   hunt=x[4] if len(x) > 4 else 0.)}[kind]()
     return CppPlayer(agent, ghost_model_file=GHOST_MODEL, sparse=True, lanes=threads, threads=threads, **rule)
 
 

@@ -19,7 +19,7 @@ def env():
 def test_solver(tmp_path):
     '''The program gives the values of plain value iteration, written term by term, on a small random game.'''
     rng, N, K, gamma, sweeps = np.random.RandomState(0), 5, 6, 0.9, 200
-    S = N + 1
+    S, door = N + 1, 2
     moves = np.full((N, 5), -1, np.int32)
     for p in range(N):
         q = rng.permutation(N)[:3]
@@ -32,7 +32,7 @@ def test_solver(tmp_path):
                 nxt[g, p, s, :k] = rng.permutation(S)[:k]
                 prob[g, p, s, :k] = rng.dirichlet(np.ones(k))
     with open(tmp_path / "t.bin", "wb") as f:
-        np.array([N, K], np.int32).tofile(f)
+        np.array([N, K, door], np.int32).tofile(f)
         for x in (moves, nxt, prob):
             x.tofile(f)
     program = str(tmp_path / "solve")
@@ -47,6 +47,11 @@ def test_solver(tmp_path):
             for s in range(S):
                 for k in range(K):
                     P[g, p, s, nxt[g, p, s, k]] += prob[g, p, s, k]
+    from_door = P.copy()                  # Pacman on the door: a ghost of the house (place N) catches him if it leaves,
+    from_door[:, :, N] = 0.               # so that only its first move, to stay, is left
+    for g in range(3):
+        for p in range(N):
+            from_door[g, p, N, nxt[g, p, N, 0]] = prob[g, p, N, 0]
     V = np.ones((N, S, S, S))                                                          # [p][g0][g1][g2]
     for _ in range(sweeps):
         new = np.zeros_like(V)
@@ -55,7 +60,8 @@ def test_solver(tmp_path):
                 ok = np.arange(S) != q
                 free = V[q] * ok[:, None, None] * ok[None, :, None] * ok[None, None, :]
                 free = free * (np.arange(S) != p)[:, None, None]                       # (ghost 0 moves before Pacman)
-                E = np.einsum("ax,by,cz,xyz->abc", P[0, p], P[1, q], P[2, q], free)
+                P12 = from_door if p == door else P
+                E = np.einsum("ax,by,cz,xyz->abc", P[0, p], P12[1, q], P12[2, q], free)
                 E = E * ok[None, :, None] * ok[None, None, :]                          # (Pacman walks onto 1 or 2)
                 new[p] = np.maximum(new[p], E)
         V = (1 - gamma) + gamma * new
@@ -110,9 +116,11 @@ def test_escape(env):
                         to, cum = model.distribution(env, g, *places[g], sit)
                         laws.append([(index[c], w) for c, w in zip(to, np.diff(cum, prepend=0.))])
                     else:
-                        out = 0. if p == door else env.ghost_house_exit_prob
-                        to, cum = model.distribution(env, g, door, None, sit)
-                        laws.append([(N, 1 - out)] + [(index[c], out * w) for c, w in zip(to, np.diff(cum, prepend=0.))])
+                        out = env.ghost_house_exit_prob
+                        laws.append([(N, 1 - out)])
+                        if p != door and (g == 0 or q != door):      # (otherwise, Pacman is caught if it leaves)
+                            to, cum = model.distribution(env, g, door, None, sit)
+                            laws[-1] += [(index[c], out * w) for c, w in zip(to, np.diff(cum, prepend=0.))]
                 e = 0.
                 if not any(g in places and places[g][0] == q for g in (1, 2)):
                     e = sum(w0 * w1 * w2 * V[index[q], g1, g2, g0] / 65535.
@@ -257,24 +265,32 @@ def test_training_with_guide(env):
 
 
 def test_door(env):
-    '''Pacman on the door of the house, the three ghosts inside: he must not wait there for ever (EscapeRule.door).'''
+    '''A ghost that leaves the house while Pacman stands on its door catches him: in the game (Python and C++) and in
+    the table. With pacman_blocks_door, nobody can leave.'''
     from cpp import bridge, escape
+    from cpp.build import load
+    pc = load()
+    door, stay = tuple(int(c) for c in env.map.house_door), list(env.actions)[4]
+    caught = {False: 0, True: 0}
+    np.random.seed(0)
+    for blocks in caught:
+        for _ in range(600):
+            env.reset()                                     # (the ghosts start in the house)
+            env.pacman_blocks_door = blocks
+            env.current_pacman_pos = door
+            game = bridge.game_from_env(pc, env)
+            env.step(stay)
+            game.step(4)
+            after = game.get_state()
+            assert after["end"] == env.end and len(after["house_ghosts"]) == len(env.house_ghosts)
+            assert tuple(after["pacman"]) == door
+            caught[blocks] += env.end
+            assert env.dead == env.end
+    env.pacman_blocks_door = False
+    assert caught[True] == 0 and abs(caught[False] / 600 - (1 - 0.9 ** 3)) < 0.06
     if not os.path.isfile(escape.TABLE):
         pytest.skip("no escape table (python3 -m cpp.escape)")
-    from cpp.escape import Guide
-    guide = Guide(env)
-    np.random.seed(0)
-    env.reset()                                             # (the ghosts start in the house)
-    assert len(env.house_ghosts) == 3 and env.power_credit == 0
-    game = bridge.game_from_env(guide.pc, env)
-    state = game.get_state()
-    state["pacman"] = door = tuple(int(c) for c in env.map.house_door)
-    game.set_state(state)
-    escaping = np.array(guide.rule.table.escape(game, guide.rule.power_moves))
-    stays = np.array([tuple(int(c) for c in game.target(a)) == door for a in range(5)])
-    assert (escaping[stays] == 1.).all() and (escaping[~stays] < 0.95).all()          # the table: never leave
-    assert guide.rule.table.leave_door(game) == pytest.approx(escaping[~stays].max(), abs=1e-6)
-    uniform = [0.2] * 5
-    assert not stays[guide.pc.escape_rule(game, 0, uniform, guide.rule)]              # the player leaves
-    guide.rule.door = False
-    assert stays[guide.pc.escape_rule(game, 0, uniform, guide.rule)]
+    env.reset()
+    env.current_pacman_pos = door
+    escaping = np.array(escape.load_table(env).escape(bridge.game_from_env(pc, env)))
+    assert (escaping < 0.9 ** 3 + 1e-6).all()

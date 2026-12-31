@@ -864,11 +864,13 @@ def escape_results(out):
     final player (10,000 other games) and by the real-time search (its own 14,040 games).'''
     folder = os.path.join(REPO, "Trainings/A2C/PPO_v2")
     won = {}
-    for name in ("escape_201001.jsonl", "escape_401001.jsonl"):
+    for name in ("escape_201001.jsonl", "escape_501001.jsonl"):
         for line in open(os.path.join(folder, name)):
             r = json.loads(line)
+            if r["player"] == "agent" and name == "escape_501001.jsonl":
+                continue                                # (the network alone: the same games as the veto and the prices)
             won.setdefault(r["player"], []).append(r["won"])
-    final = won["prices:0.001:0.002:4:500:0.003:1"]
+    final = won["prices:0.001:0.002:4:500:0.003"]
     rows = [("network alone", np.mean(won["agent"]), len(won["agent"])),
             ("network and real-time search", 10560 / 14040, 14040),
             ("network and escape table: veto", np.mean(won["veto:0.01"]), len(won["veto:0.01"])),
@@ -965,18 +967,16 @@ def escape_training(out):
 
 def escape_door(out):
     '''The trap of the door: Pacman stands on it, the three ghosts are in the house. Left: the position. Right: the
-    probability of escaping after each move, by the table and in the final player's rule (EscapeRule.door).'''
+    probability of escaping after each move, by the table of the old rule (Pacman blocks the door) and of the new one.'''
     from cpp import bridge
     from cpp.build import load
     from cpp.escape import load_table
     env, pc = board(), load()
     env.reset()
     door = tuple(int(c) for c in env.map.house_door)
-    game, table = bridge.game_from_env(pc, env), load_table(env)
-    state = game.get_state()
-    state["pacman"] = door
-    game.set_state(state)
-    escaping, leave = table.escape(game), table.leave_door(game)
+    env.current_pacman_pos = door
+    new = load_table(env).escape(bridge.game_from_env(pc, env))
+    old = {2: 0.9141, 0: 0.9141, 4: 1.}                     # (the table of the old rule: commit 6b8a71f)
     fig, (ax, bars) = plt.subplots(1, 2, figsize=(7.2, 2.5), gridspec_kw={"width_ratios": [1.15, 1], "wspace": 0.35})
     draw_maze(ax, env)
     for k, (i, j) in enumerate(env.map.house):
@@ -989,11 +989,10 @@ def escape_door(out):
     ax.set_axis_off()
     names = {2: "left", 0: "right", 4: "stay"}
     for y, a in enumerate(names):
-        rule = escaping[a] * (leave if a == 4 else 1.)
-        for dy, v, color, label in ((-0.19, escaping[a], "#4c78a8", "the table"), (0.19, rule, "#2ca02c", "corrected")):
+        for dy, v, color, label in ((-0.19, old[a], "#4c78a8", "old rule"), (0.19, new[a], "#2ca02c", "new rule")):
             bars.barh(y + dy, 100 * v, 0.34, color=color, label=label if y == 0 else None)
-            bars.text(100 * v + 1, y + dy, f"{100 * v:.1f}", va="center", fontsize=8, color=INK)
-        print("  ", names[a], round(escaping[a], 4), round(rule, 4))
+            bars.text(100 * v + 1, y + dy, f"{100 * v:.0f}", va="center", fontsize=8, color=INK)
+        print("  ", names[a], old[a], round(new[a], 4))
     bars.set_yticks(range(3), list(names.values()))
     bars.invert_yaxis()
     bars.set_xlim(0, 112)

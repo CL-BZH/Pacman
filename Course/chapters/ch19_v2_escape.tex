@@ -9,7 +9,7 @@ is missing is a way of looking \emph{far}, at all that the ghosts may do.
 \medskip
 This chapter finds one, by going back to the oldest method of this course,
 dynamic programming (\cref{ch:dp}). It takes the same network from $69\%$ to
-$93\%$ of the games.
+$94\%$ of the games.
 
 \section{Leave the cookies aside}
 
@@ -71,7 +71,9 @@ one state needs about
   3.23 \times 3.24^3 = 3.23 \times 34.0 \approx 110
 \]
 products. The three ghosts move independently once $p$ and $q$ are known, and
-this gives a much cheaper way.
+this gives a much cheaper way. (There is one exception: two ghosts cannot leave
+the house at the same step. The table forgets it, so it sees a little more
+danger than there is.)
 
 \begin{proposition}{The sum, one ghost at a time}{escape-factor}
   For fixed $p$ and $q$, define in turn
@@ -400,7 +402,7 @@ player, good or bad. Leave it out.
   \centering
   \includegraphics[width=0.9\textwidth]{../Media/v2_escape_ruler.png}
   \caption{Two players, each on the same $2000$ games: the first version of
-    this chapter (blue circles) and the final player of
+    this chapter (blue circles) and the improved player of
     \cref{sec:v2-escape-better} (green diamonds). The share of games lost, with
     $95\%$ intervals, counted (top) and without the luck (bottom). The second
     ruler separates the two players clearly.}
@@ -459,7 +461,7 @@ bonus $\eta$ for each ghost that the move brings nearer, among those that
 Pacman can reach before his power ends. Let $n(q)$ be the number of these
 ghosts.
 
-\begin{definition}{The final score}{escape-final-score}
+\begin{definition}{The improved score}{escape-final-score}
   After $t$ moves, Pacman plays the move of highest score
   \begin{equation}
     \label{eq:escape-final-score}
@@ -510,16 +512,16 @@ games that are not finished. The hunt has no measurable effect on the losses, in
 one direction or the other. It was kept because it costs nothing, and because
 Pacman plays as one expects of him.
 
-\begin{pacman}{The final player, on new games}{escape-final-results}
-  The first version (the prices of \cref{def:escape-prices}) and the final one
-  played the same $10\,000$ new games:
+\begin{pacman}{The improved player, on new games}{escape-final-results}
+  The first version (the prices of \cref{def:escape-prices}) and the improved
+  one played the same $10\,000$ new games:
   \begin{center}
     \begin{tabular}{@{}lcccc@{}}
       \toprule
       & won & lost & not finished & moves per game \\
       \midrule
       first version & $92.1\%$ & $6.9\%$ & $1.0\%$ & $368$ \\
-      final player & $\mathbf{93.3\%}$ & $5.1\%$ & $1.6\%$ & $428$ \\
+      improved player & $\mathbf{93.3\%}$ & $5.1\%$ & $1.6\%$ & $428$ \\
       \bottomrule
     \end{tabular}
   \end{center}
@@ -527,18 +529,6 @@ Pacman plays as one expects of him.
   loses $514$ games instead of $691$, a quarter fewer, but he does not finish
   $156$ games instead of $100$.
 \end{pacman}
-
-\Cref{fig:v2-escape-results} gathers the players built on run~20.
-
-\begin{figure}[!htb]
-  \centering
-  \includegraphics[width=0.85\textwidth]{../Media/v2_escape_results.png}
-  \caption{The games won by the same network, run~20, with $95\%$ intervals. The
-    real-time search played its own $14\,040$ games. Run~20 alone, the veto and
-    the prices played the same $10\,000$ games, and the final player $10\,000$
-    others.}
-  \label{fig:v2-escape-results}
-\end{figure}
 
 \begin{remark}{Lesson: solve exactly the part that can be solved}%
   {lesson-exact-part}
@@ -557,29 +547,12 @@ Pacman plays as one expects of him.
   separately: can I still escape?
 \end{remark}
 
-\section{The final player}
-\label{sec:v2-final}
-
-The project of \code{v2} ends with this player: run~20, taught by the search of
-\cref{ch:v2-search}, and the escape table, with the score of
-\cref{def:escape-final-score}. The command is
-\begin{center}
-  \code{pacman\_play.py -g v2 -{}-escape}
-\end{center}
-The table is too large for the repository, so it is computed at the first use.
-
-\medskip
-Three kinds of methods work together in him. The network was trained by
-\emph{model-free} reinforcement learning, from the rewards of millions of games.
-Its teacher was a \emph{search}. The ghosts' model was \emph{learnt} by watching
-them, and dynamic programming turned this model into a table.
-
 \section{Training with the table}
 \label{sec:v2-escape-training}
 
 What could make Pacman stronger? Run~20 learnt to survive alone, without the
 table. A network trained \emph{with} the table could learn what is left to
-learn: where to go, and when. For this, the final player must be written as a
+learn: where to go, and when. For this, the improved player must be written as a
 policy.
 
 \begin{definition}{The policy with a guide}{escape-guide}
@@ -591,7 +564,7 @@ policy.
   \]
 \end{definition}
 
-\begin{proposition}{The final player is such a policy}{escape-guide}
+\begin{proposition}{The improved player is such a policy}{escape-guide}
   Write $q_a$ for the cell where the move $a$ leads, and take
   \[
     b(a) = \frac{\ln E(q_a) + \eta\, n(q_a)}{\kappa_t\, \mu}
@@ -620,6 +593,7 @@ gradient reaches the network only. This is called \emph{residual policy
 learning} (Silver et al., 2018): the network learns a correction to a player
 that is already good.
 
+\needspace{17\baselineskip}
 \begin{pacman}{Two trainings with the table}{escape-trainings}
   Two networks were trained for $40$ million steps each. Run~22 continues
   run~20.
@@ -631,7 +605,7 @@ that is already good.
       \toprule
       & won & lost & not finished & moves per game \\
       \midrule
-      run 20 (the final player) & $\mathbf{93.8\%}$ & $147$ & $38$ & $425$ \\
+      run 20 & $\mathbf{93.8\%}$ & $147$ & $38$ & $425$ \\
       run 22 & $90.7\%$ & $264$ & $16$ & $306$ \\
       run 23 & $90.1\%$ & $282$ & $16$ & $309$ \\
       \bottomrule
@@ -657,8 +631,8 @@ games won went down.
 \end{figure}
 
 How can the reward go up when Pacman wins less? The reward has a price of its
-own for a step. We can compute it, and compare it with the price $\lambda$ of
-the final player.
+own for a step. We can compute it, and compare it with the prices of the
+improved player.
 
 \needspace{11\baselineskip}
 \begin{proposition}{The price of a step in a reward}{reward-price}
@@ -685,16 +659,19 @@ the final player.
   gives $\rho$.
 \end{proof}
 
+\needspace{15\baselineskip}
 \begin{pacman}{Our reward is in a hurry}{reward-price}
   In \code{v2}, $\gamma = 0.99$, $\ell = -0.15$ and $L = -35$. In $60$ games of
-  the final player, the mean of $G$ is $15$ (\code{Tools/reward\_price.py}):
+  the improved player, the mean of $G$ is $15$ (\code{Tools/reward\_price.py}):
   \[
     \rho = \frac{0.01 \times 15 + 0.15}{0.99 \times 15 + 35}
     = \frac{0.30}{49.85} \approx 0.6\% .
   \]
-  The final player accepts $\lambda = 0.1\%$, and less at the start of the game.
-  The reward asks Pacman to take six times more risk to save a step, and the
-  networks did.
+  The price of the improved player is $\kappa_t \lambda$. It goes from
+  $0.025\%$ to $0.16\%$, and is $0.05\%$ on average, because most moves are
+  played early.
+  The reward asks Pacman to take about ten times more risk to save a step, and
+  the networks did.
 \end{pacman}
 
 Two more tests complete the picture.
@@ -724,8 +701,128 @@ than run~20, which stays the network of the final player.
 \end{remark}
 
 With $\gamma = 0.997$, $\ell = -0.03$ and $L = -100$, the price is about
-$0.1\%$, as in the final player. A training with such a reward is the next thing
-to try.
+$0.1\%$, much closer to the improved player. A training with such a reward is
+the next thing to try.
+
+\section{A trap: the door of the house}
+\label{sec:v2-door}
+
+The improved player leaves $1.6\%$ of his games unfinished. What does he do in
+these games? We replayed $37$ of them. In $27$, Pacman stands on the same cell
+until the end: the door of the ghosts' house, with ghosts inside.
+
+\paragraph{Why he stays.} In the rules of the game until now, a ghost could
+leave the house only if the door was free. While Pacman stood on the door,
+nobody could come out. The table was right: with the three ghosts in the house,
+he escaped with probability $1$ if he stayed, and $0.914$ if he left. But he
+eats no cookie there, and the game goes on until it is stopped.
+
+\needspace{12\baselineskip}
+\begin{pacman}{Why he never leaves}{escape-door-example}
+  Take the last move of the game, $t = 800$, when Pacman is in the greatest
+  hurry: $\kappa_t = 1.6$. To leave costs him
+  \[
+    \ln 1 - \ln 0.914 = 0.090 .
+  \]
+  One step towards the cookies is worth $\kappa_t \lambda = 1.6 \times 0.001 =
+  0.0016$, about $56$ times less. So he stays, and at the next move the position
+  is the same.
+\end{pacman}
+
+\paragraph{Two cures.} The first cure changes the player. Waiting on the door
+changes nothing, so staying should be worth what leaving is worth. With this
+correction, he won $94.6\%$ of $10\,000$ games instead of $93.6\%$. He won $100$
+games more, and lost none of those that he won before.
+
+The second cure changes the game, and it is the one that we kept. It is
+strange that Pacman can lock three ghosts in by standing in front of them. In
+the new rule, a ghost can leave the house while Pacman is on the door, and then
+it catches him. The trap is no longer a shelter
+(\cref{fig:v2-escape-door}).
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=0.92\textwidth]{../Media/v2_escape_door.png}
+  \caption{Left: Pacman (P) stands on the door, above the house (grey) and the
+    three ghosts. Right: the probability of escaping after each move, with the
+    old rule and with the new one.}
+  \label{fig:v2-escape-door}
+\end{figure}
+
+\begin{pacman}{The new rule on the door}{escape-door-rule}
+  Each ghost in the house leaves it with probability $0.1$, at the start of a
+  step. Pacman is on the door, without power, and three ghosts are inside. He
+  survives the start of the step if none of them leaves:
+  \[
+    0.9^3 = 0.729 .
+  \]
+  This does not depend on his move. If he leaves, he then escapes with
+  probability $0.914$, as before:
+  \[
+    0.729 \times 0.914 = 0.666 .
+  \]
+  If he stays, he must survive the next step too, and the table gives $0.49$.
+  Now staying is the worst move.
+\end{pacman}
+
+The table was computed again with this rule. The player needs no correction: the
+danger of the door is in the table.
+
+\needspace{16\baselineskip}
+\begin{pacman}{The final player, on new games}{escape-door-results}
+  With the new rule, on $10\,000$ new games:
+  \begin{center}
+    \begin{tabular}{@{}lcccc@{}}
+      \toprule
+      & won & lost & not finished & moves per game \\
+      \midrule
+      run 20 alone & $69.5\%$ & $3049$ & $0$ & $272$ \\
+      the final player & $\mathbf{93.9\%}$ & $570$ & $36$ & $421$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  The $95\%$ interval of the final player is $\pm 0.5$ point. Does the new rule
+  change the results of the other chapters, which were all measured with the
+  old one? Run~20 alone won $69.7\%$ of the same games with the old rule. The
+  difference is $-0.2$ point ($-0.3$ to $-0.1$): these results were not measured
+  again.
+\end{pacman}
+
+\begin{remark}{Lesson: look at the games that do not end}{lesson-door}
+  The number of games not finished was in all our tables. We took it for the
+  price of patience, and it was mostly a trap. One look at these games showed
+  it. And when an agent finds a strange shelter, ask first whether the rules of
+  the game are the ones that you want.
+\end{remark}
+
+\section{The final player}
+\label{sec:v2-final}
+
+The project of \code{v2} ends with this player: run~20, taught by the search of
+\cref{ch:v2-search}, and the escape table, with the score of
+\cref{def:escape-final-score}. The command is
+\begin{center}
+  \code{pacman\_play.py -g v2 -{}-escape}
+\end{center}
+The table is too large for the repository, so it is computed at the first use.
+
+\medskip
+Three kinds of methods work together in him. The network was trained by
+\emph{model-free} reinforcement learning, from the rewards of millions of games.
+Its teacher was a \emph{search}. The ghosts' model was \emph{learnt} by watching
+them, and dynamic programming turned this model into a table.
+
+\Cref{fig:v2-escape-results} gathers the players built on run~20.
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=0.85\textwidth]{../Media/v2_escape_results.png}
+  \caption{The games won by the same network, run~20, with $95\%$ intervals. The
+    real-time search played its own $14\,040$ games. Run~20 alone, the veto and
+    the prices played the same $10\,000$ games, and the final player $10\,000$
+    others, with the new rule of the door.}
+  \label{fig:v2-escape-results}
+\end{figure}
 
 \section{What did not work}
 \label{sec:v2-negative}
@@ -774,9 +871,9 @@ project will think of the same ones.
       $+0.5$ ($-0.9$ to $+2.0$) \\
     \midrule
     \multicolumn{5}{@{}l}{\emph{Training with the escape table}} \\
-    from run 20 & \cref{pac:escape-trainings} & final player & $3000$ &
+    from run 20 & \cref{pac:escape-trainings} & improved player & $3000$ &
       $-3.2$ ($-4.5$ to $-1.9$) \\
-    from a new network & \cref{pac:escape-trainings} & final player & $3000$ &
+    from a new network & \cref{pac:escape-trainings} & improved player & $3000$ &
       $-3.8$ ($-5.1$ to $-2.4$) \\
     \bottomrule
   \end{tabular}
@@ -835,8 +932,9 @@ of games they won.
     the same, $25$ simulations, in real time ($14\,040$ games) & $75\%$ \\
     \midrule
     run 20 and the escape table, first version ($10\,000$ games) & $92.5\%$ \\
-    \textbf{the final player}: the same, with patience and hunting
-      ($10\,000$ games) & $\mathbf{93.3\%}$ \\
+    the same, with patience and hunting ($10\,000$ games) & $93.3\%$ \\
+    \textbf{the final player}: the same, with the new rule of the door
+      ($10\,000$ games) & $\mathbf{93.9\%}$ \\
     runs 22 and 23: trained with the table, with a reward in a hurry
       & $90$--$91\%$ \\
     \bottomrule
@@ -861,7 +959,8 @@ the box where it was learnt.
   \item \textbf{Find out how the agent loses, and watch it play.} The diagnosis
     suggests the cure, and strange habits often come from the rewards
     (\cref{rem:lesson-diagnose}, \cref{rem:lesson-rewards}). Compute what the
-    rewards ask for (\cref{rem:lesson-reward-price}). Prefer cures that
+    rewards ask for (\cref{rem:lesson-reward-price}), and look at the games that
+    do not end (\cref{rem:lesson-door}). Prefer cures that
     do not tell the answer (\cref{rem:lesson-neutral}).
   \item \textbf{Know the ceiling, and say what the reference player knows}
     (\cref{rem:lesson-ceiling}, \cref{rem:lesson-high-ceiling}).
