@@ -864,16 +864,16 @@ def escape_results(out):
     final player (10,000 other games) and by the real-time search (its own 14,040 games).'''
     folder = os.path.join(REPO, "Trainings/A2C/PPO_v2")
     won = {}
-    for name in ("escape_201001.jsonl", "escape_301001.jsonl"):
+    for name in ("escape_201001.jsonl", "escape_401001.jsonl"):
         for line in open(os.path.join(folder, name)):
             r = json.loads(line)
             won.setdefault(r["player"], []).append(r["won"])
-    final = won["prices:0.001:0.002:4:500:0.003"]
+    final = won["prices:0.001:0.002:4:500:0.003:1"]
     rows = [("network alone", np.mean(won["agent"]), len(won["agent"])),
             ("network and real-time search", 10560 / 14040, 14040),
             ("network and escape table: veto", np.mean(won["veto:0.01"]), len(won["veto:0.01"])),
             ("network and escape table: prices", np.mean(won["prices:0.001:0.002"]), len(won["prices:0.001:0.002"])),
-            ("the final player: patience, hunting", np.mean(final), len(final))]
+            ("the final player", np.mean(final), len(final))]
     fig, ax = plt.subplots(figsize=(6.4, 2.8))
     for k, (label, w, n) in enumerate(rows):
         h = 1.96 * (w * (1 - w) / n) ** 0.5
@@ -896,7 +896,7 @@ def escape_ruler(out):
     '''The losses of two players on the same 2000 games, counted and without the surprise of the account.'''
     rows = [json.loads(line) for line in open(os.path.join(REPO, "Trainings/A2C/PPO_v2/escape_risks_230001.jsonl"))]
     players = [("prices:0.001:0.002:1", "first version", "#4c78a8", "o"),
-               ("prices:0.001:0.002:4:500:0.003", "final player", "#2ca02c", "D")]
+               ("prices:0.001:0.002:4:500:0.003", "improved player", "#2ca02c", "D")]
     fig, ax = plt.subplots(figsize=(6.4, 2.2))
     for k, (name, label, color, marker) in enumerate(players):
         games = [r for r in rows if r["player"] == name]
@@ -963,6 +963,49 @@ def escape_training(out):
     print("saved", out)
 
 
+def escape_door(out):
+    '''The trap of the door: Pacman stands on it, the three ghosts are in the house. Left: the position. Right: the
+    probability of escaping after each move, by the table and in the final player's rule (EscapeRule.door).'''
+    from cpp import bridge
+    from cpp.build import load
+    from cpp.escape import load_table
+    env, pc = board(), load()
+    env.reset()
+    door = tuple(int(c) for c in env.map.house_door)
+    game, table = bridge.game_from_env(pc, env), load_table(env)
+    state = game.get_state()
+    state["pacman"] = door
+    game.set_state(state)
+    escaping, leave = table.escape(game), table.leave_door(game)
+    fig, (ax, bars) = plt.subplots(1, 2, figsize=(7.2, 2.5), gridspec_kw={"width_ratios": [1.15, 1], "wspace": 0.35})
+    draw_maze(ax, env)
+    for k, (i, j) in enumerate(env.map.house):
+        ax.plot(j, i, "s", color=GHOST_COLOURS[k], ms=13, mec=INK, mew=0.8)
+        ax.text(j, i, str(k), ha="center", va="center", fontsize=8, color="white", weight="bold")
+    ax.plot(door[1], door[0], "o", color=PACMAN_COLOUR, ms=14, mec=INK, mew=0.8)
+    ax.text(door[1], door[0], "P", ha="center", va="center", fontsize=8, color=INK, weight="bold")
+    ax.set_xlim(door[1] - 4.5, door[1] + 4.5)
+    ax.set_ylim(door[0] + 3.5, door[0] - 2.5)
+    ax.set_axis_off()
+    names = {2: "left", 0: "right", 4: "stay"}
+    for y, a in enumerate(names):
+        rule = escaping[a] * (leave if a == 4 else 1.)
+        for dy, v, color, label in ((-0.19, escaping[a], "#4c78a8", "the table"), (0.19, rule, "#2ca02c", "corrected")):
+            bars.barh(y + dy, 100 * v, 0.34, color=color, label=label if y == 0 else None)
+            bars.text(100 * v + 1, y + dy, f"{100 * v:.1f}", va="center", fontsize=8, color=INK)
+        print("  ", names[a], round(escaping[a], 4), round(rule, 4))
+    bars.set_yticks(range(3), list(names.values()))
+    bars.invert_yaxis()
+    bars.set_xlim(0, 112)
+    bars.set_xticks([0, 50, 100])
+    bars.set_xlabel("probability of escaping (%)")
+    bars.tick_params(axis="y", length=0, labelcolor=INK)
+    bars.spines[["top", "right"]].set_visible(False)
+    bars.legend(frameon=False, fontsize=8, loc="lower center", bbox_to_anchor=(0.45, 1.0), ncol=2)
+    fig.savefig(out, dpi=220, bbox_inches="tight", pad_inches=0.03)
+    print("saved", out)
+
+
 def posterior(out):
     """The posterior of a ghost's chase probability p (course, chapter 11,
     Proposition "Estimating a ghost's chase probability") after 0, 5, 20 and
@@ -1012,6 +1055,7 @@ FIGURES = {"danger": ("v2_danger_map.png", danger), "planes": ("v2_distance_plan
            "escape_ruler": ("v2_escape_ruler.png", escape_ruler),
            "escape_patience": ("v2_escape_patience.png", escape_patience),
            "escape_training": ("v2_escape_training.png", escape_training),
+           "escape_door": ("v2_escape_door.png", escape_door),
            "knowledge": ("v2_knowledge.png", knowledge),
            "ceiling": ("v2_ceiling.png", ceiling), "signtest": ("stats_sign_test.png", signtest),
            "power": ("stats_power.png", power), "nested": ("stats_nested.png", nested),

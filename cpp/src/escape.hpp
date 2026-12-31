@@ -35,6 +35,9 @@ public:
     // eaten goes to the house.
     std::array<float, kActions> escape(const Game& game, int power_moves = 1) const;
 
+    // The best probability of escaping (as in escape) when Pacman leaves the door of the house with the three ghosts inside.
+    double leave_door(const Board& board) const;
+
 private:
     using Moves = std::vector<std::pair<int, double>>;     // (index of the next cell, probability)
     Moves ghost_moves(const Game& game, int id, const Situation& sit) const;
@@ -71,6 +74,11 @@ struct EscapeRule {
     // hunting: while his power lasts more than power_moves moves, 'hunt' for each ghost that the move brings
     // nearer, among those that he can reach before the end of his power.
     double hunt = 0.003;
+    // door: while Pacman stands on the door of the house, no ghost can leave it. The table finds him safe there, and he
+    // would stay for ever: but nothing changes while he waits, and he must leave one day. So, without power, the
+    // probability of escaping of a move that puts him on the door, or leaves him there, is multiplied by
+    // leave_door^(k/3) with k ghosts in the house: with the three of them, to stay is worth the same as to leave.
+    bool door = true;
 };
 
 // The same rule as a term for each action, to add to the network's logits: the score above without the network's

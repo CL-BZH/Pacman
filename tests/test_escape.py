@@ -254,3 +254,27 @@ def test_training_with_guide(env):
     stats = a2c.update(states, actions, log_probs, np.random.RandomState(2).randn(64).astype(np.float32),
                        values, guide=guide)
     assert abs(stats["approx_kl"]) < 1e-6 and stats["clip_frac"] == 0.
+
+
+def test_door(env):
+    '''Pacman on the door of the house, the three ghosts inside: he must not wait there for ever (EscapeRule.door).'''
+    from cpp import bridge, escape
+    if not os.path.isfile(escape.TABLE):
+        pytest.skip("no escape table (python3 -m cpp.escape)")
+    from cpp.escape import Guide
+    guide = Guide(env)
+    np.random.seed(0)
+    env.reset()                                             # (the ghosts start in the house)
+    assert len(env.house_ghosts) == 3 and env.power_credit == 0
+    game = bridge.game_from_env(guide.pc, env)
+    state = game.get_state()
+    state["pacman"] = door = tuple(int(c) for c in env.map.house_door)
+    game.set_state(state)
+    escaping = np.array(guide.rule.table.escape(game, guide.rule.power_moves))
+    stays = np.array([tuple(int(c) for c in game.target(a)) == door for a in range(5)])
+    assert (escaping[stays] == 1.).all() and (escaping[~stays] < 0.95).all()          # the table: never leave
+    assert guide.rule.table.leave_door(game) == pytest.approx(escaping[~stays].max(), abs=1e-6)
+    uniform = [0.2] * 5
+    assert not stays[guide.pc.escape_rule(game, 0, uniform, guide.rule)]              # the player leaves
+    guide.rule.door = False
+    assert stays[guide.pc.escape_rule(game, 0, uniform, guide.rule)]

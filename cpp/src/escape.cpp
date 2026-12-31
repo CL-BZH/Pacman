@@ -283,8 +283,23 @@ double walk_left(const Game& game, Cell from) {
     return nearest(game.board(), from, c) + tree(game.board(), c);
 }
 
+double EscapeTable::leave_door(const Board& board) const {
+    const int house = static_cast<int>(cells_.size());
+    const Cell door = board.door();
+    double best = 0.;
+    for (const Cell& x : cells_)
+        if (board.dist(door.r, door.c, x.r, x.c) == 1) best = std::max(best, value(index(x), house, house, house));
+    return best;
+}
+
 std::array<double, kActions> escape_guide(const Game& game, const EscapeRule& rule) {
-    const std::array<float, kActions> q = rule.table->escape(game, rule.power_moves);
+    std::array<float, kActions> q = rule.table->escape(game, rule.power_moves);
+    if (rule.door && game.power_credit <= 1 && !game.house_ghosts.empty()) {
+        const Cell door = game.board().door();
+        const double wait = std::pow(rule.table->leave_door(game.board()), game.house_ghosts.size() / 3.);
+        for (int a = 0; a < kActions; ++a)
+            if (game.target(a) == door) q[a] *= static_cast<float>(wait);
+    }
     const double hurry = rule.patience > 0. ? std::clamp(game.n_steps / rule.patience, 0.25, 4.) : 1.;
     const bool hunting = rule.hunt > 0. && game.power_credit > std::max(1, rule.power_moves);
     const std::vector<Cell> cookies = cookies_of(game);
