@@ -938,7 +938,7 @@ def escape_training(out):
     '''The two trainings with the escape table (runs 22 and 23): the reward goes up, the games won go down.'''
     import csv
     rows = list(csv.DictReader(open(os.path.join(REPO, "Trainings/A2C/PPO_v2/escape_training.csv"))))
-    fig, axes = plt.subplots(1, 2, figsize=(7.2, 2.6))
+    fig, axes = plt.subplots(1, 2, figsize=(7.2, 2.0))
     for run, label, color, style in (("22", "run 22 (from run 20)", "#4c78a8", "-"),
                                      ("23", "run 23 (a new network)", "#e07b39", "--")):
         r = [x for x in rows if x["run"] == run]

@@ -680,31 +680,30 @@ the final player.
   If he is caught at this step, he gets $L$ instead of $\gamma G$, and loses
   $\gamma G - L$. If this happens with probability $\rho$, he loses $\rho
   (\gamma G - L)$ on average. The two losses are equal when
-  $\rho (\gamma G - L) = (1 - \gamma) G - \ell$. Since $\gamma G - L > 0$, we can
-  divide by it, which
+  $\rho (\gamma G - L) = (1 - \gamma) G - \ell$. Since $\gamma G - L > 0$,
+  we can divide by it, which
   gives $\rho$.
 \end{proof}
 
 \begin{pacman}{Our reward is in a hurry}{reward-price}
   In \code{v2}, $\gamma = 0.99$, $\ell = -0.15$ and $L = -35$. In $60$ games of
-  the final player, the mean of $G$ is $15$ (\code{Tools/reward\_price.py}). So
+  the final player, the mean of $G$ is $15$ (\code{Tools/reward\_price.py}):
   \[
     \rho = \frac{0.01 \times 15 + 0.15}{0.99 \times 15 + 35}
     = \frac{0.30}{49.85} \approx 0.6\% .
   \]
   The final player accepts $\lambda = 0.1\%$, and less at the start of the game.
-  The reward asks Pacman to take about six times more risk to save a step. The
-  networks did what they were asked.
+  The reward asks Pacman to take six times more risk to save a step, and the
+  networks did.
 \end{pacman}
 
-\needspace{15\baselineskip}
 Two more tests complete the picture.
 
 \begin{pacman}{What the new networks know}{escape-new-networks}
   \begin{itemize}
     \item \emph{Without the table}, run~22 wins $12.5\%$ of $1000$ games and
       run~23 $0.5\%$, against $72.8\%$ for run~20 on the same games. They leave
-      the danger to the table. Run~22 even forgot what run~20 knew.
+      the danger to the table: run~22 even forgot how to escape.
     \item \emph{With the table, and a network's opinion that counts four times
       less} ($\mu = 0.0005$), both play as well as run~20. On $1000$ games, the
       differences of games not won, without the luck, are $+0.4 \pm 0.8$ point
@@ -725,7 +724,8 @@ than run~20, which stays the network of the final player.
 \end{remark}
 
 With $\gamma = 0.997$, $\ell = -0.03$ and $L = -100$, the price is about
-$0.1\%$, as in the final player. A training with such a reward is the next thing to try.
+$0.1\%$, as in the final player. A training with such a reward is the next thing
+to try.
 
 \section{What did not work}
 \label{sec:v2-negative}
