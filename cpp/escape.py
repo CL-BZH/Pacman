@@ -110,17 +110,35 @@ def load_table(env, path=TABLE, ghost_model_file=GHOST_MODEL):
     return pc.EscapeTable(path, cells_of(env), bridge.make_ghost_model(pc, GhostModel.load(ghost_model_file or GHOST_MODEL)))
 
 
+class Guide:
+    '''
+    The escape table as a term added to the network's logits (escape_guide in src/escape.hpp): guide(env) gives one
+    number per action, 0 for the best one. With it, a network is trained to play with the table:
+        agent.run_episodes(..., guide=Guide(env))
+    '''
+    def __init__(self, env, path=TABLE, **settings):
+        from cpp import bridge
+        from cpp.build import load
+        self.pc, self.env_state = load(), bridge.env_state
+        self.rule = self.pc.EscapeRule()              # (the settings of the final player)
+        self.rule.table = load_table(env, path)
+        self.game = bridge.game_from_env(self.pc, env)
+        for name, value in settings.items():
+            setattr(self.rule, name, value)
+
+    def __call__(self, env):
+        self.game.set_state(self.env_state(env))
+        return self.pc.escape_guide(self.game, self.rule)
+
+
 class EscapePlayer:
     '''
     The network and the escape table, with the interface of the searches of pacman_play.py. At each move, Pacman
     weighs the risk, the walk that eats the cookies left and the network's opinion (EscapeRule in src/escape.hpp).
     '''
-    def __init__(self, agent, path=TABLE, walk=0.001, network=0.002):
-        from cpp.build import load
-        self.agent, self.pc = agent, load()
-        self.rule = self.pc.EscapeRule()
-        self.rule.table = load_table(agent.pacman_envs[0], path)
-        self.rule.walk, self.rule.network = walk, network
+    def __init__(self, agent, path=TABLE, **settings):
+        self.agent, self.guide = agent, Guide(agent.pacman_envs[0], path, **settings)
+        self.pc, self.rule = self.guide.pc, self.guide.rule
         self.n_searches = self.n_changed = 0
 
     def new_game(self):

@@ -860,18 +860,21 @@ def escape_map(out):
 
 
 def escape_results(out):
-    '''Games won on the same 10,000 games by run 20 alone, with the veto of the escape table and with the prices;
-    the real-time search on its own 14,040 games.'''
+    '''Games won by run 20 alone, with the veto of the escape table and with the prices (the same 10,000 games), by the
+    final player (10,000 other games) and by the real-time search (its own 14,040 games).'''
     folder = os.path.join(REPO, "Trainings/A2C/PPO_v2")
     won = {}
-    for line in open(os.path.join(folder, "escape_201001.jsonl")):
-        r = json.loads(line)
-        won.setdefault(r["player"], []).append(r["won"])
+    for name in ("escape_201001.jsonl", "escape_301001.jsonl"):
+        for line in open(os.path.join(folder, name)):
+            r = json.loads(line)
+            won.setdefault(r["player"], []).append(r["won"])
+    final = won["prices:0.001:0.002:4:500:0.003"]
     rows = [("network alone", np.mean(won["agent"]), len(won["agent"])),
             ("network and real-time search", 10560 / 14040, 14040),
             ("network and escape table: veto", np.mean(won["veto:0.01"]), len(won["veto:0.01"])),
-            ("network and escape table: prices", np.mean(won["prices:0.001:0.002"]), len(won["prices:0.001:0.002"]))]
-    fig, ax = plt.subplots(figsize=(6.4, 2.3))
+            ("network and escape table: prices", np.mean(won["prices:0.001:0.002"]), len(won["prices:0.001:0.002"])),
+            ("the final player: patience, hunting", np.mean(final), len(final))]
+    fig, ax = plt.subplots(figsize=(6.4, 2.8))
     for k, (label, w, n) in enumerate(rows):
         h = 1.96 * (w * (1 - w) / n) ** 0.5
         print(f"  {label}: {100 * w:.1f}% of {n} games (+/- {100 * h:.1f})")
@@ -884,6 +887,48 @@ def escape_results(out):
     ax.set_xlim(60, 100)
     ax.set_xlabel("games won (%)")
     ax.tick_params(axis="y", length=0, labelcolor=INK)
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.savefig(out, dpi=200, bbox_inches="tight", pad_inches=0.03)
+    print("saved", out)
+
+
+def escape_ruler(out):
+    '''The losses of two players on the same 2000 games, counted and without the surprise of the account.'''
+    rows = [json.loads(line) for line in open(os.path.join(REPO, "Trainings/A2C/PPO_v2/escape_risks_230001.jsonl"))]
+    players = [("prices:0.001:0.002:1", "first version", "#4c78a8", "o"),
+               ("prices:0.001:0.002:4:500:0.003", "final player", "#2ca02c", "D")]
+    fig, ax = plt.subplots(figsize=(6.4, 2.2))
+    for k, (name, label, color, marker) in enumerate(players):
+        games = [r for r in rows if r["player"] == name]
+        for y, x in ((0, [r["lost"] for r in games]), (1, [r["start"] + r["accepted"] + r["horizon"] for r in games])):
+            m, h = 100 * np.mean(x), 196 * np.std(x) / len(x) ** 0.5
+            print(f"  {label}, {'counted' if y == 0 else 'without the luck'}: {m:.2f}% (+/- {h:.2f})")
+            at = y + 0.26 * k - 0.13
+            ax.plot([m - h, m + h], [at, at], color=color, lw=2, solid_capstyle="butt")
+            ax.plot(m, at, marker, ms=6, color=color, label=label if y == 0 else None)
+    ax.set_yticks([0, 1], ["losses counted", "without the luck"])
+    ax.set_ylim(1.5, -0.5)
+    ax.set_xlim(3, 9)
+    ax.set_xlabel("games lost (%)")
+    ax.tick_params(axis="y", length=0, labelcolor=INK)
+    ax.legend(frameon=False, loc="center left", bbox_to_anchor=(1., 0.5), fontsize=9)
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.savefig(out, dpi=200, bbox_inches="tight", pad_inches=0.03)
+    print("saved", out)
+
+
+def escape_patience(out):
+    '''The price of a step in the final player (EscapeRule: walk, patience).'''
+    t = np.arange(801)
+    fig, ax = plt.subplots(figsize=(4.6, 2.4))
+    ax.plot(t, 0.1 * np.clip(t / 500, 0.25, 4.), color="#2ca02c", lw=2)
+    ax.axhline(0.1, color="#4c78a8", lw=1.5, ls="--")
+    ax.text(20, 0.106, "first version", color="#4c78a8", fontsize=9)
+    ax.text(330, 0.05, "final player", color="#2ca02c", fontsize=9, ha="left", va="top")
+    ax.set_xlim(0, 800)
+    ax.set_ylim(0, 0.18)
+    ax.set_xlabel("moves played")
+    ax.set_ylabel("risk for one step (%)")
     ax.spines[["top", "right"]].set_visible(False)
     fig.savefig(out, dpi=200, bbox_inches="tight", pad_inches=0.03)
     print("saved", out)
@@ -935,6 +980,8 @@ FIGURES = {"danger": ("v2_danger_map.png", danger), "planes": ("v2_distance_plan
            "attempts": ("v2_attempts.png", attempts),
            "escape_map": ("v2_escape_map.png", escape_map),
            "escape_results": ("v2_escape_results.png", escape_results),
+           "escape_ruler": ("v2_escape_ruler.png", escape_ruler),
+           "escape_patience": ("v2_escape_patience.png", escape_patience),
            "knowledge": ("v2_knowledge.png", knowledge),
            "ceiling": ("v2_ceiling.png", ceiling), "signtest": ("stats_sign_test.png", signtest),
            "power": ("stats_power.png", power), "nested": ("stats_nested.png", nested),

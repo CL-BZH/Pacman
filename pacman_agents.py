@@ -510,7 +510,8 @@ class A2C_PacmanAgent(PacmanAgent):
                      heat_warmup=2000, heat_state_file=None,
                      kl_target=None, kl_lr_bounds=(2.5e-5, 1e-3), kl_smoothing=1., start_lr=None,
                      teacher_data=None, teacher_coef=1., teacher_batch=256, teacher_changed_weight=5.,
-                     teacher_holdout=0., teacher_holdout_files=None, log_interval=500, save_interval=1_000_000, save_dir="./Tmp",
+                     teacher_holdout=0., teacher_holdout_files=None, guide=None, log_interval=500,
+                     save_interval=1_000_000, save_dir="./Tmp",
                      start_step=0, max_seconds=None, history=None):
         '''
         Train the agent.
@@ -567,6 +568,10 @@ class A2C_PacmanAgent(PacmanAgent):
                 held-out games are drawn only from these files: when the network was already
                 trained on the other files (an earlier round of teaching), only the new games
                 are unseen positions.
+            guide: if set, a function that gives, for an environment, the term added to the network's
+                logits, one number per action (cpp.escape.Guide: the escape table): the policy that
+                plays and that is trained is softmax(logits + guide(env)) (course, chapter 19).
+                The network must be played with the same guide afterwards.
             log_interval: print statistics every 'log_interval' finished games.
             save_interval: save the network every 'save_interval' steps (and, for a continuation,
                 Adam's state in pacman_a2c_optimizer.pth and the progress in
@@ -680,6 +685,7 @@ class A2C_PacmanAgent(PacmanAgent):
 
         buf_states = np.zeros((T, n_envs, *self.input_shape), dtype=np.float32)
         buf_actions = np.zeros((T, n_envs), dtype=np.int64)
+        buf_guide = np.zeros((T, n_envs, self.n_actions), dtype=np.float32) if guide is not None else None
         buf_log_probs = np.zeros((T, n_envs), dtype=np.float32)
         buf_values = np.zeros((T, n_envs), dtype=np.float32)
         buf_rewards = np.zeros((T, n_envs), dtype=np.float32)
@@ -771,7 +777,9 @@ class A2C_PacmanAgent(PacmanAgent):
 
             # Collect a rollout of T steps in every environment
             for t in range(T):
-                actions, log_probs, values = self.A2C.act(states)
+                if guide is not None:
+                    buf_guide[t] = [guide(env) for env in self.pacman_envs]
+                actions, log_probs, values = self.A2C.act(states, guide=None if guide is None else buf_guide[t])
                 buf_states[t] = states
                 buf_actions[t] = actions
                 buf_log_probs[t] = log_probs
@@ -863,7 +871,9 @@ class A2C_PacmanAgent(PacmanAgent):
             update_stats.append(self.A2C.update(buf_states.reshape(T * n_envs, *self.input_shape),
                                                 buf_actions.reshape(-1), buf_log_probs.reshape(-1),
                                                 advantages.reshape(-1), returns.reshape(-1),
-                                                teacher=teacher))
+                                                teacher=teacher,
+                                                guide=None if guide is None else
+                                                buf_guide.reshape(T * n_envs, self.n_actions)))
             if kl_target is not None:
                 d = update_stats[-1]["approx_kl"]
                 kl_avg = d if kl_avg is None else (1 - kl_smoothing) * kl_avg + kl_smoothing * d

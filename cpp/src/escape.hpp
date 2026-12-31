@@ -28,12 +28,19 @@ public:
     }
 
     // For each action, the probability of escaping after it: the first move of each ghost with its real
-    // direction, then the table. 1 for a move that leaves Pacman with his power.
-    std::array<float, kActions> escape(const Game& game) const;
+    // direction, then the table.
+    // Pacman's power: 1 while it lasts more than 'power_moves' moves (at least 1). In its last 'power_moves' moves,
+    // the end of the power is computed exactly, by the same dynamic programming over the cells that Pacman and the
+    // ghosts can reach before it, with the ghosts' moves of the model while he has power (escape_power). A ghost
+    // eaten goes to the house.
+    std::array<float, kActions> escape(const Game& game, int power_moves = 1) const;
 
 private:
     using Moves = std::vector<std::pair<int, double>>;     // (index of the next cell, probability)
     Moves ghost_moves(const Game& game, int id, const Situation& sit) const;
+    std::array<float, kActions> escape_power(const Game& game) const;
+    // The moves of ghost 'id' from 'place' averaged over the directions it can come from, Pacman on p.
+    Moves mean_moves(const Game& game, int id, int place, int p, bool power_before, bool power_after) const;
     int index(Cell x) const { return index_[x.r * columns_ + x.c]; }
     std::vector<Cell> cells_;
     std::vector<int> index_;
@@ -47,15 +54,30 @@ private:
 //  - tolerance > 0, a veto: only the moves whose probability of escaping is within 'tolerance' of the best one
 //    are allowed; among them, he plays the one that his network prefers.
 //  - tolerance = 0, prices: he plays the move of highest
-//        log(probability of escaping) - walk * (length of the walk that eats the cookies left)
-//            + network * log(probability that his network gives to the move).
-//    walk: the risk that he accepts to shorten this walk by one move; network: the same for the network's opinion.
+//        log(probability of escaping) + hunting
+//            + hurry * (network * log(probability that his network gives to the move)
+//                       - walk * (length of the walk that eats the cookies left)).
+//    walk: the risk that he accepts to shorten this walk by one move; network: the same for the network's opinion
+//    (it must be positive).
 struct EscapeRule {
     std::shared_ptr<const EscapeTable> table;   // (none: no rule)
     double tolerance = 0.;
     double walk = 0.001;
     double network = 0.002;
+    int power_moves = 4;                        // (EscapeTable.escape)
+    // patience > 0: hurry = moves played / patience, between 0.25 and 4: Pacman accepts little risk at first, and
+    // more and more as the limit of 800 moves comes nearer. (0: hurry = 1)
+    double patience = 500.;
+    // hunting: while his power lasts more than power_moves moves, 'hunt' for each ghost that the move brings
+    // nearer, among those that he can reach before the end of his power.
+    double hunt = 0.003;
 };
+
+// The same rule as a term for each action, to add to the network's logits: the score above without the network's
+// term, divided by hurry * network, and shifted so that the largest is 0. The move of highest score is the most
+// likely one of softmax(logits + guide), and a network can be trained with this policy
+// (A2C_PacmanAgent.run_episodes, guide).
+std::array<double, kActions> escape_guide(const Game& game, const EscapeRule& rule);
 
 // The way from 'from' to the nearest cookie, plus the minimum spanning tree of the cookies (0: no cookie left;
 // a cookie at 'from' is eaten).

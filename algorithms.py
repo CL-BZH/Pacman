@@ -198,12 +198,15 @@ class A2C:
         return states.to(self.device, dtype=torch.float32)
 
     @torch.no_grad()
-    def act(self, states, stochastic=True):
+    def act(self, states, stochastic=True, guide=None):
         '''
         Actions for a batch of states, with their log-probabilities and the
         state values (all as numpy arrays).
+        guide: optional array [batch, actions] added to the network's logits (see update).
         '''
         logits, values = self.a2c_net(self._tensor(states))
+        if guide is not None:
+            logits = logits + self._tensor(guide)
         dist = torch.distributions.Categorical(logits=logits)
         actions = dist.sample() if stochastic else logits.argmax(dim=1)
         return (actions.cpu().numpy(), dist.log_prob(actions).cpu().numpy(), values.cpu().numpy())
@@ -230,7 +233,7 @@ class A2C:
             advantages[t] = last_gae
         return advantages, advantages + values
 
-    def update(self, states, actions, old_log_probs, advantages, returns, teacher=None):
+    def update(self, states, actions, old_log_probs, advantages, returns, teacher=None, guide=None):
         '''
         PPO / A2C update on a rollout (all inputs flattened over steps and envs).
         teacher: optional (states, targets, weights, coef, batch), tensors on the device: a search's
@@ -238,9 +241,13 @@ class A2C:
             then adds coef times the weighted cross-entropy between a random batch of these targets
             and the policy, i.e. the KL divergence from the search's distribution to the policy up
             to a constant: the policy is pulled towards the search's choices while PPO goes on.
+        guide: optional array [batch, actions]: a fixed term added to the logits, the policy being
+            softmax(logits + guide) (residual policy learning). The rollout must have been played with
+            the same terms. The gradient reaches the network only: it learns what the guide does not say.
         Returns a dict of monitoring statistics.
         '''
         states = self._tensor(states)
+        guide = None if guide is None else self._tensor(guide)
         actions = torch.as_tensor(actions, device=self.device, dtype=torch.long)
         old_log_probs = torch.as_tensor(old_log_probs, device=self.device, dtype=torch.float32)
         advantages = torch.as_tensor(advantages, device=self.device, dtype=torch.float32)
@@ -257,6 +264,8 @@ class A2C:
             for k in range(self.n_minibatches):
                 idx = perm[k * mb_size:(k + 1) * mb_size]
                 logits, values = self.a2c_net(states[idx])
+                if guide is not None:
+                    logits = logits + guide[idx]
                 dist = torch.distributions.Categorical(logits=logits)
                 log_probs = dist.log_prob(actions[idx])
                 entropy = dist.entropy().mean()

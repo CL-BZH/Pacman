@@ -122,3 +122,135 @@ def test_escape(env):
                 checked += 1
         env.step(actions[np.random.randint(5)])
     assert checked > 300
+
+
+def test_escape_power(env):
+    '''The last moves of Pacman's power (EscapeTable.escape with power_moves = 2), term by term in Python.'''
+    from cpp import bridge, escape
+    if not os.path.isfile(escape.TABLE):
+        pytest.skip("no escape table (python3 -m cpp.escape)")
+    from cpp.build import load
+    from ghost_model import GhostModel, situation
+    from pacman_search import neighbour_cells
+    pc, model, cells = load(), GhostModel.load(escape.GHOST_MODEL), escape.cells_of(env)
+    N, index = len(cells), {c: i for i, c in enumerate(cells)}
+    V = np.memmap(escape.TABLE, np.uint16, "r", shape=(N, N + 1, N + 1, N + 1))
+    table, HOUSE = escape.load_table(env), "house"
+    cell = lambda c: tuple(int(v) for v in c)
+    number = lambda c: N if c == HOUSE else index[c]
+
+    def law(g, place, heading, sit):
+        '''{cell: probability} for the move of ghost g; heading "any": the average over its possible directions.'''
+        if place == HOUSE:
+            return {HOUSE: 1.}
+        headings = [heading] if heading != "any" else \
+            [env.headings[(place[0] - c[0], place[1] - c[1])] for c in neighbour_cells(env, place) if c != place]
+        out = {}
+        for h in headings:
+            to, cum = model.distribution(env, g, place, h, sit)
+            for c, w in zip(to, np.diff(cum, prepend=0.)):
+                out[cell(c)] = out.get(cell(c), 0.) + w / len(headings)
+        return out
+
+    def after(p, q, places, headings, credit, first):
+        '''The probability of escaping if Pacman goes from p to q with 'credit' moves of power left.'''
+        cookie = q in [cell(c) for c in env.power_cookies]
+        power, laws = credit > 1 or cookie, []
+        for g in range(3):
+            if g > 0 and places[g] == q:                       # Pacman arrives on it
+                laws.append({HOUSE: 1.} if credit > 1 else {})
+                continue
+            sit = (p, q, True, power) if first else ((p, p) if g == 0 else (q, q)) + (True, power)
+            out = {}
+            for c, w in law(g, places[g], headings[g], sit).items():
+                if (g == 0 and (c == p or (c == q and credit > 1))) or (g > 0 and c == q and power):
+                    c = HOUSE                                  # eaten
+                elif c == q:
+                    continue                                   # Pacman is caught
+                out[c] = out.get(c, 0.) + w
+            laws.append(out)
+        total = 0.
+        for c0, w0 in laws[0].items():
+            for c1, w1 in laws[1].items():
+                for c2, w2 in laws[2].items():
+                    if cookie:
+                        v = 1.
+                    elif credit == 1:
+                        v = V[index[q], number(c1), number(c2), number(c0)] / 65535.
+                    else:
+                        v = max(after(q, t, (c0, c1, c2), ("any",) * 3, credit - 1, False)
+                                for t in {cell(c) for c in neighbour_cells(env, q)} | {q})
+                    total += w0 * w1 * w2 * v
+        return total
+
+    np.random.seed(5)
+    env.reset()
+    actions, checked = list(env.actions), {1: 0, 2: 0}
+    while min(checked.values()) < 12:
+        if env.end:
+            env.reset()
+        near = [g for g in env.ghosts if env.maze_distances()[cell(g.pos)][cell(env.current_pacman_pos)] < 6]
+        if env.power_credit in checked and near and checked[env.power_credit] < 12:
+            got = table.escape(bridge.game_from_env(pc, env), 2)
+            ghosts = {g.id: (cell(g.pos), g.heading) for g in env.ghosts}
+            places = tuple(ghosts[g][0] if g in ghosts else HOUSE for g in range(3))
+            headings = tuple(ghosts[g][1] if g in ghosts else None for g in range(3))
+            for a, action in enumerate(actions):
+                p, q = situation(env, action)[:2]
+                assert got[a] == pytest.approx(after(cell(p), cell(q), places, headings, env.power_credit, True), abs=1e-5)
+            checked[env.power_credit] += 1
+        env.step(actions[np.random.randint(5)])
+
+
+def test_guide(env):
+    '''The guide is the rule: the same move, and the terms of its definition (cpp/src/escape.hpp).'''
+    from cpp import bridge, escape
+    if not os.path.isfile(escape.TABLE):
+        pytest.skip("no escape table (python3 -m cpp.escape)")
+    from cpp.escape import Guide
+    guide, rng = Guide(env), np.random.RandomState(0)
+    pc, rule = guide.pc, guide.rule
+    np.random.seed(4)
+    env.reset()
+    actions, distance, hunted = list(env.actions), env.maze_distances(), 0
+    for _ in range(400):
+        if env.end:
+            env.reset()
+        got, game, probs = np.array(guide(env)), bridge.game_from_env(pc, env), rng.dirichlet(np.ones(5))
+        assert got.max() == 0. and pc.escape_rule(game, 0, list(probs), rule) == np.argmax(got + np.log(probs))
+        hurry, score = min(4., max(0.25, env.n_steps / rule.patience)), []
+        for a, e in enumerate(rule.table.escape(game, rule.power_moves)):
+            there = bridge.game_from_env(pc, env)
+            state = there.get_state()
+            q = tuple(int(c) for c in game.target(a))
+            state["pacman"] = q
+            there.set_state(state)
+            s = np.log(max(e, 1e-9)) - hurry * rule.walk * pc.walk_left(there)
+            if env.power_credit > rule.power_moves:
+                p = tuple(int(c) for c in env.current_pacman_pos)
+                for g in env.ghosts:
+                    x = tuple(int(c) for c in g.pos)
+                    if distance[p][x] <= env.power_credit and distance[q][x] < distance[p][x]:
+                        s, hunted = s + rule.hunt, hunted + 1
+            score.append(s / (hurry * rule.network))
+        assert got == pytest.approx(np.array(score) - max(score), abs=2e-2)
+        env.step(actions[int(np.argmax(got))])
+    assert hunted > 20
+
+
+def test_training_with_guide(env):
+    '''The policy that plays and the policy that is updated are the same one: softmax(logits + guide).'''
+    import torch
+    from algorithms import A2C
+    torch.manual_seed(0)
+    a2c = A2C((4, 13, 13), 5, ppo_epochs=1, n_minibatches=1, device="cpu")
+    states = np.random.RandomState(0).rand(64, 4, 13, 13).astype(np.float32)
+    guide = -np.random.RandomState(1).exponential(3., (64, 5)).astype(np.float32)
+    actions, log_probs, values = a2c.act(states, guide=guide)
+    logits = a2c.a2c_net(torch.from_numpy(states))[0].detach().numpy() + guide
+    expected = logits - np.log(np.exp(logits).sum(1, keepdims=True))
+    assert log_probs == pytest.approx(expected[np.arange(64), actions], abs=1e-5)
+    assert (a2c.act(states, stochastic=False, guide=guide)[0] == logits.argmax(1)).all()
+    stats = a2c.update(states, actions, log_probs, np.random.RandomState(2).randn(64).astype(np.float32),
+                       values, guide=guide)
+    assert abs(stats["approx_kl"]) < 1e-6 and stats["clip_frac"] == 0.

@@ -1875,6 +1875,74 @@ Where the losses come from (`Tools/escape.py risks`, 2000 games from seed 230001
 chapter 19): start 35.8 (+/- 5.3), accepted 89.8 (+/- 1.9), surprise -12.5 (+/- 22.3), horizon 24.0 (+/- 1.3). On 600
 games, the accepted risks alone (26.9) had seemed to explain all the losses (25): that was partly luck.
 
+**A bug, found later.** On the last move of Pacman's power, ghost 0 moves before the power ends: if it meets Pacman, it is
+eaten. The code counted this as a capture. The player hardly changed, but the account did: with the correction, on the
+same 2000 games (138 lost), start 12.3 (+/- 2.0), accepted 89.8 (+/- 1.9), surprise 11.9 (+/- 21.7), horizon 24.0
+(+/- 1.3). The bad positions at the end of the power are 0.6% of the games, not 1.8%.
+
+### The final player: the end of the power, patience, hunting
+
+**The two rules of the house** are taken from the game's settings, not learnt: without power and with the door free, a
+ghost leaves the house with probability 0.1 per move, and an eaten ghost goes back to it at once. Can they be seen by
+watching? In 1000 games (seeds 250001 on), a ghost alone in the house with the door free left it with probability
+0.0980 (+/- 0.0045) per move, and none left in 34,778 occasions while Pacman had power.
+
+**A ruler without luck.** The surprise has mean 0, so start + accepted + horizon has the same mean as the losses, with an
+interval about 7 times narrower (6.31% +/- 0.16 on 2000 games, against 6.9% +/- 1.1 for the losses counted):
+`Tools/escape.py risks` (`Trainings/A2C/PPO_v2/escape_risks_230001.jsonl`). It is right if the ghosts move as in the model, so the final result is still counted.
+
+**The end of the power** (`power_moves`): in the last n moves of the power, the probability of escaping is computed by
+dynamic programming over the cells that Pacman and the ghosts can reach. Time per position: 0.14 ms for n = 2, 0.9 ms for
+3, 4.4 ms for 4, 21 ms for 5. With n = 4, the start goes from 0.62% to 0.30% of the games.
+
+**Patience** (`patience`): both prices are multiplied by (moves played / patience), between 0.25 and 4. On 1500 games (seed
+240001), without the luck:
+
+| patience | Lost | Not finished | Moves |
+|---|---|---|---|
+| none | 6.06% | 0.73% | |
+| 400 | 5.16% | 0.80% | 397 |
+| 600 | 4.64% | 1.47% | 422 |
+
+**Hunting** (`hunt`). Seen by watching the player: Pacman no longer tried to eat the ghosts. It was true: 1.17 ghosts
+eaten per game (+/- 0.05), against 1.35 (+/- 0.05) for run 20 alone (2000 games, seed 230001). With power he is safe
+everywhere, so only the walk to the cookies counted. A bonus for each ghost that a move brings nearer, among those that he
+can reach before the end of his power, on 1000 games (seed 246001), all with n = 4:
+
+| | Lost, without the luck | Not finished | Ghosts eaten |
+|---|---|---|---|
+| no patience, no hunting | 6.15% | 0.80% | 1.19 |
+| patience 500 | 4.85% | 1.80% | 1.13 |
+| patience 500, the network alone during the power | 4.81% | 1.50% | 1.17 |
+| patience 500, hunting 0.003 | 4.93% | 1.10% | 1.84 |
+| patience 500, hunting 0.01 | 5.07% | 1.10% | 1.99 |
+
+Hunting has no measurable effect on the losses. Patience 500 and hunting 0.003 were kept, and played 10,000 new games
+(seeds 301001 on) with the first version (the bug corrected):
+
+| Same 10,000 games | Won | Lost | More than 800 moves | Moves per game |
+|---|---|---|---|---|
+| first version | 92.1% | 691 | 100 | 368 |
+| **the final player** | **93.3%** | 514 | 156 | 428 |
+
++1.2 points (0.5 to 1.9), p = 0.0005. Per-game results: `Trainings/A2C/PPO_v2/escape_301001.jsonl`.
+
+### Training with the escape table
+
+Run 20 learnt to survive alone. With the table, the rule plays the most likely move of softmax(z + b), where z is the
+network's logits and b, the guide, is what the table says: b = (log E + hunting) / (hurry x 0.002) - 0.5 x walk. This is a
+policy, so PPO can train it: b is fixed, the gradient reaches z only, and the network learns what the table does not
+know (residual policy learning). In the code: `cpp.escape.Guide`, `A2C.act` and `A2C.update` (`guide`),
+`Tools/train_escape.py`.
+
+Two trainings are ready for Kaggle (`Tools/train_escape_kaggle.ipynb`), 40M steps each, one per GPU: run 22 continues run
+20 (learning rate from 1e-4 to 2.5e-5: at 2.5e-5, an update changes the policy by a KL of 1e-4 only, against 1.3e-3 at
+1e-4), run 23 starts from a new network (as run 6, 2.5e-4 to 2.5e-5). A trial of 350,000 steps of run 23 on a CPU: hardly
+any capture from the start, but 75% to 95% of the training games are not finished after 1000 moves; the first progress
+is slow. Decided before: only the last network of each is judged, on 3000 new games (seeds
+320001 on) against run 20 with the table, by the ruler without luck; a gain whose 95% interval is above 0 is then
+confirmed on 10,000 games.
+
 ### What game v2 taught
 
 The work on `v2` went through several wrong turns; the methods that got it out of them are worth

@@ -26,7 +26,7 @@ results quoted were obtained with it.
 | 16. Game v2: measuring and diagnosing an agent | Precision of a win rate, looking at the losses, late starts, rewards, the search's ceiling, expert iteration, the plateau, what all the agents have in common |
 | 17. Game v2: a fair search, as a player and as a teacher | A ghost model learnt by watching, judging a model by its planner, the search as teacher inside PPO, copying without playing |
 | 18. Game v2: a player in real time | The taught network inside the search, the ghosts' routes, a search in real time, lost games replayed, exits and power cookies, Pacman knowing the dice |
-| 19. Game v2: the escape game, solved exactly | Dynamic programming over 719 million positions, one ghost at a time; a veto, prices, the accepted risks; the final player; what did not work, eleven methods |
+| 19. Game v2: the escape game, solved exactly | Dynamic programming over 719 million positions, one ghost at a time; a veto, prices, the accepted risks, a ruler without luck, patience and hunting; the final player; what did not work, eleven methods |
 | Appendix A. Deciding whether a difference is real | Standard errors, p-values (with proofs), the sign test on the same games, what pairing gains, games needed (power), many comparisons and the Bonferroni correction, game noise against training noise |
 | Appendix B. From an expectation to the code | Monte Carlo estimates, nested Monte Carlo and why one action per state is enough (with proofs), the inner sum computed exactly (the entropy), a control variate (the KL estimate), the three levels of the policy gradient, losses whose gradient is the estimate, the critic's regression on one noisy target, where the future is cut, the teacher's weighted mean, the search's averages |
 

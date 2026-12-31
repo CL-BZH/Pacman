@@ -9,7 +9,7 @@ is missing is a way of looking \emph{far}, at all that the ghosts may do.
 \medskip
 This chapter finds one, by going back to the oldest method of this course,
 dynamic programming (\cref{ch:dp}). It takes the same network from $69\%$ to
-$92\%$ of the games.
+$93\%$ of the games.
 
 \section{Leave the cookies aside}
 
@@ -112,11 +112,25 @@ $6$ minutes (\code{cpp/escape\_solve.cpp}).
 \paragraph{Is it fair?} The probabilities $P_0$, $P_1$, $P_2$ come from the
 model of the ghosts learnt by watching games (\cref{sec:ghost-world-model}),
 with the routes (\cref{sec:v2-routes}). They do not come from the game's code.
-As in the search, two rules are known: the chance that a ghost leaves its
-house, and the return of an eaten ghost. One thing is lost: the model also
-uses the direction of a ghost's last move, which would multiply the number of
-states by about $3^3 = 27$. The table uses the average over the directions
-from which the ghost can come.
+One thing is lost: the model also uses the direction of a ghost's last move,
+which would multiply the number of states by about $3^3 = 27$. The table uses
+the average over the directions from which the ghost can come.
+
+\medskip
+As in the search, two rules about the house are taken from the settings of the
+game, not learnt.
+\begin{itemize}
+  \item \emph{Leaving the house.} When Pacman has no power and the door is free,
+    a ghost in the house leaves it with probability $0.1$ at each move. While
+    Pacman has power, no ghost leaves.
+  \item \emph{Going back.} A ghost that Pacman eats is put back in the house at
+    once.
+\end{itemize}
+Would Pacman have to be told? The second rule is seen the first time that he
+eats a ghost. For the first one, we counted in $1000$ watched games. A ghost
+alone in the house, with the door free, left it with probability $0.098 \pm
+0.005$ per move. While Pacman had power, a ghost could have left $34\,778$
+times, and none did. A player who watches the games finds the same two rules.
 
 \section{Is the table right?}
 
@@ -164,6 +178,7 @@ now use its real direction. A move is forbidden if $E(q)$ is more than
 $\tau$ below the best one. Among the moves that are left, Pacman plays the one
 that his network prefers.
 
+\needspace{12\baselineskip}
 \begin{pacman}{How strict should the veto be?}{escape-veto}
   Run~20, on $400$ games:
   \begin{center}
@@ -242,7 +257,7 @@ and $\mu = 0.002$ were chosen on $2000$ games, among five settings that won
 $91$ to $93\%$ of them.
 
 \begin{pacman}{The escape table, on new games}{escape-results}
-  The settings being fixed, the players play $10\,000$ games that nobody had
+  The settings being fixed, the players played $10\,000$ games that nobody had
   seen (\code{Tools/escape.py}):
   \begin{center}
     \begin{tabular}{@{}lcccc@{}}
@@ -259,16 +274,8 @@ $91$ to $93\%$ of them.
   The prices add $23.5$ points to the network ($95\%$ interval: $22.4$ to
   $24.5$): $2830$ games are won only with them, $483$ only without them. The
   games become longer, $370$ moves instead of $271$: Pacman takes his
-  time.\end{pacman}
-
-\begin{figure}[!htb]
-  \centering
-  \includegraphics[width=0.85\textwidth]{../Media/v2_escape_results.png}
-  \caption{The games won by the same network, run~20, with $95\%$ intervals. The
-    real-time search played its own $14\,040$ games; the three other players
-    played the same $10\,000$.}
-  \label{fig:v2-escape-results}
-\end{figure}
+  time.
+\end{pacman}
 
 The table is also much faster than the search. For each move, the player
 evaluates his network once, and reads a few hundred numbers in the table.
@@ -279,7 +286,8 @@ One game in thirteen is still not won. Did the table miss a danger, or did
 Pacman take a risk that he knew? The table can tell, by an exact account.
 
 \medskip
-Look at the moves that Pacman makes without power. For each of them, let $V$ be
+Look at the moves that Pacman makes without power, the last move of his power
+included (it ends without power). For each of them, let $V$ be
 the best probability of escaping before the move, $E$ the probability of
 escaping after the move that he plays, and $V'$ the best probability at the next
 position. If he is caught, $V' = 0$; if he gets the power or wins, he is safe
@@ -320,19 +328,19 @@ Each term has a meaning.
 \end{itemize}
 
 \begin{pacman}{The bill}{escape-bill}
-  The final player lost $137$ of $2000$ new games (\code{Tools/escape.py
-  risks}). Added over these games, the four terms are
+  Pacman, with the prices, lost $138$ of $2000$ new games
+  (\code{Tools/escape.py risks}). Added over these games, the four terms are
   \begin{center}
     \begin{tabular}{@{}lcc@{}}
       \toprule
       & games lost & $95\%$ interval \\
       \midrule
-      start & $36$ & $\pm 5$ \\
+      start & $12$ & $\pm 2$ \\
       accepted & $90$ & $\pm 2$ \\
-      surprise & $-13$ & $\pm 22$ \\
+      surprise & $12$ & $\pm 22$ \\
       horizon & $24$ & $\pm 1$ \\
       \midrule
-      total & $137$ & \\
+      total & $138$ & \\
       \bottomrule
     \end{tabular}
   \end{center}
@@ -341,15 +349,196 @@ Each term has a meaning.
 The surprise is $0$ within its uncertainty: nothing shows that the model of the
 ghosts is wrong. Pacman is not caught because he did not see the danger. Two
 thirds of his losses are small risks that he took knowingly, one after the
-other, to reach the cookies. About a quarter comes from the \emph{start}:
-while he has his power, the table is not used, and his power can end next to a
-ghost.
+other, to reach the cookies.
 
 \medskip
-So there are two ways to win more. The first is to prepare the end of the power.
-The second is to reach the same cookies with less risk: at a better moment, by a
-better way, or in a better order. The table cannot tell him how, since it knows
-nothing of the cookies. This is a task for learning.
+So the way to win more is to reach the same cookies with less risk. The rest of
+the chapter does it, with three changes of the score. To judge small changes, we
+first need a better ruler.
+
+\section{A ruler without luck}
+\label{sec:v2-ruler}
+
+Counting losses is a noisy measure. The account of \cref{prop:escape-account}
+gives a better one for free. The surprise has mean $0$: it is the luck of the
+player, good or bad. Leave it out.
+
+\begin{proposition}{The losses without the luck}{escape-ruler}
+  For one game, let $X$ be $1$ if Pacman is caught and $0$ otherwise, and let
+  $S$ be the surprise. If the ghosts move as the table supposes, then $Y = X -
+  S$, the sum of the start, the accepted risks and the horizon, has the same
+  mean as $X$:
+  \[
+    \E[Y] = \E[X] = \Prob(\text{caught}) .
+  \]
+\end{proposition}
+
+\begin{proof}
+  By \cref{prop:escape-account}, $X = Y + S$, so $\E[Y] = \E[X] -
+  \E[S]$. The number $S$ is a sum of terms $E - (1 - \gamma) - \gamma V'$,
+  one for each move. Given the position and the move played, $E$ is a fixed
+  number, and by the Bellman equation it is the mean of $(1 - \gamma) + \gamma
+  V'$. Each term therefore has mean $0$ given the past, so $\E[S] = 0$.
+  Hence $\E[Y] = \E[X]$.
+\end{proof}
+
+\Cref{fig:v2-escape-ruler} compares the two rulers.
+
+\begin{pacman}{How much better is this ruler?}{escape-ruler-example}
+  In the $2000$ games of \cref{pac:escape-bill}, counting the losses gives
+  $138 / 2000 = 6.9\%$, with a $95\%$ interval of
+  \[
+    \pm 1.96 \sqrt{\frac{0.069 \times 0.931}{2000}} = \pm 1.1 \text{ points.}
+  \]
+  The mean of $Y$ on the same games is $6.31\%$, with an interval of $\pm 0.16$
+  point. It is $1.1 / 0.16 \approx 7$ times narrower. An interval shrinks like
+  one over the square root of the number of games, so counting losses would need
+  about $7^2 \approx 50$ times more games to do as well.
+\end{pacman}
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=0.9\textwidth]{../Media/v2_escape_ruler.png}
+  \caption{Two players, each on the same $2000$ games: the first version of
+    this chapter (blue circles) and the final player of
+    \cref{sec:v2-escape-better} (green diamonds). The share of games lost, with
+    $95\%$ intervals, counted (top) and without the luck (bottom). The second
+    ruler separates the two players clearly.}
+  \label{fig:v2-escape-ruler}
+\end{figure}
+
+This is a \emph{control variate}, as in \cref{sec:app-kl}: we subtract
+from a noisy number something of mean $0$ that moves with it. The ruler has two
+limits. It is right only if the model of the ghosts is right, so the final
+result must still be counted on games that are really won or lost. And it says
+nothing of the games that are not finished, which must be counted beside it.
+
+\section{Three improvements}
+\label{sec:v2-escape-better}
+
+\paragraph{The end of the power.} The first version did not use the table while
+Pacman had power. His power could end next to a ghost: this is most of the term
+\emph{start}. But the end of the power can be computed too. Suppose that $n$
+moves of power are left. The table gives the probability of escaping when the
+power is over. One step of dynamic programming gives it for one move of power
+left, another step for two moves, and so on up to $n$. Pacman and the ghosts
+cannot go far in a few moves, so only the cells that they can reach are
+computed. The time grows fast with $n$: $0.9$~ms for $n = 3$, $4$~ms for $n =
+4$, $21$~ms for $n = 5$. The player uses $n = 4$.
+
+\paragraph{Patience.} The price $\lambda$ was the same during the whole game.
+But a game may last $800$ moves, and Pacman was done after $370$ on average. At
+the start he has plenty of time, and he can wait for the ghosts to go away. We
+multiply both prices by a factor that grows with the number $t$ of moves played:
+\begin{equation}
+  \label{eq:escape-patience}
+  \kappa_t = \min\Bigl(4, \max\Bigl(\tfrac14, \tfrac{t}{500}\Bigr)\Bigr) .
+\end{equation}
+At the start $\kappa_t = \tfrac14$, and a step is worth a risk of only
+$0.025\%$.
+After $500$ moves we are back to the first price, $0.1\%$
+(\cref{fig:v2-escape-patience}).
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=0.62\textwidth]{../Media/v2_escape_patience.png}
+  \caption{The risk that Pacman accepts to save one step, $\kappa_t \lambda$, as
+    a function of the moves played. The dashed line is the constant price of
+    the first version.}
+  \label{fig:v2-escape-patience}
+\end{figure}
+
+\paragraph{Hunting.} The third change comes from watching the player. He did not
+care any more about the ghosts that he could eat. The count confirms it: $1.17$
+ghosts eaten per game, against $1.35$ for the network alone. The reason is in
+the score. While Pacman has power, he is safe, so $\ln E(q) = 0$ for all the
+moves. Only the walk and the network's opinion are left, and the walk pulls him
+to the cookies. Yet an eaten ghost is locked in its house for the rest of the
+power, and leaves it only some time later: the maze is safer. So we add a small
+bonus $\eta$ for each ghost that the move brings nearer, among those that
+Pacman can reach before his power ends. Let $n(q)$ be the number of these
+ghosts.
+
+\begin{definition}{The final score}{escape-final-score}
+  After $t$ moves, Pacman plays the move of highest score
+  \begin{equation}
+    \label{eq:escape-final-score}
+    \ln E(q) + \eta\, n(q) + \kappa_t \bigl(\mu \ln \pi(q) - \lambda\, D(q)
+    \bigr),
+  \end{equation}
+  with $\lambda = 0.001$, $\mu = 0.002$ and $\eta = 0.003$. While more than $4$
+  moves of power are left, $E(q) = 1$. With $4$ moves or fewer, or without
+  power, $n(q) = 0$.
+\end{definition}
+
+\begin{pacman}{A choice during the power}{escape-hunt-example}
+  Pacman has $10$ moves of power left, after $t = 250$ moves of the game:
+  $\kappa_t = 250 / 500 = 0.5$. Move $A$ goes towards the cookies ($D = 40$).
+  Move $B$
+  goes towards a ghost, $5$ cells away, and away from the cookies ($D = 42$).
+  The network likes them equally. The difference of the scores is
+  \[
+    B - A = \eta - \kappa_t\, \lambda\, (42 - 40)
+    = 0.003 - 0.5 \times 0.001 \times 2 = 0.002 > 0 .
+  \]
+  Pacman hunts. Without the term $\eta$, the difference is $-0.001$, and he goes
+  to the cookies.
+\end{pacman}
+
+\begin{pacman}{What each change brings}{escape-tuning}
+  The new ruler, on $1000$ games:
+  \begin{center}
+    \begin{tabular}{@{}lccc@{}}
+      \toprule
+      & lost & not finished & ghosts eaten \\
+      & (without luck) & & per game \\
+      \midrule
+      with the end of the power & $6.15\%$ & $0.8\%$ & $1.19$ \\
+      and the patience & $4.85\%$ & $1.8\%$ & $1.13$ \\
+      and the hunt & $4.93\%$ & $1.1\%$ & $1.84$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  The intervals of the first column are about $\pm 0.2$ point. On the $2000$
+  games of \cref{pac:escape-bill}, the end of the power halves the term
+  \emph{start},
+  from $12$ to $6$ games: this is $0.3$ point.
+\end{pacman}
+
+Patience is what counts. It removes about one loss in five, and pays with a few
+games that are not finished. The hunt has no measurable effect on the losses, in
+one direction or the other. It was kept because it costs nothing, and because
+Pacman plays as one expects of him.
+
+\begin{pacman}{The final player, on new games}{escape-final-results}
+  The first version (the prices of \cref{def:escape-prices}) and the final one
+  played the same $10\,000$ new games:
+  \begin{center}
+    \begin{tabular}{@{}lcccc@{}}
+      \toprule
+      & won & lost & not finished & moves per game \\
+      \midrule
+      first version & $92.1\%$ & $6.9\%$ & $1.0\%$ & $368$ \\
+      final player & $\mathbf{93.3\%}$ & $5.1\%$ & $1.6\%$ & $428$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  The gain is $1.2$ points ($95\%$ interval: $0.5$ to $1.9$, $p = 0.0005$). He
+  loses $514$ games instead of $691$, a quarter fewer, but he does not finish
+  $156$ games instead of $100$.
+\end{pacman}
+
+\Cref{fig:v2-escape-results} gathers the players built on run~20.
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=0.85\textwidth]{../Media/v2_escape_results.png}
+  \caption{The games won by the same network, run~20, with $95\%$ intervals. The
+    real-time search played its own $14\,040$ games. Run~20 alone, the veto and
+    the prices played the same $10\,000$ games, and the final player $10\,000$
+    others.}
+  \label{fig:v2-escape-results}
+\end{figure}
 
 \begin{remark}{Lesson: solve exactly the part that can be solved}%
   {lesson-exact-part}
@@ -359,6 +548,7 @@ nothing of the cookies. This is a task for learning.
   Solve this sub-problem exactly, and let learning do the rest.
 \end{remark}
 
+\needspace{8\baselineskip}
 \begin{remark}{Lesson: a plateau can hide a missing question}%
   {lesson-missing-question}
   Twenty trainings and a dozen searches stopped below $80\%$. They all asked:
@@ -371,7 +561,8 @@ nothing of the cookies. This is a task for learning.
 \label{sec:v2-final}
 
 The project of \code{v2} ends with this player: run~20, taught by the search of
-\cref{ch:v2-search}, and the escape table. The command is
+\cref{ch:v2-search}, and the escape table, with the score of
+\cref{def:escape-final-score}. The command is
 \begin{center}
   \code{pacman\_play.py -g v2 -{}-escape}
 \end{center}
@@ -491,8 +682,9 @@ of games they won.
     agent with the MCTS, ghost model learnt with routes (fair) & $79\%$ \\
     the same, $25$ simulations, in real time ($14\,040$ games) & $75\%$ \\
     \midrule
-    \textbf{the final player}: run 20 and the escape table ($10\,000$ games)
-      & $\mathbf{92.5\%}$ \\
+    run 20 and the escape table, first version ($10\,000$ games) & $92.5\%$ \\
+    \textbf{the final player}: the same, with patience and hunting
+      ($10\,000$ games) & $\mathbf{93.3\%}$ \\
     \bottomrule
   \end{tabular}
   \caption{The agents of these chapters, each evaluated on $3000$ games that

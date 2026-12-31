@@ -2,12 +2,13 @@
 The network of run 20 with the escape table (cpp/escape.py), on game v2.
 
     python3 -m cpp.escape                                   # first: the table
-    python3 Tools/escape.py play --players agent veto:0.01 prices:0.001:0.002 [--games 1000] [--seed 1] [--out F.jsonl]
+    python3 Tools/escape.py play --players agent prices:0.001:0.002:4:500:0.003 [--games 1000] [--seed 1] [--out F.jsonl]
     python3 Tools/escape.py summary F.jsonl [G.jsonl ...]   # paired comparisons with the first player
-    python3 Tools/escape.py risks [--games 600] [--seed 1]  # does the table see the losses coming?
+    python3 Tools/escape.py risks [--games 600] [--checkpoint A.pth B.pth]  # where the losses come from
     python3 Tools/escape.py survive [--games 400]           # Pacman only escapes: is the table right?
 
-Players: agent (the network alone), veto:TOLERANCE, prices:WALK:NETWORK (EscapeRule in cpp/src/escape.hpp).
+Players: agent (the network alone), veto:TOLERANCE, prices:WALK:NETWORK[:POWER_MOVES[:PATIENCE[:HUNT]]] (EscapeRule in
+cpp/src/escape.hpp).
 Results by game: "player", "seed", "won", "aborted" (more than 800 moves), "moves", "changed" (moves changed by the
 table), "cause" (of a loss).
 '''
@@ -16,7 +17,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "Tools")]
 import numpy as np
 CHECKPOINT = os.path.join(ROOT, "Trainings/A2C/PPO_v2/pacman_a2c_teacher_r3.pth")
-PRICES = "prices:0.001:0.002"
+TERMS = ("start", "accepted", "surprise", "horizon")
+PRICES = "prices:0.001:0.002:4:500:0.003"      # the final player (without the last three: 1, 0 and 0)
 
 
 def make_player(name, checkpoint=CHECKPOINT, threads=2):
@@ -33,7 +35,9 @@ def make_player(name, checkpoint=CHECKPOINT, threads=2):
     kind, *x = name.split(":")
     x = [float(v) for v in x]
     rule = {"agent": lambda: {}, "veto": lambda: dict(escape=TABLE, tolerance=x[0]),
-            "prices": lambda: dict(escape=TABLE, walk=x[0], network=x[1])}[kind]()
+            "prices": lambda: dict(escape=TABLE, walk=x[0], network=x[1],
+                                   power_moves=int(x[2]) if len(x) > 2 else 1, patience=x[3] if len(x) > 3 else 0.,
+                                   hunt=x[4] if len(x) > 4 else 0.)}[kind]()
     return CppPlayer(agent, ghost_model_file=GHOST_MODEL, sparse=True, lanes=threads, threads=threads, **rule)
 
 
@@ -44,7 +48,7 @@ def batches(games):
 def play(a):
     from collections import Counter
     for name in a.players:
-        t, player = time.time(), make_player(name, a.checkpoint, a.threads)
+        t, player = time.time(), make_player(name, a.checkpoint[0], a.threads)
         recs = player.play(batches(a.games), a.seed)
         rows = [{"player": name, "seed": r["seed"], "won": bool(not r["lost"] and not r["aborted"]),
                  "aborted": bool(r["aborted"]), "moves": r["moves"], "changed": r["exits"], "cause": r["cause"]}
@@ -79,30 +83,30 @@ def summary(files):
         print(text)
 
 
-def risks(a):
+def account(player, games, seed):
     '''
-    Where the losses come from. While Pacman has no power, let V be the table's value of a position (the best
-    probability of escaping), E that of the move played, and V' the value of the next position (0 if he is caught, 1
-    if he gets the power or wins). The table says E = mean of 0.01 + 0.99 V' (the escape game stops with probability
-    0.01). From one position to the next,
+    Where the losses come from. While Pacman has no power (or in its last moves, which the player computes), let V be
+    the table's value of a position (the best probability of escaping), E that of the move played, and V' the value of
+    the next position (0 if he is caught, 1 if he gets the power or wins). The table says E = mean of 0.01 + 0.99 V'
+    (the escape game stops with probability 0.01). From one position to the next,
         V - V' = (V - E) + (E - 0.01 - 0.99 V') + 0.01 (1 - V'),
     so, added over the moves without power, the losses are exactly the sum of four terms:
         start      1 - V at the first position without power (start of the game, end of the power)
         accepted   V - E: the best move was not played
         surprise   E - 0.01 - 0.99 V': 0 on average if the ghosts move as in the table
         horizon    0.01 (1 - V'): the danger after the end of the escape game
+    Returns the records of the games, with their four terms ("start", ...) and "ghosts_eaten".
     '''
     from cpp.escape import GAMMA
-    player = make_player(a.players[0], a.checkpoint, a.threads)
-    recs, starts = player.play(batches(a.games), a.seed), player.starts(batches(a.games), a.seed)
-    names, parts = ("start", "accepted", "surprise", "horizon"), []
+    power_moves = max(1, player.config.escape.power_moves)
+    recs, starts = player.play(batches(games), seed), player.starts(batches(games), seed)
     for r, (game, _) in zip(recs, starts):
         game, x, before = game.copy(), np.zeros(4), None  # before: E of the last move, if it was made without power
         for m in r["actions"]:
-            if game.get_state()["power_credit"] > 1:
+            if game.get_state()["power_credit"] > power_moves:
                 v, e = 1., None
             else:
-                p = player.escape_table.escape(game)
+                p = player.escape_table.escape(game, power_moves)
                 v, e = max(p), p[m]
             if before is not None:
                 x[2] += before - (1 - GAMMA) - GAMMA * v
@@ -117,14 +121,41 @@ def risks(a):
             v = 0. if r["lost"] else 1.
             x[2] += before - (1 - GAMMA) - GAMMA * v
             x[3] += (1 - GAMMA) * (1 - v)
-        parts.append(x)
-    parts = np.array(parts)
-    lost, n = sum(r["lost"] for r in recs), len(recs)
-    print(f"{a.players[0]}, {n} games, {lost} lost:")
-    for k, name in enumerate(names):
-        t = parts[:, k].sum()
-        print(f"  {name:9s} {t:7.1f} losses (+/- {1.96 * parts[:, k].std() * n ** 0.5:.1f}), {100 * t / n:.2f}% of the games")
-    print(f"  together  {parts.sum():7.1f}")
+        r.update(zip(TERMS, x.tolist()), ghosts_eaten=game.get_state()["n_ghosts_eaten"])
+    return recs
+
+
+def risks(a):
+    '''
+    The account of the losses of each player and checkpoint. The surprise is 0 on average, so the three other terms
+    (and the games not finished) measure the strength of a player with much less noise than his losses.
+    '''
+    first = None
+    for checkpoint in a.checkpoint:
+        for name in a.players:
+            recs = account(make_player(name, checkpoint, a.threads), a.games, a.seed)
+            n, lost = len(recs), sum(r["lost"] for r in recs)
+            print(f"{os.path.basename(checkpoint)}, {name}, {n} games, {lost} lost:")
+            for k in TERMS:
+                x = np.array([r[k] for r in recs])
+                print(f"  {k:9s} {x.sum():7.1f} losses (+/- {1.96 * x.std() * n ** 0.5:.1f}), {100 * x.mean():.2f}% of the games")
+            aborted = np.array([r["aborted"] for r in recs], float)
+            expected = np.array([r["start"] + r["accepted"] + r["horizon"] for r in recs])
+            error = lambda x: 196 * x.std() / n ** 0.5
+            print(f"  without the surprise: {100 * expected.mean():.2f}% lost (+/- {error(expected):.2f}), "
+                  f"{100 * aborted.mean():.2f}% not finished, {np.mean([r['moves'] for r in recs]):.0f} moves and "
+                  f"{np.mean([r['ghosts_eaten'] for r in recs]):.2f} ghosts eaten per game")
+            bad = expected + aborted
+            if first is None:
+                first = bad
+            else:
+                d = first - bad
+                print(f"  against the first: {100 * d.mean():+.2f} points (+/- {error(d):.2f})", flush=True)
+            if a.out:
+                with open(a.out, "a") as f:
+                    f.writelines(json.dumps({"checkpoint": os.path.basename(checkpoint), "player": name,
+                        **{k: r[k] for k in ("seed", "lost", "aborted", "moves", "ghosts_eaten")},
+                        **{k: round(r[k], 6) for k in TERMS}}) + "\n" for r in recs)
 
 
 def decision(seed=210020, move=201, first=210001, threads=2):
@@ -154,7 +185,7 @@ def decision(seed=210020, move=201, first=210001, threads=2):
 
 def survive(a, moves=400):
     '''Pacman only escapes, on a board without power cookies: what the table predicts and what happens.'''
-    player = make_player(PRICES, a.checkpoint, 1)
+    player = make_player(PRICES, a.checkpoint[0], 1)
     rng, predicted, happened, total, caught = np.random.RandomState(0), [], [], 0, 0
     for g in range(a.games):
         game = player.starts([[g]], a.seed)[0][0].copy()
@@ -182,7 +213,7 @@ if __name__ == "__main__":
     p.add_argument("--games", type=int, default=400)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--threads", type=int, default=2)
-    p.add_argument("--checkpoint", default=CHECKPOINT)
+    p.add_argument("--checkpoint", nargs="+", default=[CHECKPOINT])      # (several: risks only)
     p.add_argument("--out")
     a = p.parse_args()
     {"play": play, "summary": lambda a: summary(a.files), "risks": risks, "survive": survive}[a.what](a)
