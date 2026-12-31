@@ -934,6 +934,35 @@ def escape_patience(out):
     print("saved", out)
 
 
+def escape_training(out):
+    '''The two trainings with the escape table (runs 22 and 23): the reward goes up, the games won go down.'''
+    import csv
+    rows = list(csv.DictReader(open(os.path.join(REPO, "Trainings/A2C/PPO_v2/escape_training.csv"))))
+    fig, axes = plt.subplots(1, 2, figsize=(7.2, 2.6))
+    for run, label, color, style in (("22", "run 22 (from run 20)", "#4c78a8", "-"),
+                                     ("23", "run 23 (a new network)", "#e07b39", "--")):
+        r = [x for x in rows if x["run"] == run]
+        step, games = np.array([int(x["step"]) for x in r]) / 1e6, np.array([int(x["games"]) for x in r])
+        for ax, key, scale in ((axes[0], "reward", 1.), (axes[1], "won", 100.)):
+            y = scale * np.array([float(x[key]) for x in r])
+            k = np.ones(5)                                  # (mean over 5 bins of 250,000 steps, weighted by the games)
+            y = np.convolve(y * games, k, "valid") / np.convolve(games, k, "valid")
+            ax.plot(step[4:], y, style, color=color, lw=1.8, label=label)
+    axes[0].set_ylabel("reward per game")
+    axes[0].set_ylim(100, 122)
+    axes[1].set_ylabel("training games won (%)")
+    axes[1].set_ylim(85, 100)
+    for ax in axes:
+        ax.set_xlabel("million steps")
+        ax.set_xlim(0, 40)
+        ax.axvspan(0, 8, color="0.93", lw=0)
+        ax.spines[["top", "right"]].set_visible(False)
+    axes[1].legend(frameon=False, fontsize=9, loc="upper right")
+    fig.tight_layout(w_pad=3)
+    fig.savefig(out, dpi=200, bbox_inches="tight", pad_inches=0.03)
+    print("saved", out)
+
+
 def posterior(out):
     """The posterior of a ghost's chase probability p (course, chapter 11,
     Proposition "Estimating a ghost's chase probability") after 0, 5, 20 and
@@ -982,6 +1011,7 @@ FIGURES = {"danger": ("v2_danger_map.png", danger), "planes": ("v2_distance_plan
            "escape_results": ("v2_escape_results.png", escape_results),
            "escape_ruler": ("v2_escape_ruler.png", escape_ruler),
            "escape_patience": ("v2_escape_patience.png", escape_patience),
+           "escape_training": ("v2_escape_training.png", escape_training),
            "knowledge": ("v2_knowledge.png", knowledge),
            "ceiling": ("v2_ceiling.png", ceiling), "signtest": ("stats_sign_test.png", signtest),
            "power": ("stats_power.png", power), "nested": ("stats_nested.png", nested),

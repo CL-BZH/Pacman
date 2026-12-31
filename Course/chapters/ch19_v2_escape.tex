@@ -574,12 +574,158 @@ Three kinds of methods work together in him. The network was trained by
 Its teacher was a \emph{search}. The ghosts' model was \emph{learnt} by watching
 them, and dynamic programming turned this model into a table.
 
-\medskip
-What could make him stronger? Run~20 was trained to survive by himself, without
-the table. He probably learnt to be careful where the table shows that he does
-not need to be; this was not measured. A network trained \emph{with} the table,
-from the beginning or from run~20, could learn what is left to learn: where to
-go, and when.
+\section{Training with the table}
+\label{sec:v2-escape-training}
+
+What could make Pacman stronger? Run~20 learnt to survive alone, without the
+table. A network trained \emph{with} the table could learn what is left to
+learn: where to go, and when. For this, the final player must be written as a
+policy.
+
+\begin{definition}{The policy with a guide}{escape-guide}
+  Let $z(a)$ be the logits of the network, one for each move $a$, and let $b(a)$
+  be a number that does not depend on the network, the \emph{guide}. The policy
+  is
+  \[
+    \pi_b(a) = \frac{e^{z(a) + b(a)}}{\sum_{a'} e^{z(a') + b(a')}} .
+  \]
+\end{definition}
+
+\begin{proposition}{The final player is such a policy}{escape-guide}
+  Write $q_a$ for the cell where the move $a$ leads, and take
+  \[
+    b(a) = \frac{\ln E(q_a) + \eta\, n(q_a)}{\kappa_t\, \mu}
+    - \frac{\lambda}{\mu}\, D(q_a) .
+  \]
+  Then the most likely move of $\pi_b$ is the move of highest score
+  \cref{eq:escape-final-score}.
+\end{proposition}
+
+\begin{proof}
+  The network alone gives $\ln \pi(q_a) = z(a) - \ln Z$, where $Z = \sum_{a'}
+  e^{z(a')}$ is the same for all the moves. Divide the score of $a$ by the
+  positive number $\kappa_t \mu$, which does not change the order of the moves:
+  \[
+    \frac{\text{score}(a)}{\kappa_t \mu}
+    = \frac{\ln E(q_a) + \eta\, n(q_a)}{\kappa_t \mu} + \ln \pi(q_a)
+      - \frac{\lambda}{\mu} D(q_a)
+    = z(a) + b(a) - \ln Z .
+  \]
+  The most likely move of $\pi_b$ is the one of highest $z(a) + b(a)$. Since
+  $\ln Z$ is the same for all the moves, it is also the one of highest score.
+\end{proof}
+
+PPO can train this policy without any change: the guide is a constant, so the
+gradient reaches the network only. This is called \emph{residual policy
+learning} (Silver et al., 2018): the network learns a correction to a player
+that is already good.
+
+\begin{pacman}{Two trainings with the table}{escape-trainings}
+  Two networks were trained for $40$ million steps each. Run~22 continues
+  run~20.
+  Run~23 starts from a new network. We had decided to judge only the last
+  network of each, against run~20, all with the table, on the same $3000$ new
+  games:
+  \begin{center}
+    \begin{tabular}{@{}lcccc@{}}
+      \toprule
+      & won & lost & not finished & moves per game \\
+      \midrule
+      run 20 (the final player) & $\mathbf{93.8\%}$ & $147$ & $38$ & $425$ \\
+      run 22 & $90.7\%$ & $264$ & $16$ & $306$ \\
+      run 23 & $90.1\%$ & $282$ & $16$ & $309$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  Both are weaker: by $3.2$ points ($95\%$ interval: $1.9$ to $4.5$) and $3.8$
+  points ($2.4$ to $5.1$).
+\end{pacman}
+
+The new networks play faster, and lose more. \Cref{fig:v2-escape-training} shows
+that this is what they learnt. The training worked: the reward went up. But the
+games won went down.
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=\textwidth]{../Media/v2_escape_training.png}
+  \caption{The two trainings with the table: the mean reward of a training game
+    (left) and the share of training games won (right). In the grey part, the
+    first $8$ million steps, run~23 meets ghosts that are easier than the real
+    ones, so its curves cannot be compared with those of run~22. The first
+    million steps of run~23, below the frame on the left, are not shown.}
+  \label{fig:v2-escape-training}
+\end{figure}
+
+How can the reward go up when Pacman wins less? The reward has a price of its
+own for a step. We can compute it, and compare it with the price $\lambda$ of
+the final player.
+
+\needspace{11\baselineskip}
+\begin{proposition}{The price of a step in a reward}{reward-price}
+  Let $\gamma$ be the discount of the training, $\ell < 0$ the living cost and
+  $L < 0$ the reward of a lost game. Let $G$ be the discounted sum of the
+  rewards to come if Pacman is not caught, with $\gamma G > L$. Losing one step
+  is worth the same as being caught with probability
+  \[
+    \rho = \frac{(1 - \gamma)\, G - \ell}{\gamma\, G - L} .
+  \]
+\end{proposition}
+
+\begin{proof}
+  If Pacman loses one step, he pays $\ell$ and gets $G$ one step later: he has
+  $\ell + \gamma G$ instead of $G$. The step costs him
+  \[
+    G - (\ell + \gamma G) = (1 - \gamma) G - \ell .
+  \]
+  If he is caught at this step, he gets $L$ instead of $\gamma G$, and loses
+  $\gamma G - L$. If this happens with probability $\rho$, he loses $\rho
+  (\gamma G - L)$ on average. The two losses are equal when
+  $\rho (\gamma G - L) = (1 - \gamma) G - \ell$. Since $\gamma G - L > 0$, we can
+  divide by it, which
+  gives $\rho$.
+\end{proof}
+
+\begin{pacman}{Our reward is in a hurry}{reward-price}
+  In \code{v2}, $\gamma = 0.99$, $\ell = -0.15$ and $L = -35$. In $60$ games of
+  the final player, the mean of $G$ is $15$ (\code{Tools/reward\_price.py}). So
+  \[
+    \rho = \frac{0.01 \times 15 + 0.15}{0.99 \times 15 + 35}
+    = \frac{0.30}{49.85} \approx 0.6\% .
+  \]
+  The final player accepts $\lambda = 0.1\%$, and less at the start of the game.
+  The reward asks Pacman to take about six times more risk to save a step. The
+  networks did what they were asked.
+\end{pacman}
+
+\needspace{15\baselineskip}
+Two more tests complete the picture.
+
+\begin{pacman}{What the new networks know}{escape-new-networks}
+  \begin{itemize}
+    \item \emph{Without the table}, run~22 wins $12.5\%$ of $1000$ games and
+      run~23 $0.5\%$, against $72.8\%$ for run~20 on the same games. They leave
+      the danger to the table. Run~22 even forgot what run~20 knew.
+    \item \emph{With the table, and a network's opinion that counts four times
+      less} ($\mu = 0.0005$), both play as well as run~20. On $1000$ games, the
+      differences of games not won, without the luck, are $+0.4 \pm 0.8$ point
+      for run~22 and $+0.5 \pm 0.8$ for run~23.
+  \end{itemize}
+\end{pacman}
+
+The second test shows that these networks know where to go. They only want to go
+there too fast. Run~23 learnt this in $40$ million steps from nothing, while
+run~20 needed $115$ million steps and a teacher. But neither is better
+than run~20, which stays the network of the final player.
+
+\begin{remark}{Lesson: compute what the reward asks for}{lesson-reward-price}
+  An agent maximises its reward, not our wish. When the reward goes up and the
+  result goes down, the reward is wrong. A few minutes of computing give the
+  price of a step in a reward. It should be done \emph{before} the training;
+  here it was done after.
+\end{remark}
+
+With $\gamma = 0.997$, $\ell = -0.03$ and $L = -100$, the price is about
+$0.1\%$, as in the final player. A training with such a reward is the next thing to try.
 
 \section{What did not work}
 \label{sec:v2-negative}
@@ -626,6 +772,12 @@ project will think of the same ones.
       $+0.6$ ($-1.7$ to $+3.0$) \\
     the exit rule & \cref{sec:v2-exits} & real-time player & $4160$ &
       $+0.5$ ($-0.9$ to $+2.0$) \\
+    \midrule
+    \multicolumn{5}{@{}l}{\emph{Training with the escape table}} \\
+    from run 20 & \cref{pac:escape-trainings} & final player & $3000$ &
+      $-3.2$ ($-4.5$ to $-1.9$) \\
+    from a new network & \cref{pac:escape-trainings} & final player & $3000$ &
+      $-3.8$ ($-5.1$ to $-2.4$) \\
     \bottomrule
   \end{tabular}
   \caption{Ideas without a measurable gain, each against the player it was
@@ -685,6 +837,8 @@ of games they won.
     run 20 and the escape table, first version ($10\,000$ games) & $92.5\%$ \\
     \textbf{the final player}: the same, with patience and hunting
       ($10\,000$ games) & $\mathbf{93.3\%}$ \\
+    runs 22 and 23: trained with the table, with a reward in a hurry
+      & $90$--$91\%$ \\
     \bottomrule
   \end{tabular}
   \caption{The agents of these chapters, each evaluated on $3000$ games that
@@ -706,7 +860,8 @@ the box where it was learnt.
     \cref{rem:lesson-entropy}).
   \item \textbf{Find out how the agent loses, and watch it play.} The diagnosis
     suggests the cure, and strange habits often come from the rewards
-    (\cref{rem:lesson-diagnose}, \cref{rem:lesson-rewards}). Prefer cures that
+    (\cref{rem:lesson-diagnose}, \cref{rem:lesson-rewards}). Compute what the
+    rewards ask for (\cref{rem:lesson-reward-price}). Prefer cures that
     do not tell the answer (\cref{rem:lesson-neutral}).
   \item \textbf{Know the ceiling, and say what the reference player knows}
     (\cref{rem:lesson-ceiling}, \cref{rem:lesson-high-ceiling}).

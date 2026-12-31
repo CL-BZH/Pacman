@@ -1935,13 +1935,54 @@ policy, so PPO can train it: b is fixed, the gradient reaches z only, and the ne
 know (residual policy learning). In the code: `cpp.escape.Guide`, `A2C.act` and `A2C.update` (`guide`),
 `Tools/train_escape.py`.
 
-Two trainings are ready for Kaggle (`Tools/train_escape_kaggle.ipynb`), 40M steps each, one per GPU: run 22 continues run
-20 (learning rate from 1e-4 to 2.5e-5: at 2.5e-5, an update changes the policy by a KL of 1e-4 only, against 1.3e-3 at
-1e-4), run 23 starts from a new network (as run 6, 2.5e-4 to 2.5e-5). A trial of 350,000 steps of run 23 on a CPU: hardly
-any capture from the start, but 75% to 95% of the training games are not finished after 1000 moves; the first progress
-is slow. Decided before: only the last network of each is judged, on 3000 new games (seeds
-320001 on) against run 20 with the table, by the ruler without luck; a gain whose 95% interval is above 0 is then
-confirmed on 10,000 games.
+Two trainings of 40M steps ran on Kaggle (`Tools/train_escape_kaggle.ipynb`, one per GPU): run 22 continues run 20
+(learning rate from 1e-4 to 2.5e-5: at 2.5e-5, an update changes the policy by a KL of 1e-4 only, against 1.3e-3 at 1e-4),
+run 23 starts from a new network (as run 6, 2.5e-4 to 2.5e-5). Decided before: only the last network of each is judged,
+on 3000 new games (seeds 320001 on) against run 20 with the table, by the ruler without luck; a gain whose 95% interval
+is above 0 is then confirmed on 10,000 games.
+
+| With the table, same 3000 games | Won | Lost | Not finished | Lost, without the luck | Moves | Ghosts eaten |
+|---|---|---|---|---|---|---|
+| **run 20 (the final player)** | **93.8%** | 147 | 38 | 5.12% | 425 | 1.82 |
+| run 22 | 90.7% | 264 | 16 | 8.41% | 306 | 1.52 |
+| run 23 | 90.1% | 282 | 16 | 8.73% | 309 | 1.37 |
+
+**Both are weaker**, by 3.2 points (+/- 1.3) and 3.8 points (+/- 1.35) of games won, by 2.6 and 2.9 (+/- 0.4) with the
+ruler. The training did its work: the reward per game of run 22 went from 114 to 119 while its training games won went from
+91% to 88%.
+
+**The reward asks Pacman to hurry.** With G the discounted rewards to come (15 on average in games of the final player), a
+lost step costs (1 - 0.99) G + 0.15 = 0.30, and being caught 0.99 G + 35 = 49.9: a step is worth a risk of 0.6%, against
+0.1% in the rule of the final player (`Tools/reward_price.py`). This should have been computed before the training.
+
+| gamma | Living cost | Lost game | Price of a step |
+|---|---|---|---|
+| 0.99 | -0.15 | -35 | 0.60% (runs 1 to 23) |
+| 0.99 | -0.03 | -35 | 0.45% |
+| 0.997 | -0.15 | -35 | 0.38% |
+| 0.997 | -0.03 | -35 | 0.20% |
+| 0.997 | -0.03 | -100 | 0.11% |
+| 0.999 | -0.03 | -35 | 0.09% |
+
+**What the new networks know.** Without the table, on the same 1000 games (seeds 330001 on): run 20 72.8%, run 22 12.5%, run
+23 0.5%. With the table and other weights, on 1000 games (seeds 331001 on), lost without the luck + not finished:
+
+| Network | walk, network, patience | Lost | Not finished | Sum | Gain on the first line |
+|---|---|---|---|---|---|
+| run 20 | 0.001, 0.002, 500 (the final player) | 4.99% | 2.0% | 6.99% | |
+| run 20 | 0.001, 0.002, 700 | 4.64% | 3.0% | 7.64% | -0.7 (+/- 0.8) |
+| run 20 | 0.001, 0.001, 500 | 4.74% | 5.6% | 10.34% | -3.4 (+/- 1.4) |
+| run 22 | 0.001, 0.0005, 500 | 5.32% | 1.3% | 6.62% | +0.4 (+/- 0.8) |
+| run 22 | 0.001, 0.0005, 700 | 4.83% | 2.4% | 7.23% | -0.2 (+/- 1.1) |
+| run 22 | 0.001, 0.0005, 1000 | 4.45% | 3.0% | 7.45% | -0.5 (+/- 1.2) |
+| run 22 | 0.001, 0.00025, 700 | 4.35% | 7.0% | 11.35% | -4.4 (+/- 1.7) |
+| run 22 | 0.002, 0.0005, 1000 | 4.89% | 3.2% | 8.09% | -1.1 (+/- 1.2) |
+| run 23 | 0.001, 0.001, 500 | 6.67% | 0.9% | 7.57% | -0.6 (+/- 0.7) |
+| run 23 | 0.001, 0.0005, 500 | 5.44% | 1.1% | 6.54% | +0.5 (+/- 0.8) |
+
+With a weight four times smaller, the new networks do as well as run 20, not better. Files, in `Trainings/A2C/PPO_v2`:
+`pacman_a2c_run22.pth`, `pacman_a2c_run23.pth`, `escape_training.csv`, `escape_risks_320001.jsonl`,
+`escape_weights_331001.jsonl`.
 
 ### What game v2 taught
 

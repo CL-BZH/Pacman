@@ -193,8 +193,9 @@ with the Huber loss, and updates the target network with $`\theta' \leftarrow \t
 
 ## What is open
 
-* A network trained with the escape table: run 20 learnt to survive without it (`Tools/train_escape.py`, and
-  `Tools/train_escape_kaggle.ipynb` for Kaggle).
+* A network trained with the escape table and a reward that asks for care. The first two (`Tools/train_escape.py`) won
+  90% to 91% of the games, less than the final player: their reward made a move worth a risk of 0.6%, against 0.1% in the
+  final player's rule (`Tools/reward_price.py`).
 * A closed-loop search (a tree whose nodes also depend on where the ghosts went).
 * A round of teaching on run 20's own games with a strong teacher (the search with the ghosts' routes, 100
   simulations or more).
