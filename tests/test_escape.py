@@ -2,11 +2,16 @@
 Checks of the escape table (cpp/escape.py, cpp/escape_solve.cpp, cpp/src/escape.cpp):
     python3 -m pytest tests/test_escape.py -q
 '''
-import os, subprocess, sys
+import os, random, subprocess, sys
 import numpy as np
 import pytest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
+
+
+@pytest.fixture(autouse=True)
+def same_games():
+    random.seed(0)                                          # (the places of the power cookies; the rest is numpy's)
 
 
 @pytest.fixture(scope="module")

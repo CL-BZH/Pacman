@@ -2059,6 +2059,11 @@ danger is suddenly gone: the surprise is -4.9%, and no more 0 on average.
 
 Nothing to gain after 3 moves. The 95.8% of 5 moves on the first 1500 games was partly luck.
 
+**7 moves** (part 2 of the notebook, `escape_plan7_620001.jsonl`, 10 hours, stopped by the clock; the first games of the same seeds):
+95.5% of 1500 games (67 lost, 0 not finished), against 94.5% for 3 moves, 94.3% for 5 and 95.1% for 6 on these games: +1.0 (+/- 1.4)
+on 3 moves, for 200 times the time. With half prices: 95.4% of 1250 games. Nothing proved, and not worth 80 ms a move. (`test_guide`
+had failed there: it wants more than 20 hunting moves in 400, and the places of the power cookies were not seeded. They are now.)
+
 **Confirmation**, 10,000 new games (seeds 800001 on, `escape_800001.jsonl`):
 
 | Walk, network | Moves ahead | Won | Lost | Not finished | Against 1 move |
