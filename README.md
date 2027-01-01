@@ -197,7 +197,9 @@ with the Huber loss, and updates the target network with $`\theta' \leftarrow \t
 * A network trained with the escape table and a reward that asks for care. The first two (`Tools/train_escape.py`) won
   90% to 91% of the games, less than run 20 with the same table: their reward made a move worth a risk of 0.6%, against
   0.05% on average in the player's rule (`Tools/reward_price.py`).
-* A short search at play time, with the escape table as the judge of the danger: the rule looks one move ahead only.
+* A search of several moves with the escape table as the judge of the danger (`cpp/src/escape_plan.cpp`): the first
+  results are good (see the end of the logbook's chapter on the escape table). How deep, and at what prices:
+  `Tools/escape_plan_kaggle.ipynb`.
 * A closed-loop search (a tree whose nodes also depend on where the ghosts went).
 * A round of teaching on run 20's own games with a strong teacher (the search with the ghosts' routes, 100
   simulations or more).

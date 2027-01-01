@@ -7,7 +7,7 @@ The network of run 20 with the escape table (cpp/escape.py), on game v2.
     python3 Tools/escape.py risks [--games 600] [--checkpoint A.pth B.pth]  # where the losses come from
     python3 Tools/escape.py survive [--games 400]           # Pacman only escapes: is the table right?
 
-Players: agent (the network alone), veto:TOLERANCE, prices:WALK:NETWORK[:POWER_MOVES[:PATIENCE[:HUNT]]] (EscapeRule in
+Players: agent (the network alone), veto:TOLERANCE, prices:WALK:NETWORK[:POWER_MOVES[:PATIENCE[:HUNT[:PLAN]]]] (EscapeRule in
 cpp/src/escape.hpp).
 Results by game: "player", "seed", "won", "aborted" (more than 800 moves), "moves", "changed" (moves changed by the
 table), "cause" (of a loss).
@@ -37,7 +37,7 @@ def make_player(name, checkpoint=CHECKPOINT, threads=2):
     rule = {"agent": lambda: {}, "veto": lambda: dict(escape=TABLE, tolerance=x[0]),
             "prices": lambda: dict(escape=TABLE, walk=x[0], network=x[1],
                                    power_moves=int(x[2]) if len(x) > 2 else 1, patience=x[3] if len(x) > 3 else 0.,
-                                   hunt=x[4] if len(x) > 4 else 0.)}[kind]()
+                                   hunt=x[4] if len(x) > 4 else 0., plan=int(x[5]) if len(x) > 5 else 1)}[kind]()
     return CppPlayer(agent, ghost_model_file=GHOST_MODEL, sparse=True, lanes=threads, threads=threads, **rule)
 
 
@@ -129,6 +129,8 @@ def risks(a):
     '''
     The account of the losses of each player and checkpoint. The surprise is 0 on average, so the three other terms
     (and the games not finished) measure the strength of a player with much less noise than his losses.
+    Not for a player that searches several moves ahead (plan > 1): the table does not know the power cookies, so a run
+    to one of them counts as an accepted risk, and the surprise is then far below 0. Count his losses (play).
     '''
     first = None
     for checkpoint in a.checkpoint:

@@ -75,9 +75,8 @@ EscapeTable::Moves EscapeTable::ghost_moves(const Game& game, int id, const Situ
     return out;
 }
 
-EscapeTable::Moves EscapeTable::mean_moves(const Game& game, int id, int place, int p, bool power_before,
+EscapeTable::Moves EscapeTable::mean_moves(const Board& b, int id, int place, int p, bool power_before,
                                            bool power_after) const {
-    const Board& b = game.board();
     const int house = static_cast<int>(cells_.size());
     if (place == house) return {{house, 1.}};             // (nobody leaves the house while Pacman has power)
     const Cell from = cells_[place];
@@ -158,7 +157,7 @@ std::array<float, kActions> EscapeTable::escape_power(const Game& game) const {
                             m = x == house ? Moves{{house, 1.}}
                                            : ghost_moves(game, g, Situation{cells_[p], t, true, power});
                         } else {
-                            m = mean_moves(game, g, x, g == 0 ? p : q, true, power);
+                            m = mean_moves(board, g, x, g == 0 ? p : q, true, power);
                         }
                         Moves kept;
                         for (auto [to, w] : m) {
@@ -238,7 +237,6 @@ std::array<float, kActions> EscapeTable::escape(const Game& game, int power_move
     return out;
 }
 
-namespace {
 // The way from 'from' to the nearest of the cells c (0: none).
 int nearest(const Board& b, Cell from, const std::vector<Cell>& c) {
     int best = 1000;
@@ -267,7 +265,6 @@ double tree(const Board& b, std::vector<Cell> c) {
     }
     return total;
 }
-
 std::vector<Cell> cookies_of(const Game& game) {
     const Board& b = game.board();
     std::vector<Cell> c;
@@ -277,7 +274,6 @@ std::vector<Cell> cookies_of(const Game& game) {
     c.insert(c.end(), game.power_cookies.begin(), game.power_cookies.end());
     return c;
 }
-}  // namespace
 
 double walk_left(const Game& game, Cell from) {
     std::vector<Cell> c = cookies_of(game);
@@ -286,12 +282,19 @@ double walk_left(const Game& game, Cell from) {
 }
 
 std::array<double, kActions> escape_guide(const Game& game, const EscapeRule& rule) {
-    const std::array<float, kActions> q = rule.table->escape(game, rule.power_moves);
     const double hurry = rule.patience > 0. ? std::clamp(game.n_steps / rule.patience, 0.25, 4.) : 1.;
     const bool hunting = rule.hunt > 0. && game.power_credit > std::max(1, rule.power_moves);
     const std::vector<Cell> cookies = cookies_of(game);
-    double whole = -1.;                                   // (the tree of all the cookies: the same for most moves)
     std::array<double, kActions> out;
+    if (rule.plan > 1 && game.power_credit == 0 && !cookies.empty()) {
+        out = rule.table->plan(game, rule.plan, hurry * rule.walk);
+        for (double& x : out) x = std::log(std::max(x, 1e-9)) / (hurry * rule.network);
+        const double top = *std::max_element(out.begin(), out.end());
+        for (double& x : out) x -= top;
+        return out;
+    }
+    const std::array<float, kActions> q = rule.table->escape(game, rule.power_moves);
+    double whole = -1.;                                   // (the tree of all the cookies: the same for most moves)
     for (int a = 0; a < kActions; ++a) {
         const Cell t = game.target(a);
         double s = std::log(std::max(q[a], 1e-9f)) / hurry;

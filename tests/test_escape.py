@@ -294,3 +294,97 @@ def test_door(env):
     env.current_pacman_pos = door
     escaping = np.array(escape.load_table(env).escape(bridge.game_from_env(pc, env)))
     assert (escaping < 0.9 ** 3 + 1e-6).all()
+
+
+def test_plan(env):
+    '''The search of several moves (EscapeTable.plan): one move is the rule's look at the next move; two moves are
+    compared with the sums written out in Python, cookies and door included.'''
+    from cpp import bridge, escape
+    if not os.path.isfile(escape.TABLE):
+        pytest.skip("no escape table (python3 -m cpp.escape)")
+    from cpp.build import load
+    from ghost_model import GhostModel, situation
+    from pacman_search import neighbour_cells
+    pc, model, cells = load(), GhostModel.load(escape.GHOST_MODEL), escape.cells_of(env)
+    table, N, index = escape.load_table(env), len(cells), {c: i for i, c in enumerate(cells)}
+    _, nxt, prob = escape.transitions(env, model)
+    V = np.memmap(escape.TABLE, np.uint16, "r", shape=(N, N + 1, N + 1, N + 1))
+    cell, price = lambda c: tuple(int(v) for v in c), 0.01
+    door, out = index[cell(env.map.house_door)], env.ghost_house_exit_prob
+
+    def walk(at, left):
+        game = bridge.game_from_env(pc, env)
+        state = game.get_state()
+        state["cookies"] = [c for c in state["cookies"] if cell(c) in left]
+        state["power_cookies"] = [c for c in state["power_cookies"] if cell(c) in left]
+        state["pacman"] = at
+        game.set_state(state)
+        return pc.walk_left(game)
+
+    def second(p, places, left, start):
+        '''The best of Pacman's second moves: the table and the price at its end.'''
+        best = 0.
+        for c in {cell(x) for x in neighbour_cells(env, cells[p])} | {cells[p]}:
+            q, total = index[c], 0.
+            after, power = left - {c}, c in power_cookies & left
+            weight = np.exp(-price * (walk(c, after) - start))
+            laws = []
+            for g in range(3):
+                x, s, law = (p if g == 0 else q), places[g], []
+                if s != q or g == 0:
+                    for to, w in zip(nxt[g, x, s], prob[g, x, s]):
+                        if w > 0 and to != q and (g > 0 or to != p) and not (p == door and s == N and to != N):
+                            law.append((to, w))
+                if power and g > 0:                         # (Pacman has the power when they move)
+                    law = [] if s == q else [(N, 1.)]
+                laws.append(law)
+            for g0, w0 in laws[0]:
+                for g1, w1 in laws[1]:
+                    for g2, w2 in laws[2]:
+                        total += w0 * w1 * w2 * (1. if power or not after else V[q, g1, g2, g0] / 65535.)
+            best = max(best, weight * total)
+        return best
+
+    np.random.seed(8)
+    env.reset()
+    actions, checked, eats = list(env.actions), 0, 0
+    while checked < 12:
+        if env.end:
+            env.reset()
+        near = [g for g in env.ghosts if env.maze_distances()[cell(g.pos)][cell(env.current_pacman_pos)] < 5]
+        if env.power_credit == 0 and len(near) > checked % 2:
+            game = bridge.game_from_env(pc, env)
+            state = game.get_state()
+            power_cookies = {cell(c) for c in state["power_cookies"]}
+            left = {cell(c) for c in state["cookies"]} | power_cookies
+            here, start = index[cell(env.current_pacman_pos)], walk(cell(env.current_pacman_pos), left)
+            one, two = table.plan(game, 1, price), table.plan(game, 2, price)
+            escaping = table.escape(game)
+            ghosts = {g.id: g for g in env.ghosts}
+            for a, action in enumerate(actions):
+                p, q = situation(env, action)[:2]
+                q = cell(q)
+                assert one[a] == pytest.approx(escaping[a] * np.exp(-price * (walk(q, left - {q}) - start)), abs=1e-5)
+                if q in power_cookies:                      # (the route stops there, with one move left)
+                    assert two[a] == pytest.approx(one[a] * np.exp(price), abs=1e-5)
+                    continue
+                laws, sit = [], (p, q, False, False)
+                for g in range(3):
+                    if g in ghosts:
+                        to, cum = model.distribution(env, g, ghosts[g].pos, ghosts[g].heading, sit)
+                        law = [(index[cell(c)], w) for c, w in zip(to, np.diff(cum, prepend=0.))]
+                        if g > 0 and cell(ghosts[g].pos) == q:
+                            law = []
+                    else:
+                        law = [(N, 1. - out)]
+                        if here != door and (g == 0 or index[q] != door):
+                            to, cum = model.distribution(env, g, cells[door], None, sit)
+                            law += [(index[cell(c)], out * w) for c, w in zip(to, np.diff(cum, prepend=0.))]
+                    laws.append([(to, w) for to, w in law if to != index[q] and (g > 0 or to != here)])
+                total = sum(w0 * w1 * w2 * second(index[q], (g0, g1, g2), left - {q}, start)
+                            for g0, w0 in laws[0] for g1, w1 in laws[1] for g2, w2 in laws[2])
+                assert two[a] == pytest.approx(total, abs=2e-5)
+                eats += q in left
+            checked += 1
+        env.step(actions[np.random.randint(5)])
+    assert eats > 0

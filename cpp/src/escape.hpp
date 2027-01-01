@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -35,12 +36,25 @@ public:
     // eaten goes to the house.
     std::array<float, kActions> escape(const Game& game, int power_moves = 1) const;
 
+    // A search of 'steps' moves (escape_plan.cpp), without power. At the end of a route, the value is
+    // (probability of escaping, by the table) * exp(-price * (walk that is left)); before, it is the mean over the
+    // ghosts' moves, all of them, and the best of Pacman's. Returns the value of each action.
+    std::array<double, kActions> plan(const Game& game, int steps, double price) const;
+
 private:
+    struct Law {                                           // the moves of a ghost: places and probabilities
+        int n = 0;
+        std::array<int, 6> to;
+        std::array<float, 6> w;
+    };
+    void make_laws(const Board& board, double exit_prob) const;
+    mutable std::vector<Law> laws_;
+    mutable std::once_flag laws_made_;
     using Moves = std::vector<std::pair<int, double>>;     // (index of the next cell, probability)
     Moves ghost_moves(const Game& game, int id, const Situation& sit) const;
     std::array<float, kActions> escape_power(const Game& game) const;
     // The moves of ghost 'id' from 'place' averaged over the directions it can come from, Pacman on p.
-    Moves mean_moves(const Game& game, int id, int place, int p, bool power_before, bool power_after) const;
+    Moves mean_moves(const Board& board, int id, int place, int p, bool power_before, bool power_after) const;
     int index(Cell x) const { return index_[x.r * columns_ + x.c]; }
     std::vector<Cell> cells_;
     std::vector<int> index_;
@@ -71,6 +85,9 @@ struct EscapeRule {
     // hunting: while his power lasts more than power_moves moves, 'hunt' for each ghost that the move brings
     // nearer, among those that he can reach before the end of his power.
     double hunt = 0.003;
+    // plan > 1: without power, a search of 'plan' moves replaces the look at the next move only (EscapeTable.plan);
+    // the network's opinion and the price of a step are the same.
+    int plan = 1;
 };
 
 // The same rule as a term for each action, to add to the network's logits: the score above without the network's
@@ -82,6 +99,9 @@ std::array<double, kActions> escape_guide(const Game& game, const EscapeRule& ru
 // The way from 'from' to the nearest cookie, plus the minimum spanning tree of the cookies (0: no cookie left;
 // a cookie at 'from' is eaten).
 double walk_left(const Game& game, Cell from);
+std::vector<Cell> cookies_of(const Game& game);           // (the power cookies too)
+int nearest(const Board& b, Cell from, const std::vector<Cell>& c);   // the way to the nearest of the cells c
+double tree(const Board& b, std::vector<Cell> c);         // the length of their minimum spanning tree
 
 int escape_rule(const Game& game, int action, const float* probs, const EscapeRule& rule);
 

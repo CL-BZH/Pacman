@@ -2014,6 +2014,35 @@ the old rule**, and were not measured again. Per-game results: `Trainings/A2C/PP
 A detail of the table: two ghosts cannot leave the house at the same step (the door takes one), and the table lets each of
 them leave with probability 0.1. It sees a little more danger than there is.
 
+### A search of several moves with the table
+
+The rule looks at the next move only. `EscapeTable::plan` (`cpp/src/escape_plan.cpp`) looks n moves ahead. Let U_0 = V exp(-price
+x walk left), with V the table: this is the rule's score, without the network. Then U_n is the best of Pacman's moves for the
+mean of U_(n-1) over all the ghosts' moves, 0 if he is caught. No position is drawn at random: the ghosts move independently
+once Pacman's move is known, so the mean is computed one ghost at a time over the cells that they can reach, as for the end
+of the power. The routes know the cookies that they eat; a route stops at a power cookie (he is then safe) or at the last
+cookie. The network's opinion and the two prices are unchanged. With n = 1 it is the rule exactly.
+
+Time per position: 0.05 ms for n = 1, 0.4 for 3, 1.3 for 4, 4.7 for 5, 20 for 6, 82 for 7, 330 for 8 (about four times more
+for each move).
+
+First results, 1500 games (seeds 610001 on), new rule of the door:
+
+| Moves ahead | Won | Lost | Not finished | Moves per game | Gain on 1 move |
+|---|---|---|---|---|---|
+| 1 (the final player) | 94.1% | 82 | 6 | 423 | |
+| 2 | 94.4% | 80 | 4 | 404 | +0.3 (+/- 1.6) |
+| 3 | 94.9% | 76 | 1 | 393 | +0.7 (+/- 1.5) |
+| 4 | 95.3% | 68 | 2 | 390 | +1.2 (+/- 1.6) |
+| 5 | 95.8% | 63 | 0 | 383 | +1.7 (+/- 1.5) |
+
+Before, on 300 games (seeds 600001 on), depth 3 had won 98.0% against 93.3%: mostly luck. These games choose the depth, so
+they do not measure the chosen player: he must play new games.
+
+**The ruler without luck does not work here.** It said the opposite (9.4% lost for depth 4, when 4.5% were). The table does
+not know the power cookies. A player who plans a run to a power cookie takes, for the table, a great risk, and then the
+danger is suddenly gone: the surprise is -4.9%, and no more 0 on average.
+
 ### What game v2 taught
 
 The work on `v2` went through several wrong turns; the methods that got it out of them are worth
