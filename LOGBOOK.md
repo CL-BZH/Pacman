@@ -2247,5 +2247,16 @@ closest ghost, in moves, when a power cookie is eaten.
 | new network, 12M | 0.0005, 0.001 | 4% | 11% | 31% | 54% | 69 |
 
 (+/- 3 points at most.) It comes from the training, not from the prices, and in spite of the 1.3 for a power cookie. He does not win
-measurably more with it (above). Why he waits is not known: to escape, or to eat the ghosts, which the trial paid 5 each.
-In the second case, the 0.5 of the long training could undo it.
+measurably more with it (above). To escape, or to eat the ghosts? Chris, watching: he attracts the ghost, then eats it. The same
+400 games, for the power cookies eaten with a ghost within 3 moves, none eaten in the 10 moves before (1113 for the player of
+v3): the risk of the best move other than eating the power cookie (escape table) is
+
+| Moves before eating it | 0 | 1 | 3 | 5 | 10 |
+|---|---|---|---|---|---|
+| risk below 1% | 28% | 88% | 95% | 97% | 98% |
+| risk above 20% | 65% | 2% | 0% | 0% | 0% |
+
+So he is not cornered: he could go away one move before, lets the ghost come, and eats the power cookie at the last moment. He then eats 1.34
+ghosts on average, and 4.55 in a game against 2.17 for run 20 of v2. Without the hunting term of the rule: 4.15, so it is the
+network that hunts. He seldom stays near the cookie for long: 4.7 of the last 20 moves within 3 moves of it (run 20: 3.3).
+It is what a reward of 5 for a ghost teaches; the 0.5 of the long training could undo it (not tested).
