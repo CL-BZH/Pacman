@@ -2260,3 +2260,8 @@ So he is not cornered: he could go away one move before, lets the ghost come, an
 ghosts on average, and 4.55 in a game against 2.17 for run 20 of v2. Without the hunting term of the rule: 4.15, so it is the
 network that hunts. He seldom stays near the cookie for long: 4.7 of the last 20 moves within 3 moves of it (run 20: 3.3).
 It is what a reward of 5 for a ghost teaches; the 0.5 of the long training could undo it (not tested).
+
+**The long training, changed before its start.** `Tools/train_v3_kaggle.ipynb` now compares two rewards for a ghost, 5 and 0.5
+(`Tools/train_escape.py --ghost-reward`), one per GPU, 48M steps, both from the network of the trial and with everything else the
+same (power cookie 0.8, guide at 0.05% a move). Two questions: is Pacman caught less with 0.5, and does he still lure the ghosts?
+No training from scratch this time.

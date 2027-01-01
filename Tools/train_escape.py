@@ -16,7 +16,7 @@ constant price of the guide (patience = 0), 0.05%: half the one of the trial of 
 it would be noise for it. No easier ghosts at the start: the table already keeps a new network alive, and it is computed for
 the real ghosts.
 '''
-import argparse, glob, json, os, re, sys
+import argparse, dataclasses, glob, json, os, re, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 STARTS = {"run20": "Trainings/A2C/PPO_v2/pacman_a2c_teacher_r3.pth",    # the network of the final player of v2
@@ -54,6 +54,7 @@ def main():
     p.add_argument("--save", type=int, default=1_000_000)
     p.add_argument("--log", type=int, default=1000, help="games between two lines of the log")
     p.add_argument("--lr", type=float, help="initial learning rate (2.5e-4 for scratch, otherwise 1e-4; it goes down to 2.5e-5)")
+    p.add_argument("--ghost-reward", type=float, help="reward for eating a ghost (default: the one of the game)")
     p.add_argument("--seed", type=int, default=0)
     a = p.parse_args()
 
@@ -75,7 +76,11 @@ def main():
     settings = SETTINGS[a.game]
     lr, curriculum = (2.5e-4, settings["curriculum"]) if scratch else (1e-4, 0.)
     lr = a.lr or lr
-    agent = A2C_PacmanAgent([PacmanEnvironment(GAMES[a.game]) for _ in range(a.envs)], n_frames=2, initial_lr=lr,
+    conf = GAMES[a.game]
+    if a.ghost_reward is not None:
+        conf = dataclasses.replace(conf, eat_ghost_reward=a.ghost_reward)
+    print(f"Game {a.game}, start: {a.start}, reward for a ghost: {conf.eat_ghost_reward}")
+    agent = A2C_PacmanAgent([PacmanEnvironment(conf) for _ in range(a.envs)], n_frames=2, initial_lr=lr,
                             **settings["agent"])
     step, history = 0, None
     last = last_checkpoint(a.previous or a.out)
