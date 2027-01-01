@@ -2233,3 +2233,19 @@ walk 0.0005, network 0.001, hunt 0.003 and 3 moves: 92.1%.
 trial. Reward for a ghost 0.5 instead of 5 (a risk of 0.4%), for a power cookie 0.8 as for another cookie instead of 1.3,
 and a guide at half price (0.05% a move). With the table, three different networks are within one point of each other, so
 the network may not be what limits the player any more: do not expect much from it.
+
+**He has learnt to keep the power cookies.** Seen by watching a game of the new player of v3: Pacman waits for a ghost to be
+close before he eats a power cookie. Measured on 400 games (seeds 742001 on, search of 3 moves, `save` = 0): distance of the
+closest ghost, in moves, when a power cookie is eaten.
+
+| Network | Walk, network | No ghost outside | More than 6 | 4 to 6 | 3 or less | Move (median) |
+|---|---|---|---|---|---|---|
+| run 20 of v2 | 0.001, 0.002 | 10% | 39% | 31% | 21% | 39 |
+| run 20 of v2 | 0.0005, 0.001 | 10% | 37% | 32% | 22% | 40 |
+| run 20 + 12M | 0.001, 0.002 | 2% | 7% | 11% | **80%** | 74 |
+| run 20 + 12M (player of v3) | 0.0005, 0.001 | 2% | 8% | 11% | **79%** | 69 |
+| new network, 12M | 0.0005, 0.001 | 4% | 11% | 31% | 54% | 69 |
+
+(+/- 3 points at most.) It comes from the training, not from the prices, and in spite of the 1.3 for a power cookie. He does not win
+measurably more with it (above). Why he waits is not known: to escape, or to eat the ghosts, which the trial paid 5 each.
+In the second case, the 0.5 of the long training could undo it.
