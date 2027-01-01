@@ -291,6 +291,7 @@ def test_door(env):
     if not os.path.isfile(escape.TABLE):
         pytest.skip("no escape table (python3 -m cpp.escape)")
     env.reset()
+    env.power_cookies = []                                  # (one of them next to the door would save him)
     env.current_pacman_pos = door
     escaping = np.array(escape.load_table(env).escape(bridge.game_from_env(pc, env)))
     assert (escaping < 0.9 ** 3 + 1e-6).all()

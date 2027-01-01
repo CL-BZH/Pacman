@@ -2,7 +2,7 @@
 The network of run 20 with the escape table (cpp/escape.py), on game v2.
 
     python3 -m cpp.escape                                   # first: the table
-    python3 Tools/escape.py play --players agent prices:0.001:0.002:4:500:0.003 [--games 1000] [--seed 1] [--out F.jsonl]
+    python3 Tools/escape.py play --players agent prices:0.001:0.002:4:500:0.003:3 [--games 1000] [--seed 1] [--out F.jsonl]
     python3 Tools/escape.py summary F.jsonl [G.jsonl ...]   # paired comparisons with the first player
     python3 Tools/escape.py risks [--games 600] [--checkpoint A.pth B.pth]  # where the losses come from
     python3 Tools/escape.py survive [--games 400]           # Pacman only escapes: is the table right?
@@ -18,7 +18,7 @@ sys.path[:0] = [ROOT, os.path.join(ROOT, "Tools")]
 import numpy as np
 CHECKPOINT = os.path.join(ROOT, "Trainings/A2C/PPO_v2/pacman_a2c_teacher_r3.pth")
 TERMS = ("start", "accepted", "surprise", "horizon")
-PRICES = "prices:0.001:0.002:4:500:0.003"      # the final player (without the last three: 1, 0 and 0)
+PRICES = "prices:0.001:0.002:4:500:0.003:3"    # the final player of v2 (without the last four: 0, 0, 1 and 0)
 
 
 def make_player(name, checkpoint=CHECKPOINT, threads=2, game="v2"):

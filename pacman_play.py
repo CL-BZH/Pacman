@@ -55,7 +55,7 @@ DEFAULT_CHECKPOINTS = {
 REALTIME_CHECKPOINT = os.path.join("Trainings", "A2C", "PPO_v2", "pacman_a2c_teacher_r3.pth")
 # --escape, for each game: the network, and the settings of the rule that differ from the defaults (EscapeRule in
 # cpp/src/escape.hpp; plan: the number of moves searched)
-ESCAPE_PLAYERS = {"v2": (REALTIME_CHECKPOINT, {}),
+ESCAPE_PLAYERS = {"v2": (REALTIME_CHECKPOINT, dict(plan=3)),
                   "v3": (os.path.join("Trainings", "A2C", "PPO_v3", "pacman_a2c_trial.pth"),
                          dict(walk=0.0005, network=0.001, plan=3))}
 

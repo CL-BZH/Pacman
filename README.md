@@ -24,7 +24,7 @@ larger, and 3 ghosts come back after they are eaten.
 
 | Game `v2` | Games won |
 |---|---|
-| **the final player**: the network below with the escape table | **93.9%** (10,000 games) |
+| **the final player**: the network below with the escape table | **95.0%** (10,000 games) |
 | the same network with a search of 25 simulations, in real time | 75.2% (14,040 games) |
 | the same network with a search of 100 simulations, too slow for real time | 78.6% (2000 games) |
 | the best network alone, taught by a search (run 20) | 69% (the same games) |
@@ -133,10 +133,10 @@ rule of January 2027: before, no ghost could leave meanwhile, and Pacman sometim
 ## Check the results
 
 The results of the games are in `Trainings/A2C/PPO_v2/*.jsonl`, one line per game, with its seed. For example, the
-escape table against its network alone, then the final player against his network alone:
+escape table against its network alone, then the search of 3 moves (the final player) against a look at 1 move:
 ```bash
 python Tools/escape.py summary Trainings/A2C/PPO_v2/escape_201001.jsonl
-python Tools/escape.py summary Trainings/A2C/PPO_v2/escape_501001.jsonl
+python Tools/escape.py summary Trainings/A2C/PPO_v2/escape_800001.jsonl
 ```
 `python Tools/escape.py play` plays such games. The tests run with `python -m pytest tests -q`.
 

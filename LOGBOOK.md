@@ -2043,6 +2043,34 @@ they do not measure the chosen player: he must play new games.
 not know the power cookies. A player who plans a run to a power cookie takes, for the table, a great risk, and then the
 danger is suddenly gone: the surprise is -4.9%, and no more 0 on average.
 
+**The depth and the prices, on Kaggle** (`Tools/escape_plan_kaggle.ipynb`, part 1; 3000 games, seeds 620001 on,
+`escape_plan_620001.jsonl`; 8.3 hours on 4 cores). Player `prices:WALK:NETWORK:4:500:0.003:MOVES`:
+
+| Walk, network | Moves ahead | Won | Lost | Not finished | Against 1 move | Against 3 moves |
+|---|---|---|---|---|---|---|
+| 0.001, 0.002 | 1 | 94.1% | 174 | 4 | | |
+| 0.001, 0.002 | 3 | 95.3% | 141 | 1 | +1.2 (+/- 1.1) | |
+| 0.001, 0.002 | 5 | 95.1% | 145 | 2 | +1.0 (+/- 1.1) | -0.2 (+/- 1.0) |
+| 0.001, 0.002 | 6 | 94.9% | 151 | 1 | +0.9 (+/- 1.1) | -0.3 (+/- 1.0) |
+| 0.0005, 0.001 | 5 | 95.3% | 129 | 13 | +1.2 (+/- 1.1) | 0.0 (+/- 1.0) |
+| 0.0005, 0.001 | 6 | 95.1% | 130 | 17 | +1.0 (+/- 1.1) | -0.2 (+/- 1.0) |
+| 0.001, 0.001 | 5 | 95.7% | 118 | 10 | +1.7 (+/- 1.0) | +0.5 (+/- 1.0) |
+| 0.002, 0.002 | 5 | 94.9% | 154 | 0 | +0.8 (+/- 1.1) | -0.4 (+/- 1.0) |
+
+Nothing to gain after 3 moves. The 95.8% of 5 moves on the first 1500 games was partly luck.
+
+**Confirmation**, 10,000 new games (seeds 800001 on, `escape_800001.jsonl`):
+
+| Walk, network | Moves ahead | Won | Lost | Not finished | Against 1 move |
+|---|---|---|---|---|---|
+| 0.001, 0.002 | 1 | 94.5% | 510 | 45 | |
+| **0.001, 0.002** | **3** | **95.0%** | 494 | 8 | +0.5 (-0.1 to +1.1), p = 0.09 |
+| 0.001, 0.001 | 3 | 94.9% | 456 | 54 | +0.4 (-0.1 to +1.0) |
+
+3 moves are now the default of the final player of v2 (`pacman_play.py -g v2 --escape`, `PRICES` in `Tools/escape.py`): no
+measurable gain of wins, but he finishes, and it costs 0.4 ms. In the notebook, `test_door` had failed: in 6% of the games a
+power cookie lies next to the door, and saves him. The test takes the power cookies away now; the table was right.
+
 ### What game v2 taught
 
 The work on `v2` went through several wrong turns; the methods that got it out of them are worth

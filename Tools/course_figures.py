@@ -864,13 +864,11 @@ def escape_results(out):
     final player (10,000 other games) and by the real-time search (its own 14,040 games).'''
     folder = os.path.join(REPO, "Trainings/A2C/PPO_v2")
     won = {}
-    for name in ("escape_201001.jsonl", "escape_501001.jsonl"):
+    for name in ("escape_201001.jsonl", "escape_800001.jsonl"):
         for line in open(os.path.join(folder, name)):
             r = json.loads(line)
-            if r["player"] == "agent" and name == "escape_501001.jsonl":
-                continue                                # (the network alone: the same games as the veto and the prices)
             won.setdefault(r["player"], []).append(r["won"])
-    final = won["prices:0.001:0.002:4:500:0.003"]
+    final = won["prices:0.001:0.002:4:500:0.003:3"]
     rows = [("network alone", np.mean(won["agent"]), len(won["agent"])),
             ("network and real-time search", 10560 / 14040, 14040),
             ("network and escape table: veto", np.mean(won["veto:0.01"]), len(won["veto:0.01"])),
@@ -932,6 +930,38 @@ def escape_patience(out):
     ax.set_xlabel("moves played")
     ax.set_ylabel("risk for one step (%)")
     ax.spines[["top", "right"]].set_visible(False)
+    fig.savefig(out, dpi=200, bbox_inches="tight", pad_inches=0.03)
+    print("saved", out)
+
+
+def escape_depth(out):
+    '''The search of several moves with the escape table: the games won, and the time of a move (one core).'''
+    won = {}
+    for line in open(os.path.join(REPO, "Trainings/A2C/PPO_v2/escape_plan_620001.jsonl")):
+        r = json.loads(line)
+        if r["player"].startswith("prices:0.001:0.002:"):
+            won.setdefault(int(r["player"].split(":")[-1]), []).append(r["won"])
+    time = {1: 0.05, 2: 0.14, 3: 0.4, 4: 1.3, 5: 4.7, 6: 20.}        # ms, measured on the same machine
+    fig, axes = plt.subplots(1, 2, figsize=(7.2, 2.3))
+    for n, w in sorted(won.items()):
+        m, h = 100 * np.mean(w), 196 * (np.mean(w) * (1 - np.mean(w)) / len(w)) ** 0.5
+        axes[0].errorbar(n, m, yerr=h, fmt="D", color="#2ca02c", ms=6, lw=1.8)
+        print(f"  {n} moves: {m:.1f}% of {len(w)} games (+/- {h:.1f})")
+    axes[0].set_ylim(92, 97)
+    axes[0].set_ylabel("games won (%)")
+    axes[1].plot(list(time), list(time.values()), "o-", color="#4c78a8", ms=5, lw=1.8)
+    axes[1].set_yscale("log")
+    axes[1].set_yticks([0.1, 1, 10], ["0.1", "1", "10"])
+    axes[1].set_ylim(0.03, 40)
+    axes[1].grid(axis="y", color="0.9", lw=0.8)
+    axes[1].minorticks_off()
+    axes[1].set_ylabel("time of a move (ms)")
+    for ax in axes:
+        ax.set_xlim(0.5, 6.5)
+        ax.set_xticks(range(1, 7))
+        ax.set_xlabel("moves ahead")
+        ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout(w_pad=4)
     fig.savefig(out, dpi=200, bbox_inches="tight", pad_inches=0.03)
     print("saved", out)
 
@@ -1074,6 +1104,7 @@ FIGURES = {"danger": ("v2_danger_map.png", danger), "planes": ("v2_distance_plan
            "escape_results": ("v2_escape_results.png", escape_results),
            "escape_ruler": ("v2_escape_ruler.png", escape_ruler),
            "escape_patience": ("v2_escape_patience.png", escape_patience),
+           "escape_depth": ("v2_escape_depth.png", escape_depth),
            "escape_power": ("v2_escape_power.png", escape_power),
            "escape_training": ("v2_escape_training.png", escape_training),
            "escape_door": ("v2_escape_door.png", escape_door),

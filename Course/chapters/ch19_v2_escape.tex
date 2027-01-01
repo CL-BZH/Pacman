@@ -9,7 +9,7 @@ is missing is a way of looking \emph{far}, at all that the ghosts may do.
 \medskip
 This chapter finds one, by going back to the oldest method of this course,
 dynamic programming (\cref{ch:dp}). It takes the same network from $69\%$ to
-$94\%$ of the games.
+$95\%$ of the games.
 
 \section{Leave the cookies aside}
 
@@ -770,7 +770,7 @@ The table was computed again with this rule. The player needs no correction: the
 danger of the door is in the table.
 
 \needspace{16\baselineskip}
-\begin{pacman}{The final player, on new games}{escape-door-results}
+\begin{pacman}{The new rule, on new games}{escape-door-results}
   With the new rule, on $10\,000$ new games:
   \begin{center}
     \begin{tabular}{@{}lcccc@{}}
@@ -778,12 +778,13 @@ danger of the door is in the table.
       & won & lost & not finished & moves per game \\
       \midrule
       run 20 alone & $69.5\%$ & $3049$ & $0$ & $272$ \\
-      the final player & $\mathbf{93.9\%}$ & $570$ & $36$ & $421$ \\
+      the improved player & $\mathbf{93.9\%}$ & $570$ & $36$ & $421$ \\
       \bottomrule
     \end{tabular}
   \end{center}
-  The $95\%$ interval of the final player is $\pm 0.5$ point. Does the new rule
-  change the results of the other chapters, which were all measured with the
+  The $95\%$ interval of the improved player is $\pm 0.5$ point. Does the new
+  rule change the results of the other chapters, which were all measured with
+  the
   old one? Run~20 alone won $69.7\%$ of the same games with the old rule. The
   difference is $-0.2$ point ($-0.3$ to $-0.1$): these results were not measured
   again.
@@ -796,12 +797,133 @@ danger of the door is in the table.
   the game are the ones that you want.
 \end{remark}
 
+\section{Look several moves ahead}
+\label{sec:v2-escape-plan}
+
+The improved player looks at the cells around him, then trusts the table. But
+the table knows nothing about the cookies. It supposes that after his next move
+Pacman only escapes. It does not know that a power cookie, two cells away, would
+save him.
+
+A search can add what the table leaves out. Pacman looks $n$ moves ahead, with
+all the moves of the ghosts, and uses the table at the end of each route.
+
+\needspace{14\baselineskip}
+\begin{definition}{The search with the table}{escape-plan}
+  A position $s$ holds the cells of Pacman and of the ghosts, and the cookies
+  that are left. Let $V(s)$ be the probability of escaping from it, read in the
+  table, and $D(s)$ the length of the walk that is left. For the end of a route,
+  \[
+    U_0(s) = V(s)\, e^{-\kappa_t \lambda D(s)} .
+  \]
+  One move earlier, Pacman plays the best move, and the ghosts move as their
+  model says:
+  \[
+    U_n(s) = \max_a\, \E\bigl[\, U_{n-1}(S') \,\bigr] ,
+  \]
+  where $S'$ is the position after the move $a$ and the moves of the ghosts, and
+  $U_{n-1}(S') = 0$ if Pacman is caught. A route ends early at a power cookie or
+  at the last cookie. There we take $V = 1$.
+\end{definition}
+
+This is the value iteration of \cref{ch:dp}, for a few steps, with the table as
+the first guess. In the score of \cref{def:escape-final-score}, the search of
+$n$ moves, used when Pacman has no power, replaces
+$\ln E(q_a) - \kappa_t \lambda D(q_a)$ by
+\[
+  \ln \E\bigl[\, U_{n-1}(S') \,\bigr] .
+\]
+For $n = 1$ nothing changes. The walk left depends on Pacman's move only, so the
+exponential leaves the mean, and the mean of $V$ is $E(q_a)$:
+\[
+  \ln \E\bigl[\, V(S')\, e^{-\kappa_t \lambda D(q_a)} \,\bigr]
+  = \ln \E\bigl[\, V(S') \,\bigr] - \kappa_t \lambda D(q_a)
+  = \ln E(q_a) - \kappa_t \lambda D(q_a) .
+\]
+
+\needspace{12\baselineskip}
+\begin{pacman}{A power cookie two cells away}{escape-plan-example}
+  A ghost comes. On the left, Pacman can run away, and the table gives $E =
+  0.95$. On the right is a dead end, with a power cookie at two cells: the table
+  gives $E = 0.70$. Suppose that the walks left are equal, and that the network
+  likes both moves equally.
+  \begin{itemize}
+    \item With one move, he goes left: $\ln 0.95 = -0.051$ is more than
+      $\ln 0.70 = -0.357$.
+    \item With three moves, the route on the right ends at the power cookie,
+      where $V = 1$. If a ghost stops him before it with probability $0.01$,
+      this route is worth $0.99 \times 1 + 0.01 \times 0 = 0.99$. He goes right:
+      $\ln 0.99 = -0.010$.
+  \end{itemize}
+\end{pacman}
+
+No game is drawn at random, unlike in the search of \cref{ch:v2-search}: the
+mean is a sum over all the moves of the ghosts in the model. The price is the
+time. Each move more multiplies it by about four.
+
+\begin{pacman}{How many moves ahead?}{escape-plan-depth}
+  The same $3000$ games for each player, with the network and the prices of the
+  improved player. The time is the one of a move, on one core:
+  \begin{center}
+    \begin{tabular}{@{}lccccc@{}}
+      \toprule
+      moves ahead & won & lost & not finished & moves per game & time \\
+      \midrule
+      $1$ & $94.1\%$ & $174$ & $4$ & $422$ & $0.05$~ms \\
+      $3$ & $95.3\%$ & $141$ & $1$ & $396$ & $0.4$~ms \\
+      $5$ & $95.1\%$ & $145$ & $2$ & $381$ & $4.7$~ms \\
+      $6$ & $94.9\%$ & $151$ & $1$ & $375$ & $20$~ms \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  Three moves win $1.2$ points more than one ($95\%$ interval: $0.1$ to $2.3$).
+  Five and six moves do not win more than three: $-0.2$ ($-1.1$ to $+0.8$) and
+  $-0.3$ ($-1.3$ to $+0.7$).
+\end{pacman}
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=\textwidth]{../Media/v2_escape_depth.png}
+  \caption{The search with the table. Left: the games won, with $95\%$
+    intervals. Right: the time of a move, on a scale where each line is ten
+    times more.}
+  \label{fig:v2-escape-depth}
+\end{figure}
+
+After three moves the curve is flat (\cref{fig:v2-escape-depth}). This is
+unusual for a search, and a likely reason is the quality of its first guess. The
+table already knows the danger far beyond six moves. The search only adds the
+cookies and the power cookies that are near, and three moves are enough to see
+them. We did not test this explanation.
+
+\begin{pacman}{Three moves, on new games}{escape-plan-results}
+  These $3000$ games chose the depth, so they cannot measure the chosen player
+  (\cref{pac:lucky-games}). On $10\,000$ new games:
+  \begin{center}
+    \begin{tabular}{@{}lcccc@{}}
+      \toprule
+      & won & lost & not finished & moves per game \\
+      \midrule
+      one move & $94.5\%$ & $510$ & $45$ & $423$ \\
+      three moves & $\mathbf{95.0\%}$ & $494$ & $8$ & $394$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  The gain is $0.5$ point ($95\%$ interval: $-0.1$ to $+1.1$, $p = 0.09$), less
+  than the $1.2$ of the first games. We cannot say that Pacman wins more. What
+  changes is that he finishes: $8$ games not finished instead of $45$. We keep
+  the three moves, because they cost almost nothing. A network that counts half
+  as much ($\mu = 0.001$) does not change the result: $94.9\%$ of the same
+  games.
+\end{pacman}
+
 \section{The final player}
 \label{sec:v2-final}
 
 The project of \code{v2} ends with this player: run~20, taught by the search of
 \cref{ch:v2-search}, and the escape table, with the score of
-\cref{def:escape-final-score}. The command is
+\cref{def:escape-final-score} and the search of three moves of
+\cref{sec:v2-escape-plan}. He wins $95.0\%$ of the games. The command is
 \begin{center}
   \code{pacman\_play.py -g v2 -{}-escape}
 \end{center}
@@ -821,7 +943,7 @@ them, and dynamic programming turned this model into a table.
   \caption{The games won by the same network, run~20, with $95\%$ intervals. The
     real-time search played its own $14\,040$ games. Run~20 alone, the veto and
     the prices played the same $10\,000$ games, and the final player $10\,000$
-    others, with the new rule of the door.}
+    others, with the new rule of the door and the search of three moves.}
   \label{fig:v2-escape-results}
 \end{figure}
 
@@ -1051,6 +1173,14 @@ project will think of the same ones.
       $-3.2$ ($-4.5$ to $-1.9$) \\
     from a new network & \cref{pac:escape-trainings} & improved player & $3000$ &
       $-3.8$ ($-5.1$ to $-2.4$) \\
+    \midrule
+    \multicolumn{5}{@{}l}{\emph{The search with the escape table}} \\
+    $5$ moves, not $3$ & \cref{pac:escape-plan-depth} & $3$ moves & $3000$ &
+      $-0.2$ ($-1.1$ to $+0.8$) \\
+    $6$ moves, not $3$ & \cref{pac:escape-plan-depth} & $3$ moves & $3000$ &
+      $-0.3$ ($-1.3$ to $+0.7$) \\
+    the network counts half & \cref{sec:v2-escape-plan} & $3$ moves &
+      $10\,000$ & $-0.1$ ($-0.7$ to $+0.5$) \\
     \bottomrule
   \end{tabular}
   \caption{Ideas without a measurable gain, each against the player it was
@@ -1109,8 +1239,9 @@ of games they won.
     \midrule
     run 20 and the escape table, first version ($10\,000$ games) & $92.5\%$ \\
     the same, with patience and hunting ($10\,000$ games) & $93.3\%$ \\
-    \textbf{the final player}: the same, with the new rule of the door
-      ($10\,000$ games) & $\mathbf{93.9\%}$ \\
+    the same, with the new rule of the door ($10\,000$ games) & $93.9\%$ \\
+    \textbf{the final player}: the same, with a search of three moves
+      ($10\,000$ games) & $\mathbf{95.0\%}$ \\
     runs 22 and 23: trained with the table, with a reward in a hurry
       & $90$--$91\%$ \\
     \bottomrule
