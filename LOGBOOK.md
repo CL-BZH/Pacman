@@ -2155,3 +2155,28 @@ cost -0.03, lost game -100, discount 0.997, which makes a move worth a risk of 0
 against 0.55% with the rewards of v2. The guide has a constant price (0.1%, no patience), since the network does not see the
 number of moves played. No easier ghosts at the start. First a trial of 12M steps, from a new network and from run 20: do
 the games won go up with the reward?
+
+**Keeping the power cookies.** Seen by watching a game: at the start, all the ghosts in the house, Pacman eats the two power
+cookies near him. For the rule, a power cookie is a cookie like the others, and with it he is "safe". Measured on 200 games of
+v3 (search of 3 moves, seeds 742001 on): 9% of the power cookies are eaten with no ghost outside, and 38% more with the
+closest ghost more than 6 moves away. `EscapeRule.save` gives a power cookie a price, the risk that it must spare to be worth
+eating, as long as other cookies are left (which alone make the walk then):
+
+| Price | No ghost outside | Closest ghost beyond 6 moves | Last one eaten at move (median) |
+|---|---|---|---|
+| 0 | 9% | 38% | 94 |
+| 0.002 | 8% | 34% | 102 |
+| 0.005 | 2% | 16% | 153 |
+
+Does he win more? 2000 games of v3 (seeds 741001 on, `escape_v3_save_741001.jsonl`), search of 3 moves:
+
+| Price | Won | Lost | Not finished | Gain |
+|---|---|---|---|---|
+| 0 | 90.3% | 139 | 55 | |
+| 0.001 | 91.0% | 135 | 46 | +0.7 (+/- 1.3) |
+| 0.002 | 91.2% | 124 | 52 | +0.9 (+/- 1.5) |
+| 0.005 | 90.3% | 145 | 49 | 0.0 (+/- 1.8) |
+
+No measurable gain, as for the network alone in v2 (run 21). Possible reasons, not tested: a power cookie eaten early is not
+all lost, since no ghost can leave the house for 10 moves; and a search of 3 moves does not see a power cookie that is kept
+further away. To be tried again with the depth chosen for the search. The price is 0 by default.

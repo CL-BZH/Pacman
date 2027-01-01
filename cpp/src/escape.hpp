@@ -39,7 +39,9 @@ public:
     // A search of 'steps' moves (escape_plan.cpp), without power. At the end of a route, the value is
     // (probability of escaping, by the table) * exp(-price * (walk that is left)); before, it is the mean over the
     // ghosts' moves, all of them, and the best of Pacman's. Returns the value of each action.
-    std::array<double, kActions> plan(const Game& game, int steps, double price) const;
+    // save > 0: a power cookie is kept for later as long as other cookies are left: it is not in the walk, and eating it
+    // multiplies the value by exp(-save).
+    std::array<double, kActions> plan(const Game& game, int steps, double price, double save = 0.) const;
 
 private:
     struct Law {                                           // the moves of a ghost: places and probabilities
@@ -88,6 +90,9 @@ struct EscapeRule {
     // plan > 1: without power, a search of 'plan' moves replaces the look at the next move only (EscapeTable.plan);
     // the network's opinion and the price of a step are the same.
     int plan = 1;
+    // save > 0: the price of a power cookie, the risk that it must spare to be worth eating, as long as other cookies
+    // are left (they alone make the walk then).
+    double save = 0.;
 };
 
 // The same rule as a term for each action, to add to the network's logits: the score above without the network's
@@ -99,7 +104,7 @@ std::array<double, kActions> escape_guide(const Game& game, const EscapeRule& ru
 // The way from 'from' to the nearest cookie, plus the minimum spanning tree of the cookies (0: no cookie left;
 // a cookie at 'from' is eaten).
 double walk_left(const Game& game, Cell from);
-std::vector<Cell> cookies_of(const Game& game);           // (the power cookies too)
+std::vector<Cell> cookies_of(const Game& game, bool keep_power = false);           // (the power cookies too)
 int nearest(const Board& b, Cell from, const std::vector<Cell>& c);   // the way to the nearest of the cells c
 double tree(const Board& b, std::vector<Cell> c);         // the length of their minimum spanning tree
 

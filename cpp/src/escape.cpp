@@ -265,13 +265,14 @@ double tree(const Board& b, std::vector<Cell> c) {
     }
     return total;
 }
-std::vector<Cell> cookies_of(const Game& game) {
+// keep_power: without the power cookies, unless they are the last ones
+std::vector<Cell> cookies_of(const Game& game, bool keep_power) {
     const Board& b = game.board();
     std::vector<Cell> c;
     for (int r = 0; r < b.rows(); ++r)
         for (int k = 0; k < b.columns(); ++k)
             if (game.has_cookie({r, k})) c.push_back({r, k});
-    c.insert(c.end(), game.power_cookies.begin(), game.power_cookies.end());
+    if (!keep_power || c.empty()) c.insert(c.end(), game.power_cookies.begin(), game.power_cookies.end());
     return c;
 }
 
@@ -284,10 +285,10 @@ double walk_left(const Game& game, Cell from) {
 std::array<double, kActions> escape_guide(const Game& game, const EscapeRule& rule) {
     const double hurry = rule.patience > 0. ? std::clamp(game.n_steps / rule.patience, 0.25, 4.) : 1.;
     const bool hunting = rule.hunt > 0. && game.power_credit > std::max(1, rule.power_moves);
-    const std::vector<Cell> cookies = cookies_of(game);
+    const std::vector<Cell> cookies = cookies_of(game, rule.save > 0.);
     std::array<double, kActions> out;
     if (rule.plan > 1 && game.power_credit == 0 && !cookies.empty()) {
-        out = rule.table->plan(game, rule.plan, hurry * rule.walk);
+        out = rule.table->plan(game, rule.plan, hurry * rule.walk, rule.save);
         for (double& x : out) x = std::log(std::max(x, 1e-9)) / (hurry * rule.network);
         const double top = *std::max_element(out.begin(), out.end());
         for (double& x : out) x -= top;
@@ -306,6 +307,9 @@ std::array<double, kActions> escape_guide(const Game& game, const EscapeRule& ru
                 s -= rule.walk * (nearest(game.board(), t, cookies) + whole);
             }
         }
+        if (rule.save > 0. && std::find(cookies.begin(), cookies.end(), t) == cookies.end() &&
+            std::find(game.power_cookies.begin(), game.power_cookies.end(), t) != game.power_cookies.end())
+            s -= rule.save / hurry;                       // (a power cookie that is not among the last ones)
         if (hunting) {
             for (const Ghost& g : game.ghosts) {
                 const int now = game.board().dist(game.pacman.r, game.pacman.c, g.pos.r, g.pos.c);

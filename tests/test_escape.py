@@ -296,6 +296,32 @@ def test_door(env):
     assert (escaping < 0.9 ** 3 + 1e-6).all()
 
 
+def test_save(env):
+    '''A price for the power cookies (EscapeRule.save): with no ghost outside, Pacman next to one does not eat it, with
+    the look at one move and with the search; he eats it if no other cookie is left.'''
+    from cpp import bridge, escape
+    if not os.path.isfile(escape.TABLE):
+        pytest.skip("no escape table (python3 -m cpp.escape)")
+    from cpp.escape import Guide
+    guide = Guide(env)
+    pc, rule = guide.pc, guide.rule
+    np.random.seed(0)
+    env.reset()                                             # (the ghosts are in the house)
+    game = bridge.game_from_env(pc, env)
+    state = game.get_state()
+    target = tuple(int(c) for c in state["power_cookies"][0])
+    distance = env.maze_distances()
+    state["pacman"] = next(c for c, d in distance[target].items() if d == 1)
+    cookies = state["cookies"]
+    for plan in (1, 3):
+        rule.plan = plan
+        for save, left, eats in ((0.02, cookies, False), (0.02, [], True)):
+            rule.save, state["cookies"], state["power_cookies"] = save, left, [target]
+            game.set_state(state)
+            move = pc.escape_rule(game, 0, [0.2] * 5, rule)
+            assert (tuple(int(c) for c in game.target(move)) == target) == eats
+
+
 def test_game_v3():
     '''Game v3: v2 with other ghosts and rewards; the model of its ghosts, and the same game in Python and C++.'''
     from cpp import bridge, escape

@@ -221,7 +221,7 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
             return std::make_shared<EscapeTable>(file, to_cells(cells), model);
         }))
         .def("escape", &EscapeTable::escape, py::arg("game"), py::arg("power_moves") = 1)
-        .def("plan", &EscapeTable::plan, py::arg("game"), py::arg("steps"), py::arg("price"))
+        .def("plan", &EscapeTable::plan, py::arg("game"), py::arg("steps"), py::arg("price"), py::arg("save") = 0.)
         .def("value", &EscapeTable::value);
     py::class_<EscapeRule>(m, "EscapeRule")
         .def(py::init<>())
@@ -233,7 +233,8 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         .def_readwrite("power_moves", &EscapeRule::power_moves)
         .def_readwrite("patience", &EscapeRule::patience)
         .def_readwrite("hunt", &EscapeRule::hunt)
-        .def_readwrite("plan", &EscapeRule::plan);
+        .def_readwrite("plan", &EscapeRule::plan)
+        .def_readwrite("save", &EscapeRule::save);
     m.def("escape_guide", &escape_guide);
     m.def("escape_rule", [](const Game& g, int action, const std::vector<float>& probs, const EscapeRule& rule) {
         return escape_rule(g, action, probs.data(), rule);

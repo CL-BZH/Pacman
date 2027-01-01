@@ -24,7 +24,7 @@ class CppPlayer:
                  count_once=False, untried="zero", sparse=False, penalty=None,
                  judge=None, judge_weights=None, exits="", clairvoyant=False,
                  escape=None, tolerance=0., walk=0.001, network=0.002,
-                 power_moves=4, patience=500., hunt=0.003, plan=1):
+                 power_moves=4, patience=500., hunt=0.003, plan=1, save=0.):
         '''
         agent: the A2C agent (its network and its environment).
         ghost_model: None (the agent alone), "exact" or "learned" (ghost_model_file: its .npz).
@@ -101,7 +101,7 @@ class CppPlayer:
             self.escape_table = load_table(agent.pacman_envs[0], escape, ghost_model_file)
             c.escape.table, c.escape.tolerance = self.escape_table, tolerance
             c.escape.walk, c.escape.network, c.escape.power_moves = walk, network, power_moves
-            c.escape.patience, c.escape.hunt, c.escape.plan = patience, hunt, plan
+            c.escape.patience, c.escape.hunt, c.escape.plan, c.escape.save = patience, hunt, plan, save
         c.n_frames, c.stochastic, c.max_moves = agent.n_frames, stochastic, max_moves
         c.reward_scale = float(agent.A2C.reward_scale)
         c.chunk, c.lanes, c.threads = chunk or 0, lanes, threads

@@ -51,9 +51,9 @@ void EscapeTable::make_laws(const Board& board, double exit_prob) const {
 // caught. The result is the mean of U_{steps-1} after each of his moves. Everything is relative to the walk left at
 // the start, so that the numbers stay near 1. The ghosts move independently once Pacman's two cells p and q are known:
 // the mean is computed one ghost at a time, over the cells that each one can reach.
-std::array<double, kActions> EscapeTable::plan(const Game& game, int steps, double price) const {
+std::array<double, kActions> EscapeTable::plan(const Game& game, int steps, double price, double save) const {
     const Board& board = game.board();
-    std::vector<Cell> cookies = cookies_of(game);
+    std::vector<Cell> cookies = cookies_of(game, save > 0.);
     cookies.erase(std::remove(cookies.begin(), cookies.end(), game.pacman), cookies.end());
     const int house = static_cast<int>(cells_.size()), door = index(board.door());
     std::call_once(laws_made_, [&] { make_laws(board, game.config().ghost_house_exit_prob); });
@@ -101,12 +101,14 @@ std::array<double, kActions> EscapeTable::plan(const Game& game, int steps, doub
                         stop = is_power[q] || __builtin_popcountll(eaten) == static_cast<int>(cookies.size());
                     }
                 }
+                const bool kept = is_power[q] && !is_cookie[q];          // (a power cookie that he would rather keep)
+                stop = stop || kept;
                 const auto [it, added] = seen.try_emplace({q, eaten}, static_cast<int>(levels[n + 1].size()));
                 if (added) {
                     Node y{q, eaten, stop};
                     // (a route that stops early is credited with the moves that it has left)
                     if (stop || n + 1 == steps)
-                        y.weight = std::exp(-price * (walk_of(q, eaten) - (steps - n - 1) - start));
+                        y.weight = std::exp(-price * (walk_of(q, eaten) - (steps - n - 1) - start) - (kept ? save : 0.));
                     levels[n + 1].push_back(y);
                 }
                 x.next[a] = it->second;
