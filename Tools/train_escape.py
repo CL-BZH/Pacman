@@ -5,20 +5,22 @@ the guide says what the table knows (cpp.escape.Guide). The network learns the r
     python3 -m cpp.escape                                                       # first: the table
     python3 Tools/train_escape.py --start run20 --out Tmp/escape_run20          # continue run 20
     python3 Tools/train_escape.py --start scratch --out Tmp/escape_scratch      # from the beginning
+    python3 Tools/train_escape.py --game v3 --start trial --out Tmp/v3_trial    # continue the trial of game v3
     python3 Tools/escape.py risks --checkpoint Trainings/A2C/PPO_v2/pacman_a2c_teacher_r3.pth Tmp/*/pacman_a2c_final.pth
 
 A training that was stopped is continued by the same command (--previous: the folder in which its last checkpoint
 is, if it is not --out). On Kaggle: Tools/train_escape_kaggle.ipynb (v2), Tools/train_v3_kaggle.ipynb (--game v3).
 
 Game v3: its rewards (pacman_training.py) and the discount 0.997 ask for care, a risk of about 0.1% to save a move, the
-constant price of the guide (patience = 0). The network does not see the number of moves played, so a price that grows with
+constant price of the guide (patience = 0), 0.05%: half the one of the trial of January 2027, as in the player of v3. The network does not see the number of moves played, so a price that grows with
 it would be noise for it. No easier ghosts at the start: the table already keeps a new network alive, and it is computed for
 the real ghosts.
 '''
 import argparse, glob, json, os, re, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-RUN20 = os.path.join(ROOT, "Trainings/A2C/PPO_v2/pacman_a2c_teacher_r3.pth")
+STARTS = {"run20": "Trainings/A2C/PPO_v2/pacman_a2c_teacher_r3.pth",    # the network of the final player of v2
+          "trial": "Trainings/A2C/PPO_v3/pacman_a2c_trial.pth"}         # run 20 after 12M steps on v3
 
 
 # For each game: the agent, the guide, the longest game, and for a training from the beginning the curriculum on the ghosts
@@ -26,8 +28,8 @@ SETTINGS = {
     "v2": dict(agent={}, guide={}, length=1000, curriculum=0.2),
     # reward_scale: the values stay near 1 for the critic, as in v2. entropy_coef: a capture costs about three times
     # more, and the advantages are divided by their standard deviation, so the other ones shrink by about 2
-    "v3": dict(agent=dict(gamma=0.997, reward_scale=0.04, entropy_coef=0.015), guide=dict(patience=0.), length=800,
-               curriculum=0.)}
+    "v3": dict(agent=dict(gamma=0.997, reward_scale=0.04, entropy_coef=0.015), length=800, curriculum=0.,
+               guide=dict(patience=0., walk=0.0005, network=0.001))}
 
 
 def last_checkpoint(folder):
@@ -42,7 +44,7 @@ def last_checkpoint(folder):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--start", choices=["run20", "scratch"], required=True)
+    p.add_argument("--start", choices=["scratch", *STARTS], required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--game", choices=list(SETTINGS), default="v2")
     p.add_argument("--previous")
@@ -51,7 +53,7 @@ def main():
     p.add_argument("--envs", type=int, default=16)
     p.add_argument("--save", type=int, default=1_000_000)
     p.add_argument("--log", type=int, default=1000, help="games between two lines of the log")
-    p.add_argument("--lr", type=float, help="initial learning rate (1e-4 for run20, 2.5e-4 for scratch; it goes down to 2.5e-5)")
+    p.add_argument("--lr", type=float, help="initial learning rate (2.5e-4 for scratch, otherwise 1e-4; it goes down to 2.5e-5)")
     p.add_argument("--seed", type=int, default=0)
     a = p.parse_args()
 
@@ -96,7 +98,7 @@ def main():
     elif a.previous:
         raise FileNotFoundError(f"no checkpoint pacman_a2c_<step>.pth in {a.previous}")
     elif not scratch:
-        agent.load(RUN20)
+        agent.load(os.path.join(ROOT, STARTS[a.start]))
     agent.run_episodes(total_steps=a.steps, n_steps=128, episode_max_length=settings["length"], min_lr=2.5e-5,
                        curriculum_fraction=curriculum, curriculum_start=0.3,
                        late_start_prob=0.25, late_start_cookies=(10, 40),

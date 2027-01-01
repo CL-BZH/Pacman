@@ -5,6 +5,7 @@ Let V be the discounted sum of the rewards to come if Pacman is not caught, l th
 of a lost game (negative) and g the discount factor. One move for nothing gives l + g V instead of V: it costs
 (1 - g) V - l. To be caught instead of living on costs g V - L. The two are equal if the probability of being caught is
     p = ((1 - g) V - l) / (g V - L).
+In the same way, a reward r is worth a risk of r / (g V - L): that is the price of a ghost, with r the reward for eating one.
 V is measured in games of the final player (run 20 with the escape table), replayed with each reward.
 
     python3 Tools/reward_price.py [--games 60] [--game v3]
@@ -61,10 +62,12 @@ if __name__ == "__main__":
     p.add_argument("--games", type=int, default=60)
     p.add_argument("--game", default="v2")
     a = p.parse_args()
+    from pacman_training import GAMES
     games = games_played(a.games, game=a.game)
     print(f"{len(games)} games, {sum(c for *_, c in games)} lost, {np.mean([len(r) for r, *_ in games]):.0f} moves per game")
-    print("gamma  living cost  lost game  price of a move   mean V")
+    ghost = GAMES[a.game].eat_ghost_reward
+    print("gamma  living cost  lost game  price of a move  price of a ghost   mean V")
     for gamma, living, lose in ((0.99, -0.15, -35), (0.99, -0.03, -35), (0.997, -0.15, -35), (0.997, -0.03, -35),
                                 (0.997, -0.03, -100), (0.999, -0.15, -35), (0.999, -0.03, -35)):
         x, v = price(games, gamma, living, lose)
-        print(f"{gamma:<6} {living:<12} {lose:<10} {100 * x:.2f}%            {v:.0f}")
+        print(f"{gamma:<6} {living:<12} {lose:<10} {100 * x:.2f}%            {100 * ghost / (gamma * v - lose):.1f}%               {v:.0f}")

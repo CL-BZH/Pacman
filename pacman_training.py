@@ -70,9 +70,11 @@ pacman_conf_v2 = PacmanConf(playground = pacman_map4,
 
 # Game "v3": the game v2 with ghosts that chase Pacman more often (20% more), and rewards that ask for care rather than
 # speed: with the discount 0.997, a move is worth a risk of being caught of about 0.1% (Tools/reward_price.py), against
-# 0.6% in v2 (with 0.99).
+# 0.6% in v2 (with 0.99). A power cookie is worth no more than another cookie (1.3 in the trial of January 2027), and a
+# ghost is worth a risk of 0.4% (with a reward of 5, in the trial, it was worth 3.7%: see LOGBOOK.md).
 pacman_conf_v3 = dataclasses.replace(pacman_conf_v2, ghost_aggressiveness_levels = [0.89, 0.77, 0.62],
-                                     living_cost = -0.03, lose_reward = -100, name = "v3")
+                                     living_cost = -0.03, lose_reward = -100, eat_power_cookie_reward = 0.8,
+                                     eat_ghost_reward = 0.5, name = "v3")
 
 GAMES = {"v1": pacman_conf_v1, "v2": pacman_conf_v2, "v3": pacman_conf_v3}
 pacman_conf = pacman_conf_v1 # default game (the one of the trained agents in Trainings/)

@@ -2180,3 +2180,56 @@ Does he win more? 2000 games of v3 (seeds 741001 on, `escape_v3_save_741001.json
 No measurable gain, as for the network alone in v2 (run 21). Possible reasons, not tested: a power cookie eaten early is not
 all lost, since no ghost can leave the house for 10 moves; and a search of 3 moves does not see a power cookie that is kept
 further away. To be tried again with the depth chosen for the search. The price is 0 by default.
+
+**The trial** (T4 x2, 2.5 hours, 12M steps each, seeds of the code; summary in `Trainings/A2C/PPO_v3/trial_training.csv`).
+Games played in training from the beginning, moves drawn at random from the policy, with the table:
+
+| Steps | New network: won | lost | ghosts eaten | reward | From run 20: won | lost | ghosts eaten | reward |
+|---|---|---|---|---|---|---|---|---|
+| 0-2M | 37.0% | 15.8% | 2.0 | 109 | 86.7% | 12.2% | 3.8 | 149 |
+| 2-4M | 77.3% | 19.3% | 2.1 | 124 | 84.6% | 15.3% | 4.1 | 147 |
+| 4-6M | 81.1% | 17.6% | 2.4 | 131 | 83.7% | 16.2% | 4.2 | 146 |
+| 6-8M | 81.7% | 17.6% | 3.0 | 135 | 84.6% | 15.3% | 4.3 | 148 |
+| 8-10M | 84.3% | 15.5% | 3.2 | 141 | 83.8% | 16.1% | 4.4 | 147 |
+| 10-12M | 84.3% | 15.6% | 3.6 | 144 | 83.4% | 16.5% | 4.5 | 147 |
+
+(The last line holds 4500 to 4900 games: about 1 point of uncertainty.)
+
+Do the wins go up with the reward? For the new network, yes. From run 20, no: the reward does not go up (-2.6 +/- 2.4 from the
+first line to the last), the games lost do (+4.3 points +/- 1.4), and so do the ghosts eaten. A fault of the rewards that I had
+not checked: with 5 for a ghost, eating one is worth a risk of being caught of 3.7%, when a move is worth 0.1%
+(`Tools/reward_price.py` now prints both). It fits what is seen; it is not proved to be the cause.
+
+**With the table and the search of 3 moves.** Prices chosen on 2000 games (seeds 741001 on), player `prices:WALK:NETWORK:4:500:HUNT:3`:
+
+| Walk, network, hunt | Run 20 of v2 | Run 20 + 12M | New network, 12M |
+|---|---|---|---|
+| 0.001, 0.002, 0.003 | 90.3% (139 lost, 55 not finished) | 90.5% (189, 0) | 90.5% (188, 3) |
+| 0.001, 0.002, 0 | 92.5% (111, 39) | 91.8% (162, 1) | 92.3% (152, 1) |
+| 0.0005, 0.001, 0.003 | 79.8% (112, 292) | **93.9%** (107, 15) | 91.0% (162, 17) |
+| 0.0005, 0.001, 0 | | 93.3% (118, 15) | 92.8% (131, 12) |
+| 0.00025, 0.0005, 0.003 | 59.0% (91, 729) | 86.9% (115, 147) | 84.3% (132, 182) |
+
+Then the best of each network on 5000 other games (seeds 760001 on, `trial_760001.csv`):
+
+| Network | Walk, network, hunt | Won | Lost | Not finished |
+|---|---|---|---|---|
+| run 20 of v2 | 0.001, 0.002, 0.003 | 91.3% +/- 0.8 | 319 | 114 |
+| run 20 of v2 | 0.001, 0.002, 0 | 92.5% +/- 0.7 | 293 | 80 |
+| run 20 + 12M | 0.0005, 0.001, 0.003 | 92.1% +/- 0.7 | 347 | 46 |
+| new network, 12M | 0.0005, 0.001, 0 | 91.6% +/- 0.8 | 381 | 39 |
+
+* The 93.9% was luck: the best of many tries on the same games. On new games the two trained networks do not win more than
+  run 20 (paired differences with its best setting: -0.4 +/- 1.0 and -0.9 +/- 1.0). They finish more games, and lose more.
+* A new network, trained with the table from its first move, is there after 12M steps (2.4 hours of GPU). Run 20 came
+  after a training of 100M steps and several others.
+* Hunting the ghosts when it looks safe (0.003) costs run 20 about one game in a hundred (1.2 +/- 1.0).
+* A search of 5 moves (run 20 + 12M, the first 1500 of these games): 92.9% against 91.9% with 3 moves, +1.0 +/- 1.9.
+
+The player of v3 (`python pacman_play.py -g v3 --escape`) is now run 20 + 12M (`Trainings/A2C/PPO_v3/pacman_a2c_trial.pth`) with
+walk 0.0005, network 0.001, hunt 0.003 and 3 moves: 92.1%.
+
+**The long training**, prepared (`Tools/train_v3_kaggle.ipynb`): 48M steps, from a new network and from the network of the
+trial. Reward for a ghost 0.5 instead of 5 (a risk of 0.4%), for a power cookie 0.8 as for another cookie instead of 1.3,
+and a guide at half price (0.05% a move). With the table, three different networks are within one point of each other, so
+the network may not be what limits the player any more: do not expect much from it.

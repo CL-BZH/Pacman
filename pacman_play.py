@@ -49,9 +49,15 @@ DEFAULT_CHECKPOINTS = {
     ("v1", "dqn"): os.path.join("Trainings", "DQN", "pacman_dqn_final.pth"),
     ("v2", "a2c"): os.path.join("Trainings", "A2C", "PPO_v2", "pacman_a2c_final.pth"),
     ("v2", "dqn"): os.path.join("Trainings", "DQN", "v2", "pacman_dqn_final.pth"),
+    ("v3", "a2c"): os.path.join("Trainings", "A2C", "PPO_v2", "pacman_a2c_teacher_r3.pth"),     # (trained on v2)
 }
 # The strongest network on the game v2 (run 20), for --realtime and --escape
 REALTIME_CHECKPOINT = os.path.join("Trainings", "A2C", "PPO_v2", "pacman_a2c_teacher_r3.pth")
+# --escape, for each game: the network, and the settings of the rule that differ from the defaults (EscapeRule in
+# cpp/src/escape.hpp; plan: the number of moves searched)
+ESCAPE_PLAYERS = {"v2": (REALTIME_CHECKPOINT, {}),
+                  "v3": (os.path.join("Trainings", "A2C", "PPO_v3", "pacman_a2c_trial.pth"),
+                         dict(walk=0.0005, network=0.001, plan=3))}
 
 
 # Causes of the lost games (see loss_cause())
@@ -311,7 +317,7 @@ def parse_args():
                              "pauses of a move (3 x --speed), at most 25 (or --mcts N), and a displayed game is shown while it is "
                              "played. Needs a C++ compiler (see cpp/README.md)")
     parser.add_argument("--escape", action="store_true",
-                        help="the strongest player of the game v2 (A2C agent): each move weighs the network's opinion "
+                        help="the strongest player of the games v2 and v3 (A2C agent): each move weighs the network's opinion "
                              "against the exact probability of escaping from the ghosts, read in a table that is "
                              "computed at the first use (a few minutes, 4 GB of memory, 1.4 GB on the disk). Needs a "
                              "C++ compiler (see cpp/README.md)")
@@ -411,7 +417,7 @@ def make_player(args, checkpoint, quiet=False):
             if not os.path.isfile(escape.FILES[args.game][1]):
                 print("The escape table is computed once: a few minutes, 4 GB of memory, 1.4 GB on the disk", flush=True)
                 escape.build_table(args.game)
-            search = escape.EscapePlayer(agent)
+            search = escape.EscapePlayer(agent, **ESCAPE_PLAYERS[args.game][1])
         except (ImportError, OSError, RuntimeError, subprocess.CalledProcessError) as e:
             sys.exit(f"--escape needs a C++ compiler and the C++ engine (see cpp/README.md): {e}")
     elif args.realtime:
@@ -491,7 +497,11 @@ def main():
     # Each game gets its own seed so that any game can be replayed identically
     base_seed = args.seed if args.seed is not None else random.SystemRandom().randrange(10**6)
 
-    default = REALTIME_CHECKPOINT if args.realtime or args.escape else DEFAULT_CHECKPOINTS[(args.game, args.agent)]
+    default = DEFAULT_CHECKPOINTS.get((args.game, args.agent), "")
+    if args.realtime:
+        default = REALTIME_CHECKPOINT
+    elif args.escape and args.game in ESCAPE_PLAYERS:
+        default = ESCAPE_PLAYERS[args.game][0]
     checkpoint = args.checkpoint or os.path.join(REPO_DIR, default)
     if not os.path.isfile(checkpoint):
         sys.exit(f"Checkpoint not found: {checkpoint}\n"

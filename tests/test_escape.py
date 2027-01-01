@@ -331,7 +331,7 @@ def test_game_v3():
     from pacman_training import GAMES
     v2, v3, pc = PacmanEnvironment(GAMES["v2"]), PacmanEnvironment(GAMES["v3"]), load()
     assert (v2.game, v3.game) == ("v2", "v3") and (v2.living_cost, v2.lose_reward) == (-0.15, -35)
-    assert (v3.living_cost, v3.lose_reward) == (-0.03, -100)
+    assert (v3.living_cost, v3.lose_reward, v3.eat_power_cookie_reward, v3.eat_ghost_reward) == (-0.03, -100, 0.8, 0.5)
     assert all(a.aggressiveness < b.aggressiveness for a, b in zip(sorted(v2.house_ghosts, key=lambda g: g.id),
                                                                    sorted(v3.house_ghosts, key=lambda g: g.id)))
     assert len(GhostModel.load(escape.FILES["v3"][0]).routes) == 2
