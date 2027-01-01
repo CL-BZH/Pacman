@@ -203,9 +203,10 @@ round and round, and the cookies stay where they are.
 
 \medskip
 In reinforcement learning, a rule that forbids the dangerous actions of an agent
-is called a \emph{shield} (Alshiekh et al., 2018). Compare it with the exit rule
-of \cref{sec:v2-exits}. The exit rule was also a veto, it came from the way a
-human plays, and it cost $5$ points when it was imposed. The table wins $20$.
+is called a \emph{shield} (Alshiekh et al., 2018; see
+\cref{sec:v2-related}). Compare it with the exit rule of \cref{sec:v2-exits}.
+The exit rule was also a veto, it came from the way a human plays, and it cost
+$5$ points when it was imposed. The table wins $20$.
 The difference is that the exit rule supposed the worst from the ghosts, and
 looked at one corridor. The table knows how likely each of their moves is, and
 looks at the whole maze.
@@ -823,6 +824,181 @@ them, and dynamic programming turned this model into a table.
     others, with the new rule of the door.}
   \label{fig:v2-escape-results}
 \end{figure}
+
+\section{What others have done}
+\label{sec:v2-related}
+
+Is this player an invention? We looked for earlier work after building him, and
+found most of his ideas in it, several of them already tried on versions of
+Pac-Man.
+
+\paragraph{Watch the ghosts, then compute the danger.} This is the work of
+Jansen et al.\ (2020). They watch each ghost in small mazes, count its moves,
+and turn the counts into a model. From the model they compute, for each move of
+Pacman, the smallest probability of being caught in the next $10$ moves. Then
+they use a shield.
+
+\begin{definition}{The shield of Jansen et al.}{related-shield}
+  Let $v(a)$ be the smallest probability of being caught after the move $a$,
+  and let $v^* = \min_{a'} v(a')$ be the one of the safest move. Let $\delta$ be
+  a number between $0$ and $1$. The move $a$ is allowed if
+  \[
+    \delta\, v(a) \le v^* .
+  \]
+\end{definition}
+
+With $\delta = 1$ only the safest moves are allowed, and with $\delta = 0$ all
+of them are.
+
+\begin{pacman}{A shield and a price}{related-shield-example}
+  Take the two moves of \cref{pac:escape-score-example}. Move $A$ goes towards
+  the cookies, and Pacman is caught with probability $v(A) = 0.005$. Move $B$ is
+  safer: $v(B) = 0.001 = v^*$.
+  \begin{itemize}
+    \item With $\delta = 0.5$, we have $0.5 \times 0.005 = 0.0025 > 0.001$: move
+      $A$ is forbidden.
+    \item With $\delta = 0.1$, we have $0.1 \times 0.005 = 0.0005 \le 0.001$:
+      move $A$ is allowed.
+  \end{itemize}
+  In both cases the answer does not depend on what $A$ brings. Our score depends
+  on it. Move $A$ costs about $0.4\%$ of risk more than $B$. At a price of
+  $0.1\%$ per step, and if the network likes both moves equally, Pacman plays
+  $A$ when it makes the walk shorter by more than $4$ steps.
+\end{pacman}
+
+Two other differences count. Their shield treats each ghost alone, then combines
+the results, while our table moves the three ghosts together. And they stop
+after $10$ moves. The authors say that this is too short to keep Pacman from
+being surrounded by three or four ghosts. Our table has no such limit: it was
+made to see that Pacman is being surrounded.
+
+\paragraph{Put the danger inside the policy.} Yang et al.\ (2023) do it with a
+product. Let $P(a)$ be the probability that the move $a$ is safe, and $\pi(a)$
+the one that the network gives to it. Their policy is
+\[
+  \pi^+(a) = \frac{P(a)\, \pi(a)}{\sum_{a'} P(a')\, \pi(a')} .
+\]
+They train the network through this formula, with PPO among others.
+
+\begin{proposition}{The guide is a product too}{related-product}
+  Suppose that $E(q_a) > 0$ for all the moves. Keep only the danger in the guide
+  of \cref{prop:escape-guide}: $b(a) = k \ln E(q_a)$, with $k = 1 / (\kappa_t\,
+  \mu)$. Then
+  \[
+    \pi_b(a) = \frac{E(q_a)^k\, \pi(q_a)}{\sum_{a'} E(q_{a'})^k\, \pi(q_{a'})} .
+  \]
+\end{proposition}
+
+\begin{proof}
+  The network gives $\pi(q_a) = e^{z(a)} / Z$, where $Z = \sum_{a'} e^{z(a')}$.
+  So $e^{z(a)} = Z\, \pi(q_a)$, and
+  \[
+    e^{z(a) + b(a)} = e^{z(a)}\, e^{k \ln E(q_a)} = Z\, \pi(q_a)\, E(q_a)^k .
+  \]
+  Put this in the definition of $\pi_b$ (\cref{def:escape-guide}). The number
+  $Z$ is in the numerator and in each term of the sum, so it cancels.
+\end{proof}
+
+With $k = 1$, this is the formula of Yang et al. But our $k$ is large: $\mu =
+0.002$ and $\kappa_t = 1$ give $k = 500$. What does it change?
+
+\begin{pacman}{Why such a large power?}{related-power}
+  Take again $E(q_A) = 0.995$ and $E(q_B) = 0.999$, and a network that gives
+  $\tfrac12$ to each move. The network's $\tfrac12$ cancels, and the probability
+  of the riskier move $A$ is
+  \[
+    \pi_b(A) = \frac{0.995^k}{0.995^k + 0.999^k} = \frac{r_k}{r_k + 1},
+    \qquad r_k = \Bigl(\frac{0.995}{0.999}\Bigr)^k .
+  \]
+  \begin{itemize}
+    \item For $k = 1$: $r_1 = 0.9960$, so $\pi_b(A) = 0.9960 / 1.9960 =
+      0.499$. The danger changes almost nothing.
+    \item For $k = 500$: $r_{500} = e^{500 \ln (0.995 / 0.999)} = e^{-2.006} =
+      0.1345$. This gives $\pi_b(A) = 0.1345 / 1.1345 = 0.119$: Pacman seldom
+      plays $A$.
+  \end{itemize}
+  A risk of $0.4\%$ looks small. But Pacman plays about $400$ moves in a game.
+  If he took this risk at each of them, he would survive with probability
+  $0.996^{400} = 0.20$.
+\end{pacman}
+
+\Cref{fig:v2-escape-power} shows the same comparison for other risks.
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=0.72\textwidth]{../Media/v2_escape_power.png}
+  \caption{Two moves that the network likes equally. The safer one leaves a
+    probability of escaping of $0.999$. The curves give the probability of
+    playing the other one, as a function of the risk that it adds, for three
+    powers $k$. The dots are the two cases of \cref{pac:related-power}.}
+  \label{fig:v2-escape-power}
+\end{figure}
+
+\paragraph{No fixed horizon.} Hamel-De le Court et al.\ (2025) compute the
+smallest probability of \emph{ever} being caught, and keep it below a bound
+during the whole training, with a proof. They use it on a Pac-Man with one
+ghost, whose moves must be known. Our table has no fixed horizon either, but its
+game goes on with probability $0.99$ after each move, and its ghosts are a model
+learnt from games. So it proves nothing about the real game: we can only
+measure it (\cref{tab:v2-related}).
+
+\begin{table}[!htb]
+  \centering
+  \small
+  \begin{tabular}{@{}lllll@{}}
+    \toprule
+    & Jansen & Yang & Hamel-De le Court & this \\
+    & et al. & et al. & et al. & chapter \\
+    \midrule
+    ghosts & $1$ to $4$ & $1$ or $2$ & $1$ & $3$ \\
+    moves of the ghosts & learnt & any move possible & known & learnt \\
+    danger looked at over & $10$ moves & $2$ moves & no limit & no limit \\
+    what the risk does & forbids & multiplies $\pi$ & stays under a bound &
+      has a price \\
+    trained with it & features & network & network & network \\
+    \bottomrule
+  \end{tabular}
+  \caption{Four ways to use the danger, in the experiments on Pac-Man of each
+    paper. The mazes, the ghosts and the rules differ, so the games won cannot
+    be compared. In the last line, \emph{features} means a linear Q-function of
+    a few numbers chosen by hand.}
+  \label{tab:v2-related}
+\end{table}
+
+\paragraph{Eat the ghosts at the right time.} We added our bonus $\eta$ by hand.
+Schrum and Miikkulainen (2014) evolved networks with one objective for the
+cookies and another for the ghosts. Nobody told them how to hunt. In the best
+networks, a part is used less than $5\%$ of the time, when Pac-Man is nearly
+caught: it leads the ghosts to a power cookie, which she eats just in time.
+
+\medskip
+So each idea was known. We did not find, in a short search, the same whole:
+three ghosts together in one table, a price for the risk that is compared with
+the price hidden in the reward (\cref{prop:reward-price}), and a network trained
+with this table. Not found does not mean new.
+
+\begin{remark}{Lesson: look for earlier work first}{lesson-related}
+  We found these papers at the end. Jansen et al.\ would have shown us on the
+  first day that the danger can be computed apart from the rest, and that $10$
+  moves are not enough. An hour of reading can save weeks of training.
+\end{remark}
+
+\needspace{12\baselineskip}
+\paragraph{The papers of this section.}
+\begin{itemize}
+  \item N.~Jansen, B.~K\"onighofer, S.~Junges, A.~Serban, R.~Bloem,
+    \href{https://doi.org/10.4230/LIPIcs.CONCUR.2020.3}{\emph{Safe
+    Reinforcement Learning Using Probabilistic Shields}}, CONCUR 2020.
+  \item W.-C.~Yang, G.~Marra, G.~Rens, L.~De Raedt,
+    \href{https://doi.org/10.24963/ijcai.2023/637}{\emph{Safe Reinforcement
+    Learning via Probabilistic Logic Shields}}, IJCAI 2023.
+  \item E.~Hamel-De le Court, F.~Belardinelli, A.~W.~Goodall,
+    \href{https://arxiv.org/abs/2503.07671}{\emph{Probabilistic Shielding for
+    Safe Reinforcement Learning}}, 2025.
+  \item J.~Schrum, R.~Miikkulainen,
+    \href{https://doi.org/10.1145/2576768.2598234}{\emph{Evolving Multimodal
+    Behavior With Modular Neural Networks in Ms.\ Pac-Man}}, GECCO 2014.
+\end{itemize}
 
 \section{What did not work}
 \label{sec:v2-negative}

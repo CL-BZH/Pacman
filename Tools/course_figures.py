@@ -936,6 +936,27 @@ def escape_patience(out):
     print("saved", out)
 
 
+def escape_power(out):
+    '''The probability of the riskier of two moves, when the danger is in the policy with the power k (E^k times pi).'''
+    risk, safe = np.linspace(0, 2, 401), 0.999
+    fig, ax = plt.subplots(figsize=(5.0, 2.5))
+    for k, color, style, x, y, text in ((1, "#4c78a8", "--", 1.45, 52.5, "$k = 1$ (Yang et al.)"),
+                                        (100, "#e07b39", "-.", 1.45, 24, "$k = 100$"),
+                                        (500, "#2ca02c", "-", 0.5, 11.5, "$k = 500$ (our player)")):
+        ratio = lambda r: ((safe - r / 100) / safe) ** k
+        ax.plot(risk, 100 * ratio(risk) / (1 + ratio(risk)), style, color=color, lw=2)
+        ax.text(x, y, text, color=color, fontsize=9, ha="left", va="bottom" if k == 1 else "center")
+        if k != 100:
+            ax.plot(0.4, 100 * ratio(0.4) / (1 + ratio(0.4)), "o", color=color, ms=6, clip_on=False)
+    ax.set_xlim(0, 2)
+    ax.set_ylim(0, 60)
+    ax.set_xlabel("risk added by the move (%)")
+    ax.set_ylabel("probability of playing it (%)")
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.savefig(out, dpi=200, bbox_inches="tight", pad_inches=0.03)
+    print("saved", out)
+
+
 def escape_training(out):
     '''The two trainings with the escape table (runs 22 and 23): the reward goes up, the games won go down.'''
     import csv
@@ -1053,6 +1074,7 @@ FIGURES = {"danger": ("v2_danger_map.png", danger), "planes": ("v2_distance_plan
            "escape_results": ("v2_escape_results.png", escape_results),
            "escape_ruler": ("v2_escape_ruler.png", escape_ruler),
            "escape_patience": ("v2_escape_patience.png", escape_patience),
+           "escape_power": ("v2_escape_power.png", escape_power),
            "escape_training": ("v2_escape_training.png", escape_training),
            "escape_door": ("v2_escape_door.png", escape_door),
            "knowledge": ("v2_knowledge.png", knowledge),

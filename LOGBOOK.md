@@ -2265,3 +2265,9 @@ It is what a reward of 5 for a ghost teaches; the 0.5 of the long training could
 (`Tools/train_escape.py --ghost-reward`), one per GPU, 48M steps, both from the network of the trial and with everything else the
 same (power cookie 0.8, guide at 0.05% a move). Two questions: is Pacman caught less with 0.5, and does he still lure the ghosts?
 No training from scratch this time.
+
+**Earlier work.** Searched after the fact; the course has a section on it (chapter 19, "What others have done"). Jansen et al. (2020)
+learn the ghosts by watching and shield Pacman over 10 moves; Yang et al. (2023) multiply the policy by the probability of being
+safe (our guide with the power 1 instead of 500); Hamel-De le Court et al. (2025) compute the risk without a fixed horizon, for one
+ghost; Schrum and Miikkulainen (2014) evolved networks that lure the ghosts to a power cookie. For the chapter on v3: this
+luring is what the player of v3 learnt with PPO.
