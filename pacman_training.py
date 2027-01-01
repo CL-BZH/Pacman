@@ -15,6 +15,7 @@ from pacman_env import PacmanEnvironment
 from ghost_agents import EdibleGhostBehaviors
 from pacman_agents import DQN_PacmanAgent
 from pacman_agents import A2C_PacmanAgent
+import dataclasses
 import time
 from datetime import timedelta
 import pathlib
@@ -35,7 +36,8 @@ pacman_conf_v1 = PacmanConf(playground = pacman_map3,
                             living_cost = -0.15,
                             lose_reward = -35,
                             win_reward = 30,
-                            penalty_per_ghost = -5)
+                            penalty_per_ghost = -5,
+                            name = "v1")
 
 # Game "v2": bigger maze, eaten ghosts come back, shorter power, small reward for eating a ghost.
 # Since the ghosts always come back, the cookies eaten with power keep their reward and the reward
@@ -63,9 +65,16 @@ pacman_conf_v2 = PacmanConf(playground = pacman_map4,
                             ghost_respawn = "house",
                             ghost_house_exit_prob = 0.1,
                             cookie_reward_with_power = True,
-                            power_cookie_ghost_bonus = False)
+                            power_cookie_ghost_bonus = False,
+                            name = "v2")
 
-GAMES = {"v1": pacman_conf_v1, "v2": pacman_conf_v2}
+# Game "v3": the game v2 with ghosts that chase Pacman more often (20% more), and rewards that ask for care rather than
+# speed: with the discount 0.997, a move is worth a risk of being caught of about 0.1% (Tools/reward_price.py), against
+# 0.6% in v2 (with 0.99).
+pacman_conf_v3 = dataclasses.replace(pacman_conf_v2, ghost_aggressiveness_levels = [0.89, 0.77, 0.62],
+                                     living_cost = -0.03, lose_reward = -100, name = "v3")
+
+GAMES = {"v1": pacman_conf_v1, "v2": pacman_conf_v2, "v3": pacman_conf_v3}
 pacman_conf = pacman_conf_v1 # default game (the one of the trained agents in Trainings/)
 
 def a2c_training(state_dict=None, total_steps=20_000_000, game="v1"):

@@ -53,6 +53,7 @@ class PacmanEnvironment:
         self.ghost_respawn = config.ghost_respawn
         self.ghost_house_exit_prob = config.ghost_house_exit_prob
         self.pacman_blocks_door = config.pacman_blocks_door
+        self.game = config.name
         assert self.ghost_start in ("random", "house"), "ghost_start must be 'random' or 'house'"
         assert self.ghost_respawn in ("random", "house"), "ghost_respawn must be 'random' or 'house'"
         if "house" in (self.ghost_start, self.ghost_respawn) and not self.map.house:

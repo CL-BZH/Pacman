@@ -1,5 +1,5 @@
 '''
-Train a network of game v2 with the escape table (course, chapter 19): the policy is softmax(logits + guide), where
+Train a network of game v2 or v3 with the escape table (course, chapter 19): the policy is softmax(logits + guide), where
 the guide says what the table knows (cpp.escape.Guide). The network learns the rest: where to go, and when.
 
     python3 -m cpp.escape                                                       # first: the table
@@ -8,12 +8,26 @@ the guide says what the table knows (cpp.escape.Guide). The network learns the r
     python3 Tools/escape.py risks --checkpoint Trainings/A2C/PPO_v2/pacman_a2c_teacher_r3.pth Tmp/*/pacman_a2c_final.pth
 
 A training that was stopped is continued by the same command (--previous: the folder in which its last checkpoint
-is, if it is not --out). On Kaggle: Tools/train_escape_kaggle.ipynb.
+is, if it is not --out). On Kaggle: Tools/train_escape_kaggle.ipynb (v2), Tools/train_v3_kaggle.ipynb (--game v3).
+
+Game v3: its rewards (pacman_training.py) and the discount 0.997 ask for care, a risk of about 0.1% to save a move, the
+constant price of the guide (patience = 0). The network does not see the number of moves played, so a price that grows with
+it would be noise for it. No easier ghosts at the start: the table already keeps a new network alive, and it is computed for
+the real ghosts.
 '''
 import argparse, glob, json, os, re, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 RUN20 = os.path.join(ROOT, "Trainings/A2C/PPO_v2/pacman_a2c_teacher_r3.pth")
+
+
+# For each game: the agent, the guide, the longest game, and for a training from the beginning the curriculum on the ghosts
+SETTINGS = {
+    "v2": dict(agent={}, guide={}, length=1000, curriculum=0.2),
+    # reward_scale: the values stay near 1 for the critic, as in v2. entropy_coef: a capture costs about three times
+    # more, and the advantages are divided by their standard deviation, so the other ones shrink by about 2
+    "v3": dict(agent=dict(gamma=0.997, reward_scale=0.04, entropy_coef=0.015), guide=dict(patience=0.), length=800,
+               curriculum=0.)}
 
 
 def last_checkpoint(folder):
@@ -30,6 +44,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--start", choices=["run20", "scratch"], required=True)
     p.add_argument("--out", required=True)
+    p.add_argument("--game", choices=list(SETTINGS), default="v2")
     p.add_argument("--previous")
     p.add_argument("--steps", type=int, default=40_000_000)
     p.add_argument("--hours", type=float)
@@ -55,9 +70,11 @@ def main():
     # From the beginning: as run 6. To continue run 20: 1e-4, since 2.5e-5 hardly changes the policy with the guide (a KL of
     # 1e-4 per update, against 1e-3)
     scratch = a.start == "scratch"
-    lr, curriculum = (2.5e-4, 0.2) if scratch else (1e-4, 0.)
+    settings = SETTINGS[a.game]
+    lr, curriculum = (2.5e-4, settings["curriculum"]) if scratch else (1e-4, 0.)
     lr = a.lr or lr
-    agent = A2C_PacmanAgent([PacmanEnvironment(GAMES["v2"]) for _ in range(a.envs)], n_frames=2, initial_lr=lr)
+    agent = A2C_PacmanAgent([PacmanEnvironment(GAMES[a.game]) for _ in range(a.envs)], n_frames=2, initial_lr=lr,
+                            **settings["agent"])
     step, history = 0, None
     last = last_checkpoint(a.previous or a.out)
     if last:
@@ -80,10 +97,11 @@ def main():
         raise FileNotFoundError(f"no checkpoint pacman_a2c_<step>.pth in {a.previous}")
     elif not scratch:
         agent.load(RUN20)
-    agent.run_episodes(total_steps=a.steps, n_steps=128, episode_max_length=1000, min_lr=2.5e-5,
+    agent.run_episodes(total_steps=a.steps, n_steps=128, episode_max_length=settings["length"], min_lr=2.5e-5,
                        curriculum_fraction=curriculum, curriculum_start=0.3,
                        late_start_prob=0.25, late_start_cookies=(10, 40),
-                       guide=Guide(agent.pacman_envs[0]), log_interval=a.log, save_interval=a.save, save_dir=a.out,
+                       guide=Guide(agent.pacman_envs[0], **settings["guide"]), log_interval=a.log, save_interval=a.save,
+                       save_dir=a.out,
                        start_step=step, history=history, max_seconds=None if a.hours is None else 3600 * a.hours)
 
 

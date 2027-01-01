@@ -19,6 +19,7 @@ Learn a model of the ghosts from watched games (see ghost_model.py).
 e.g. (from the repository's root):
     python3 Tools/ghost_model_train.py record Trainings/A2C/PPO_v2/pacman_a2c_100M.pth ghosts.npz --games 1000
     python3 Tools/ghost_model_train.py fit ghosts.npz Trainings/ghost_model_v2.npz
+(--game v3: the games of v3, for Trainings/ghost_model_game_v3.npz.)
 The model is then used by the search: pacman_play.py --mcts 100 --mcts-ghosts learned
 --ghost-model Trainings/ghost_model_v2.npz, or Tools/mcts_eval.py --configs agent,learned
 --ghost-model ....
@@ -30,14 +31,16 @@ import numpy as np
 import ghost_model as gm
 
 _ctx = None
+_game = "v2"                                                # (--game)
 
 
-def init(ckpt, frames):
-    global _ctx
+def init(ckpt, frames, game):
+    global _ctx, _game
+    _game = game
     import torch, contextlib, io
     import pacman_play as pp
     torch.set_num_threads(1)
-    sys.argv = ["pacman_play.py", "-g", "v2", "-a", "a2c", "-f", str(frames)]
+    sys.argv = ["pacman_play.py", "-g", _game, "-a", "a2c", "-f", str(frames)]
     args = pp.parse_args()
     env, agent, _, _ = pp.make_player(args, ckpt, quiet=True)
     _ctx = (env, agent)
@@ -51,7 +54,7 @@ def play(game):
 def record(a):
     ctx = multiprocessing.get_context("spawn")
     records, games = [], []
-    with ctx.Pool(a.workers, initializer=init, initargs=(a.checkpoint, a.frames)) as pool:
+    with ctx.Pool(a.workers, initializer=init, initargs=(a.checkpoint, a.frames, _game)) as pool:
         for k, (game, recs) in enumerate(pool.imap(play, range(a.seed, a.seed + a.games))):
             records += recs
             games += [game] * len(recs)
@@ -59,7 +62,7 @@ def record(a):
                 print(f"{k + 1} games, {len(records)} ghost moves", flush=True)
     X, mask, y, ctx_ = gm.to_arrays(records)
     import pacman_training
-    n_ghosts = pacman_training.GAMES["v2"].n_ghosts
+    n_ghosts = pacman_training.GAMES[_game].n_ghosts
     np.savez_compressed(a.out, X=X, mask=mask, y=y, ctx=ctx_, game=np.array(games),
                         n_contexts=4 * n_ghosts, features=np.array(gm.FEATURES))
     print(f"{len(records)} ghost moves from {a.games} games saved to {a.out}")
@@ -142,7 +145,7 @@ def routes(a):
     else:
         ctx = multiprocessing.get_context("spawn")
         games = {}
-        with ctx.Pool(a.workers, initializer=init, initargs=(a.checkpoint, a.frames)) as pool:
+        with ctx.Pool(a.workers, initializer=init, initargs=(a.checkpoint, a.frames, _game)) as pool:
             for k, (game, recs) in enumerate(pool.imap(play_moves, range(a.seed, a.seed + a.games))):
                 games[game] = recs
                 if (k + 1) % 100 == 0:
@@ -153,10 +156,10 @@ def routes(a):
     cut = int(len(order) * (1 - a.valid))
     train = [r for g in order[:cut] for r in games[g]]
     valid = [r for g in order[cut:] for r in games[g]]
-    env = PacmanEnvironment(GAMES["v2"])
+    env = PacmanEnvironment(GAMES[_game])
     dist = gm.distances(env)
     base = gm.GhostModel.load(a.model)
-    n_ghosts = GAMES["v2"].n_ghosts
+    n_ghosts = GAMES[_game].n_ghosts
     print(f"{len(train)} moves for counting, {len(valid)} held out")
 
     def gain(model, ghost_id):
@@ -233,5 +236,8 @@ if __name__ == "__main__":
     t.add_argument("--frames", type=int, default=2)
     t.add_argument("--valid", type=float, default=0.2, help="fraction of the games held out")
     t.add_argument("--data", default=None, help="file of the recorded moves (pickle), reused if present")
+    for x in (r, t):
+        x.add_argument("--game", default="v2")
     a = p.parse_args()
+    _game = getattr(a, "game", "v2")
     {"record": record, "fit": fit, "show": show, "routes": routes}[a.cmd](a)

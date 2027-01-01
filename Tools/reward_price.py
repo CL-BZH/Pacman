@@ -7,7 +7,7 @@ of a lost game (negative) and g the discount factor. One move for nothing gives 
     p = ((1 - g) V - l) / (g V - L).
 V is measured in games of the final player (run 20 with the escape table), replayed with each reward.
 
-    python3 Tools/reward_price.py [--games 60]
+    python3 Tools/reward_price.py [--games 60] [--game v3]
 '''
 import argparse, os, sys
 import numpy as np
@@ -16,14 +16,14 @@ sys.path.insert(0, ROOT)
 CHECKPOINT = os.path.join(ROOT, "Trainings/A2C/PPO_v2/pacman_a2c_teacher_r3.pth")
 
 
-def games_played(n, seed=1):
+def games_played(n, seed=1, game="v2"):
     '''For each game: (rewards without the living cost, number of living costs paid at each move, caught or not).'''
     from pacman_env import PacmanEnvironment
     from pacman_training import GAMES
     from pacman_agents import A2C_PacmanAgent
     from cpp.escape import Guide
     np.random.seed(seed)
-    env = PacmanEnvironment(GAMES["v2"])
+    env = PacmanEnvironment(GAMES[game])
     agent = A2C_PacmanAgent([env], n_frames=2)
     agent.load(CHECKPOINT)
     guide, actions, games = Guide(env), list(env.actions), []
@@ -59,7 +59,9 @@ def price(games, gamma, living, lose):
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--games", type=int, default=60)
-    games = games_played(p.parse_args().games)
+    p.add_argument("--game", default="v2")
+    a = p.parse_args()
+    games = games_played(a.games, game=a.game)
     print(f"{len(games)} games, {sum(c for *_, c in games)} lost, {np.mean([len(r) for r, *_ in games]):.0f} moves per game")
     print("gamma  living cost  lost game  price of a move   mean V")
     for gamma, living, lose in ((0.99, -0.15, -35), (0.99, -0.03, -35), (0.997, -0.15, -35), (0.997, -0.03, -35),

@@ -404,13 +404,13 @@ def make_player(args, checkpoint, quiet=False):
                  f" or with another number of frames): try --game {' or --game '.join(other)}")
     search = None
     if args.escape:
-        if args.agent != "a2c" or args.game != "v2":
-            sys.exit("--escape is for the A2C agent on the game v2 (add -g v2)")
+        if args.agent != "a2c" or args.game not in ("v2", "v3"):
+            sys.exit("--escape is for the A2C agent on the games v2 and v3 (add -g v2)")
         try:
             from cpp import escape
-            if not os.path.isfile(escape.TABLE):
+            if not os.path.isfile(escape.FILES[args.game][1]):
                 print("The escape table is computed once: a few minutes, 4 GB of memory, 1.4 GB on the disk", flush=True)
-                escape.build_table()
+                escape.build_table(args.game)
             search = escape.EscapePlayer(agent)
         except (ImportError, OSError, RuntimeError, subprocess.CalledProcessError) as e:
             sys.exit(f"--escape needs a C++ compiler and the C++ engine (see cpp/README.md): {e}")

@@ -296,6 +296,30 @@ def test_door(env):
     assert (escaping < 0.9 ** 3 + 1e-6).all()
 
 
+def test_game_v3():
+    '''Game v3: v2 with other ghosts and rewards; the model of its ghosts, and the same game in Python and C++.'''
+    from cpp import bridge, escape
+    from cpp.build import load
+    from ghost_model import GhostModel
+    from pacman_env import PacmanEnvironment
+    from pacman_training import GAMES
+    v2, v3, pc = PacmanEnvironment(GAMES["v2"]), PacmanEnvironment(GAMES["v3"]), load()
+    assert (v2.game, v3.game) == ("v2", "v3") and (v2.living_cost, v2.lose_reward) == (-0.15, -35)
+    assert (v3.living_cost, v3.lose_reward) == (-0.03, -100)
+    assert all(a.aggressiveness < b.aggressiveness for a, b in zip(sorted(v2.house_ghosts, key=lambda g: g.id),
+                                                                   sorted(v3.house_ghosts, key=lambda g: g.id)))
+    assert len(GhostModel.load(escape.FILES["v3"][0]).routes) == 2
+    np.random.seed(0)
+    v3.reset()
+    actions = list(v3.actions)
+    for _ in range(300):
+        if v3.end:
+            v3.reset()
+        game, a = bridge.game_from_env(pc, v3), np.random.RandomState(v3.n_steps).randint(5)
+        reward = v3.step(actions[a])
+        assert game.step(a) == pytest.approx(reward) and tuple(game.get_state()["pacman"]) == tuple(v3.current_pacman_pos)
+
+
 def test_plan(env):
     '''The search of several moves (EscapeTable.plan): one move is the rule's look at the next move; two moves are
     compared with the sums written out in Python, cookies and door included.'''

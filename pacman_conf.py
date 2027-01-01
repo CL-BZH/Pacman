@@ -53,4 +53,5 @@ class PacmanConf:
     power_cookie_ghost_bonus: bool = True    # The reward for a power cookie grows when a ghost is
                                              # close (see PacmanEnvironment); False: fixed reward
                                              # eat_power_cookie_reward
+    name: str = ""                           # Name of the game ("v1", "v2", "v3")
 

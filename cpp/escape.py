@@ -1,5 +1,5 @@
 '''
-The escape table of game v2: from each position of Pacman and of the three ghosts, the probability of escaping if
+The escape table of a game (v2 or v3): from each position of Pacman and of the three ghosts, the probability of escaping if
 Pacman plays his best and thinks of nothing else (no cookies, no power). It is computed exactly, by dynamic
 programming, over the 163 x 164^3 = 719 million positions (escape_solve.cpp).
 
@@ -10,6 +10,7 @@ Only the direction of the ghosts' last move is missing: the table uses the avera
 the directions a ghost can come from. (The first move of each ghost, in EscapeTable.escape, uses its real one.)
 
     python3 -m cpp.escape            # compute the table: about 6 minutes on two cores, 4 GB of memory, 1.4 GB on the disk
+    python3 -m cpp.escape v3         # that of game v3
 
     from cpp.escape import EscapePlayer         # pacman_play.py -g v2 --escape
     player = EscapePlayer(agent)
@@ -24,8 +25,10 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, REPO)
-GHOST_MODEL = os.path.join(REPO, "Trainings", "ghost_model_v3.npz")
-TABLE = os.path.join(HERE, "build", "escape_v2_door.bin")       # (too large for the repository)
+# For each game: the model of its ghosts, learnt by watching games, and its table (too large for the repository)
+FILES = {"v2": (os.path.join(REPO, "Trainings", "ghost_model_v3.npz"), os.path.join(HERE, "build", "escape_v2_door.bin")),
+         "v3": (os.path.join(REPO, "Trainings", "ghost_model_game_v3.npz"), os.path.join(HERE, "build", "escape_v3.bin"))}
+GHOST_MODEL, TABLE = FILES["v2"]
 GAMMA = 0.99        # the game goes on with this probability after each move: 100 moves on average
 SWEEPS = 60
 
@@ -85,14 +88,15 @@ def transitions(env, model):
     return moves, nxt, prob
 
 
-def build_table(path=TABLE, ghost_model_file=GHOST_MODEL, sweeps=SWEEPS, threads=None):
-    '''Compute the escape table of game v2 and write it to 'path'.'''
+def build_table(game="v2", path=None, ghost_model_file=None, sweeps=SWEEPS, threads=None):
+    '''Compute the escape table of a game and write it to 'path' (None: its file in FILES).'''
     from pacman_training import GAMES
     from pacman_env import PacmanEnvironment
     from ghost_model import GhostModel
+    path, ghost_model_file = path or FILES[game][1], ghost_model_file or FILES[game][0]
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     print("The ghosts' moves, from the model...", flush=True)
-    env = PacmanEnvironment(GAMES["v2"])
+    env = PacmanEnvironment(GAMES[game])
     assert not env.pacman_blocks_door, "the table is for the game in which a ghost can come out onto Pacman"
     moves, nxt, prob = transitions(env, GhostModel.load(ghost_model_file))
     door = cells_of(env).index(tuple(int(v) for v in env.map.house_door))
@@ -110,12 +114,13 @@ def build_table(path=TABLE, ghost_model_file=GHOST_MODEL, sweeps=SWEEPS, threads
     print("saved", path)
 
 
-def load_table(env, path=TABLE, ghost_model_file=GHOST_MODEL):
+def load_table(env, path=None, ghost_model_file=None):
+    '''The escape table of the game of 'env' (EscapeTable in src/escape.hpp).'''
     from cpp import bridge
     from cpp.build import load
     from ghost_model import GhostModel
-    pc = load()
-    return pc.EscapeTable(path, cells_of(env), bridge.make_ghost_model(pc, GhostModel.load(ghost_model_file or GHOST_MODEL)))
+    pc, (model, table) = load(), FILES[env.game]
+    return pc.EscapeTable(path or table, cells_of(env), bridge.make_ghost_model(pc, GhostModel.load(ghost_model_file or model)))
 
 
 class Guide:
@@ -124,7 +129,7 @@ class Guide:
     number per action, 0 for the best one. With it, a network is trained to play with the table:
         agent.run_episodes(..., guide=Guide(env))
     '''
-    def __init__(self, env, path=TABLE, **settings):
+    def __init__(self, env, path=None, **settings):
         from cpp import bridge
         from cpp.build import load
         self.pc, self.env_state = load(), bridge.env_state
@@ -144,7 +149,7 @@ class EscapePlayer:
     The network and the escape table, with the interface of the searches of pacman_play.py. At each move, Pacman
     weighs the risk, the walk that eats the cookies left and the network's opinion (EscapeRule in src/escape.hpp).
     '''
-    def __init__(self, agent, path=TABLE, **settings):
+    def __init__(self, agent, path=None, **settings):
         self.agent, self.guide = agent, Guide(agent.pacman_envs[0], path, **settings)
         self.pc, self.rule = self.guide.pc, self.guide.rule
         self.n_searches = self.n_changed = 0
@@ -173,4 +178,4 @@ class EscapePlayer:
 
 
 if __name__ == "__main__":
-    build_table()
+    build_table(*sys.argv[1:2])

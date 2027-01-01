@@ -120,6 +120,9 @@ that the games of `v1` do not change.
 
 (\*\*) With the rewards of `v1`, Pacman hunted the ghosts instead of clearing the maze: these ghosts come back.
 
+`v3` is `v2` with ghosts that chase Pacman 20% more often, and rewards that ask for care rather than speed.
+`python pacman_play.py -g v3 --escape` plays it with the network of `v2` and the escape table of the new ghosts.
+
 In `v2`, the ghosts start in a house in the middle of the maze, and an eaten ghost goes back to it. When Pacman has no
 power, each ghost in the house leaves it with probability 0.1 at each move, and catches him if he stands on the door (a
 rule of January 2027: before, no ghost could leave meanwhile, and Pacman sometimes waited there for ever). The settings of both games are in

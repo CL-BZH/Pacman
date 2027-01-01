@@ -2115,3 +2115,43 @@ tells the story in detail.
     990 positions, the search with the learned ghost model chose the exact search's move about as
     often as a second exact search did (within 2 points). (A first write-up explained a 5.5-point gap in won games by the
     model's errors; that gap was not significant, p = 0.14, and should not have been explained.)
+
+## Game v3
+
+**The game.** v2 with ghosts that chase Pacman 20% more often: with probability 0.89, 0.77 and 0.62 at each move instead of
+0.74, 0.64 and 0.52. The idea is the direct route, after the detours of v2: learn the ghosts by watching, compute their
+escape table, train a network with the table from its first move, and play with a search of several moves.
+
+How hard is it? 600 games (seeds 640001 on), with the network, the ghost model and the table of v2, not adapted:
+
+| Chance to chase (ghosts 0, 1, 2) | Run 20 alone | Table and search of 3 moves |
+|---|---|---|
+| 0.74, 0.64, 0.52 (v2) | 67.0% | 95.0% |
+| 0.81, 0.70, 0.57 | 64.3% | 92.8% |
+| **0.89, 0.77, 0.62 (v3)** | 61.0% | 88.5% |
+| 0.96, 0.83, 0.68 | 53.2% | 77.3% |
+
+**What the network is for.** In v2, 600 games (seeds 615001 on), search of 5 moves: with the network, 31 lost and 0 not
+finished; without it (weight 1e-6), 27 lost and 67 not finished. The table and the search keep Pacman alive; the network
+leads him to the end of the maze.
+
+**1. Watching.** Run 20 played 1000 games of v3 (seeds 700001 on) for the model of the ghosts' moves, and 2000 others (seeds
+710001 on) for the routes of ghosts 0 and 1 (`Tools/ghost_model_train.py --game v3`): `Trainings/ghost_model_game_v3.npz`. (The
+file `ghost_model_v3.npz` is the third model of game v2.)
+
+**2. The escape table.** `python3 -m cpp.escape v3`, 7 minutes on two cores. Check, Pacman only escaping: caught once in 79,789
+moves (200 games, seeds 720001 on).
+
+Before any training, with the network of v2 (600 games, seeds 640001 on):
+
+| Game v3 | Won | Lost | Not finished | Moves |
+|---|---|---|---|---|
+| run 20 alone | 59.2% | 245 | 0 | 262 |
+| with the table of v3, 1 move | 87.2% | 43 | 34 | 527 |
+| with the table of v3, search of 3 moves | 91.2% | 42 | 11 | 480 |
+
+**3. The training**, prepared: `Tools/train_v3_kaggle.ipynb` (`Tools/train_escape.py --game v3`). The rewards ask for care: living
+cost -0.03, lost game -100, discount 0.997, which makes a move worth a risk of 0.10% (`Tools/reward_price.py --game v3`),
+against 0.55% with the rewards of v2. The guide has a constant price (0.1%, no patience), since the network does not see the
+number of moves played. No easier ghosts at the start. First a trial of 12M steps, from a new network and from run 20: do
+the games won go up with the reward?

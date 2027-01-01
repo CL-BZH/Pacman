@@ -21,16 +21,17 @@ TERMS = ("start", "accepted", "surprise", "horizon")
 PRICES = "prices:0.001:0.002:4:500:0.003"      # the final player (without the last three: 1, 0 and 0)
 
 
-def make_player(name, checkpoint=CHECKPOINT, threads=2):
+def make_player(name, checkpoint=CHECKPOINT, threads=2, game="v2"):
     import torch
     torch.set_num_threads(1)
     from pacman_training import GAMES
     from pacman_env import PacmanEnvironment
     from pacman_agents import A2C_PacmanAgent
     from cpp.play import CppPlayer
-    from cpp.escape import TABLE, GHOST_MODEL
+    from cpp.escape import FILES
+    GHOST_MODEL, TABLE = FILES[game]
     with contextlib.redirect_stdout(io.StringIO()):
-        agent = A2C_PacmanAgent([PacmanEnvironment(GAMES["v2"])], n_frames=2, device="cpu")
+        agent = A2C_PacmanAgent([PacmanEnvironment(GAMES[game])], n_frames=2, device="cpu")
         agent.load(checkpoint)
     kind, *x = name.split(":")
     x = [float(v) for v in x]
@@ -48,7 +49,7 @@ def batches(games):
 def play(a):
     from collections import Counter
     for name in a.players:
-        t, player = time.time(), make_player(name, a.checkpoint[0], a.threads)
+        t, player = time.time(), make_player(name, a.checkpoint[0], a.threads, a.game)
         recs = player.play(batches(a.games), a.seed)
         rows = [{"player": name, "seed": r["seed"], "won": bool(not r["lost"] and not r["aborted"]),
                  "aborted": bool(r["aborted"]), "moves": r["moves"], "changed": r["exits"], "cause": r["cause"]}
@@ -135,7 +136,7 @@ def risks(a):
     first = None
     for checkpoint in a.checkpoint:
         for name in a.players:
-            recs = account(make_player(name, checkpoint, a.threads), a.games, a.seed)
+            recs = account(make_player(name, checkpoint, a.threads, a.game), a.games, a.seed)
             n, lost = len(recs), sum(r["lost"] for r in recs)
             print(f"{os.path.basename(checkpoint)}, {name}, {n} games, {lost} lost:")
             for k in TERMS:
@@ -166,7 +167,7 @@ def decision(seed=210020, move=201, first=210001, threads=2):
     move played, the moves left before the end of the game).'''
     import torch
     from cpp.escape import load_table
-    player = make_player("agent", threads=threads)
+    player = make_player("agent", threads=threads, game=game)
     table = load_table(player.agent.pacman_envs[0])
     k = (seed - first) // 10 * 10
     batch = [range(k, k + 10)]
@@ -187,7 +188,7 @@ def decision(seed=210020, move=201, first=210001, threads=2):
 
 def survive(a, moves=400):
     '''Pacman only escapes, on a board without power cookies: what the table predicts and what happens.'''
-    player = make_player(PRICES, a.checkpoint[0], 1)
+    player = make_player(PRICES, a.checkpoint[0], 1, a.game)
     rng, predicted, happened, total, caught = np.random.RandomState(0), [], [], 0, 0
     for g in range(a.games):
         game = player.starts([[g]], a.seed)[0][0].copy()
@@ -215,6 +216,7 @@ if __name__ == "__main__":
     p.add_argument("--games", type=int, default=400)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--threads", type=int, default=2)
+    p.add_argument("--game", default="v2", help="v2 or v3")
     p.add_argument("--checkpoint", nargs="+", default=[CHECKPOINT])      # (several: risks only)
     p.add_argument("--out")
     a = p.parse_args()
