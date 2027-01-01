@@ -34,6 +34,16 @@
   citecolor=green!45!black, urlcolor=violet!70!black]{hyperref}
 \RequirePackage[nameinlink, capitalise]{cleveref}
 
+% ---------------------------------------------------------------- contents
+% wider than in the class book, for numbers such as 16, 16.10 and 16.10.2
+\RequirePackage{etoolbox}
+\makeatletter
+\patchcmd{\l@chapter}{\setlength\@tempdima{1.5em}}%
+  {\setlength\@tempdima{2em}}{}{\PackageError{course}{contents: patch}{}}
+\renewcommand*\l@section{\@dottedtocline{1}{2em}{3.2em}}
+\renewcommand*\l@subsection{\@dottedtocline{2}{5.2em}{3.9em}}
+\makeatother
+
 % ---------------------------------------------------------------- colours
 \definecolor{defblue}{RGB}{30, 90, 170}
 \definecolor{thmred}{RGB}{175, 35, 35}
