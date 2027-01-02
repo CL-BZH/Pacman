@@ -99,6 +99,7 @@ and continue a training over several sessions. The networks of the project are i
 | `A2C/PPO_v2/pacman_a2c_100M.pth` | `v2`, run 6: the best training from scratch |
 | `A2C/PPO_v2/pacman_a2c_teacher_r3.pth` | `v2`, run 20: the network of the final player |
 | `A2C/PPO_v3/pacman_a2c_trial.pth` | `v3`: run 20 after 12 million more steps, with the escape table |
+| `A2C/PPO_v3/pacman_a2c_ghost_5.pth`, `pacman_a2c_ghost_0.5.pth` | `v3`: the same after 48 million more steps, with 5 or 0.5 for a ghost |
 
 ## The two games
 
@@ -122,8 +123,13 @@ that the games of `v1` do not change.
 (\*\*) With the rewards of `v1`, Pacman hunted the ghosts instead of clearing the maze: these ghosts come back.
 
 `v3` is `v2` with ghosts that chase Pacman 20% more often, and rewards that ask for care rather than speed.
-`python pacman_play.py -g v3 --escape` plays it with the escape table of its ghosts and a network trained with this
-table: Pacman wins 92.1% of 5000 games (± 0.7).
+`python pacman_play.py -g v3 --escape` plays it with the escape table of its ghosts and a network trained with this table.
+Two networks, trained in the same way except for the reward for eating a ghost, each on the same 10,000 games:
+
+| Reward for a ghost | Games won | Ghosts eaten per game | |
+|---|---|---|---|
+| 5 | 92.7% (± 0.5) | 5.1 | lures the ghosts to the power cookies; the default |
+| 0.5 | **94.2%** (± 0.5) | 1.9 | add `-c Trainings/A2C/PPO_v3/pacman_a2c_ghost_0.5.pth` |
 
 In `v2`, the ghosts start in a house in the middle of the maze, and an eaten ghost goes back to it. When Pacman has no
 power, each ghost in the house leaves it with probability 0.1 at each move, and catches him if he stands on the door (a

@@ -2304,3 +2304,38 @@ learn the ghosts by watching and shield Pacman over 10 moves; Yang et al. (2023)
 safe (our guide with the power 1 instead of 500); Hamel-De le Court et al. (2025) compute the risk without a fixed horizon, for one
 ghost; Schrum and Miikkulainen (2014) evolved networks that lure the ghosts to a power cookie. For the chapter on v3: this
 luring is what the player of v3 learnt with PPO.
+
+**What a ghost should be worth: the results** (T4 x2, 10 hours, 48M steps each, one training per reward;
+`Trainings/A2C/PPO_v3/ghosts_training.csv`, networks `pacman_a2c_ghost_5.pth` and `pacman_a2c_ghost_0.5.pth`). In training, games from
+the beginning, moves drawn at random:
+
+| Steps | 5 for a ghost: won | lost | ghosts eaten | 0.5: won | lost | ghosts eaten |
+|---|---|---|---|---|---|---|
+| 0-4M | 87.0% | 12.7% | 4.5 | 88.6% | 11.3% | 1.4 |
+| 20-24M | 86.5% | 13.5% | 4.8 | 89.0% | 11.0% | 0.6 |
+| 44-48M | 86.3% | 13.7% | 4.8 | 89.0% | 11.0% | 0.4 |
+
+Neither wins more at the end than at the beginning (-0.8 +/- 1.0 and +0.3 +/- 0.8 points); the games become shorter.
+
+With the table and the player of v3 (`prices:0.0005:0.001:4:500:0.003:3`), on the same games (`ghosts_games.csv`):
+
+| Network | Seeds 760001 on, 5000 games | Seeds 780001 on, 5000 games | Together |
+|---|---|---|---|
+| trial | 92.1% (347 lost, 46 not finished) | | |
+| 5 for a ghost | 93.0% (333, 17) | 92.5% (360, 16) | 92.7% |
+| 0.5 for a ghost | 93.9% (296, 8) | 94.4% (274, 4) | **94.2%** |
+| 0.5 minus 5 | +0.9 +/- 0.9 | +2.0 +/- 0.9 | **+1.4 +/- 0.7** (p < 0.001) |
+
+And the power cookies, 400 games (seeds 742001 on), distance of the closest ghost when one is eaten:
+
+| Network | No ghost outside | More than 6 | 4 to 6 | 3 or less | At least one ghost eaten after it | Ghosts eaten per game |
+|---|---|---|---|---|---|---|
+| trial | 2% | 8% | 11% | 79% | 83% | 4.6 |
+| 5 for a ghost | 1% | 2% | 5% | **92%** | 90% | 5.1 |
+| 0.5 for a ghost | 4% | 26% | 40% | **31%** | 40% | 1.9 |
+
+So the reward of 5 is what teaches him to lure the ghosts, and this trick costs 1.4 games in 100. Unlike runs 22 and 23 of v2, training
+with the table helped here: +1.8 +/- 1.0 points for the 0.5 on the trial's network, on the first 5000 games. The 1000 games of the notebook showed
+no difference between the two rewards (-0.2 +/- 2.1): too few. (Games are not the same from one machine to another, even with the same seeds.)
+
+The default of `pacman_play.py -g v3 --escape` is the network that lures the ghosts.
