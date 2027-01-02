@@ -2345,6 +2345,6 @@ The default of `pacman_play.py -g v3 --escape` is the network that lures the gho
 0.45 at the end. The player with the table was measured only at the end, so we do not know when his gain came. From a new
 network, in the trial, the games won were still rising slowly at 12M.
 
-**Next** (`Tools/train_v3_kaggle.ipynb`): 2 and 1 for a ghost (risks of about 1.5% and 0.7%), from the network of the trial, 16M steps, and the player
-measured after 4, 8 and 16M steps on 3000 games (seeds 790001 on). Is there a value that keeps the trick of the power cookies and
+**Next** (`Tools/train_v3_kaggle.ipynb`): 2 and 1 for a ghost (risks of about 1.5% and 0.7%), from the network of the trial, 48M steps as the first two
+(Chris: otherwise they cannot be compared), and the player measured after 4, 16 and 48M steps on 3000 games (seeds 790001 on). Is there a value that keeps the trick of the power cookies and
 loses fewer games?
