@@ -2339,3 +2339,12 @@ with the table helped here: +1.8 +/- 1.0 points for the 0.5 on the trial's netwo
 no difference between the two rewards (-0.2 +/- 2.1): too few. (Games are not the same from one machine to another, even with the same seeds.)
 
 The default of `pacman_play.py -g v3 --escape` is the network that lures the ghosts.
+
+**How long to train?** Chris's question. In the two trainings (150,000 and 171,000 games in all), the games won do not rise after the first million steps
+(about 3000 games, late starts included). The ghosts eaten go on moving, with 0.5 only: 2.7 in the first million steps, 0.85 in the third and fourth,
+0.45 at the end. The player with the table was measured only at the end, so we do not know when his gain came. From a new
+network, in the trial, the games won were still rising slowly at 12M.
+
+**Next** (`Tools/train_v3_kaggle.ipynb`): 2 and 1 for a ghost (risks of about 1.5% and 0.7%), from the network of the trial, 16M steps, and the player
+measured after 4, 8 and 16M steps on 3000 games (seeds 790001 on). Is there a value that keeps the trick of the power cookies and
+loses fewer games?
